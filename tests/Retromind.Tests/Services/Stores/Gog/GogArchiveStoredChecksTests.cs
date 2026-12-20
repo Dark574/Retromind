@@ -60,8 +60,8 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         var baselineStart = Stopwatch.StartNew();
         var overview = await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default);
         Assert.Equal(862, overview.Overview.Manifest.Assignments.Length);
-        Assert.Contains(overview.Overview.Receipts, receipt => receipt.SchemaVersion == 2);
-        Assert.Contains(overview.Overview.Receipts, receipt => receipt.SchemaVersion == 3 && receipt.Files.Any(part => !part.RecordedFileIdentity.HasMode));
+        Assert.Contains(overview.Overview.Receipts, receipt => receipt.SchemaVersion == GogArchivePackageReceipt.CurrentSchema);
+        Assert.Contains(overview.Overview.Receipts, receipt => receipt.SchemaVersion == GogArchivePackageReceipt.CurrentSchema && receipt.Files.Any(part => !part.RecordedFileIdentity.HasMode));
         var baseline = baselineStart.Elapsed;
         var store = new GogArchiveCheckStore(root.RootPath);
         var health = new LibraryHealthService(root.RootPath, root.GetPath("Library"), store);
@@ -144,8 +144,8 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         {
             var file = root.GetPath("archive", receipt.Assignment.RelativePath, receipt.FileName);
             var json = JsonNode.Parse(File.ReadAllText(file))!;
-            json["schemaVersion"] = schema;
-            json["files"]![0]!["fileIdentity"]!.AsObject().Remove("mode");
+            json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
+            json["files"]![0]!["fileIdentity"]!["mode"] = null;
             File.WriteAllText(file, json.ToJsonString());
         }
     }

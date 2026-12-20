@@ -13,7 +13,7 @@ namespace Retromind.Services.Stores.Gog;
 internal enum GogArchiveReceiptEvidence { Provider, Historical, LocalDownload }
 internal enum GogArchiveManagement { Confirmed, HistoricalRestricted }
 internal enum GogArchiveReceiptOrigin { Unspecified, Downloaded, Adopted, Restored }
-internal enum GogArchivePublicationLayout { Unspecified, Flat, SeparateDirectory }
+internal enum GogArchivePublicationLayout { InPlace, Flat, SeparateDirectory }
 
 internal sealed record GogArchivePendingPublication(string DirectoryName, LinuxFileSystemHelper.EntryIdentity DirectoryIdentity,
     LinuxFileSystemHelper.FileStamp? LocalPayload = null);
@@ -39,28 +39,14 @@ internal sealed record GogArchiveReceiptPart(string RelativePath, long Size, str
     }
 }
 
-internal sealed record GogArchiveInstallCleanup(Guid Operation, bool Completed = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Abandoned = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SupersededBy = null)
-{
-    internal bool IsOpen => !Completed && !Abandoned;
-}
-internal sealed record GogArchiveDownloadCompletion(Guid Operation, ImmutableArray<string> Predecessors);
+// A recorded replacement and the optional publication authority for it. The
+// predecessor identity is stored once, independently of whether cleanup was enabled.
+internal sealed record GogArchiveReplacement(GogArchivePredecessor Previous, Guid? Consent = null,
+    Guid? Operation = null, Guid? ImportedConsent = null);
 
-// Supplemental evidence from a later check. Cleanup continues to use the original file stamps.
-internal sealed record GogArchiveModeObservation(DateTimeOffset ObservedUtc, string ReplacementGeneration,
-    ImmutableArray<GogArchiveObservedMode> Parts);
-internal sealed record GogArchiveObservedMode(string RelativePath, UnixFileMode Mode);
-
-// Restored observations carry neither consent nor executable cleanup steps.
-internal sealed record GogArchiveRemovedOriginal(GogArchiveInstallerReference Installer, int FileCount, ImmutableArray<string> Files,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<string> UncertainFiles = default)
-{
-    internal bool IsComplete => Files.Length == FileCount;
-}
-
+// A non-executable observation retained only until a current removal or restore
+// can finish detaching its metadata. It grants no permission to delete files.
 internal sealed record GogArchiveRemovalHistory(ImmutableArray<int> RemovedParts, string? Replacement,
-    ImmutableArray<GogArchiveRemovedOriginal> Originals,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ManagedGeneration = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<int> UncertainParts = default);
 
@@ -68,64 +54,25 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     GogArchiveAssignment Assignment, string SourceDirectory, GogInstallPlatform Platform, string? Language,
     string? GroupId, string? VersionLabel, string PackageRevision, string PayloadRevision,
     ImmutableArray<GogArchiveReceiptPart> Files, GogArchiveReceiptEvidence Evidence, DateTimeOffset VerifiedUtc,
-    GogArchiveManagement Management,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     GogArchiveReceiptOrigin Origin = GogArchiveReceiptOrigin.Unspecified,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    ImmutableArray<GogArchivePredecessor> Predecessors = default,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    Guid? CleanupConsent = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    GogArchiveReplacement? Replacement = null,
     LinuxFileSystemHelper.EntryIdentity? SourceIdentity = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     GogArchiveCleanupProgress? Cleanup = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogArchiveInstallCleanup? InstallCleanup = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogOriginalPublication? OriginalPublication = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    ImmutableArray<GogOriginalPublication> PreparedPublications = default,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    Guid? PreparedByInstallation = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    GogArchiveDownloadCompletion? DownloadCompletion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     GogArchiveRemovalHistory? RemovalHistory = null,
-    GogArchiveModeObservation? ModeObservation = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    GogArchivePublicationLayout Layout = GogArchivePublicationLayout.Unspecified,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    GogArchivePublicationLayout Layout = GogArchivePublicationLayout.InPlace,
     GogArchivePendingPublication? Pending = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    Guid? ImportedCleanupConsent = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool CleanupAuthorityRetired = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     Guid? ImportCleanupConsent = null)
 {
-    internal const int PreviousSchema = 2;
-    internal const int CurrentSchema = 3;
-    internal const int PublicationSchema = 4;
-    internal const int ArchiveLifecycleSchema = 5;
+    internal const int CurrentSchema = 6;
     internal const string Prefix = ".retromind-gog-archive-package-";
     internal string FileName => Prefix + GenerationId + ".json";
-    internal bool UsesPublicationCleanup => SchemaVersion == ArchiveLifecycleSchema;
-    // Keep the historical consent as part of the exact completion proof. A neutral
-    // handoff cannot turn it back into an executable deletion permission.
-    internal Guid? EffectiveCleanupConsent => CleanupAuthorityRetired ? null : CleanupConsent;
-    internal ImmutableArray<GogArchivePredecessor> Replaces => Predecessors.IsDefault ? [] : Predecessors;
-    internal static bool SupportsSchema(int version) => version is PreviousSchema or CurrentSchema or PublicationSchema or ArchiveLifecycleSchema;
-    internal IEnumerable<GogOriginalPublication> OriginalPublications()
-    {
-        if (OriginalPublication != null) yield return OriginalPublication;
-        if (!PreparedPublications.IsDefault)
-            foreach (var publication in PreparedPublications) yield return publication;
-    }
-
-    internal GogArchivePackageReceipt WithOriginalPublication(GogOriginalPublication publication) =>
-        publication.Completion is GogOriginalCompletion.PreparedInstallation or GogOriginalCompletion.ReviewedRemoval
-            ? this with { PreparedPublications = [.. PreparedPublications.Select(p => p.Operation == publication.Operation ? publication : p)] }
-            : this with { OriginalPublication = publication };
+    internal GogArchiveManagement Management => Evidence == GogArchiveReceiptEvidence.Provider ? GogArchiveManagement.Confirmed : GogArchiveManagement.HistoricalRestricted;
+    internal Guid? CleanupConsent => Replacement?.Consent;
+    internal Guid? ImportedCleanupConsent => Replacement?.ImportedConsent;
+    internal ImmutableArray<GogArchivePredecessor> Replaces => Replacement == null ? [] : [Replacement.Previous];
+    internal static bool SupportsSchema(int version) => version == CurrentSchema;
 
     internal IEnumerable<int> RemovedPartIndices => RemovalHistory is { } history ? history.RemovedParts :
         Cleanup?.Steps.Where(step => step.State == GogArchiveCleanupStepState.Removed).Select(step => step.Index) ?? [];
@@ -141,7 +88,6 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
 
     internal bool IsReplacementFor(GogArchivePackageReceipt previous) =>
         Evidence == GogArchiveReceiptEvidence.Provider && previous.Evidence == GogArchiveReceiptEvidence.Provider &&
-        Management == GogArchiveManagement.Confirmed && previous.Management == GogArchiveManagement.Confirmed &&
         ArchiveId == previous.ArchiveId && Assignment.ProductId == previous.Assignment.ProductId &&
         Assignment.BaseProductId == previous.Assignment.BaseProductId && Assignment.RelativePath == previous.Assignment.RelativePath &&
         Platform == previous.Platform && Language == previous.Language && GroupId is { Length: > 0 } &&
@@ -169,8 +115,7 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
         var receipt = new GogArchivePackageReceipt(CurrentSchema, archiveId, string.Empty, assignment, source,
             variant.Platform, historical ? null : variant.Language, historical ? null : variant.GroupId,
             historical ? null : variant.Version, revision, historical ? package.LegacyPayloadRevision! : payload.Revision, files,
-            historical ? GogArchiveReceiptEvidence.Historical : GogArchiveReceiptEvidence.Provider, DateTimeOffset.UtcNow,
-            historical ? GogArchiveManagement.HistoricalRestricted : GogArchiveManagement.Confirmed);
+            historical ? GogArchiveReceiptEvidence.Historical : GogArchiveReceiptEvidence.Provider, DateTimeOffset.UtcNow);
         return receipt with { GenerationId = receipt.ComputeGenerationId() };
     }
 
@@ -203,11 +148,7 @@ internal enum GogArchiveReceiptProblem
 internal sealed record GogArchiveReceiptIssue(string RelativePath, GogArchiveReceiptProblem Problem, string? ProductId = null,
     GogArchivePackageReceipt? Pending = null);
 internal sealed record GogArchiveReceiptIndex(IReadOnlyList<GogArchivePackageReceipt> Receipts,
-    IReadOnlyList<GogArchiveReceiptIssue> Issues)
-{
-    internal IReadOnlyDictionary<GogOriginalKey, IReadOnlyList<string>> OriginalRemovals { get; init; } =
-        ImmutableDictionary<GogOriginalKey, IReadOnlyList<string>>.Empty;
-}
+    IReadOnlyList<GogArchiveReceiptIssue> Issues);
 
 internal enum GogArchiveAdoptionStatus
 {

@@ -468,7 +468,7 @@ public sealed partial class GogArchiveCleanupTests
             RemountWithSpare(fixture);
         using var source = new GogArchiveManifestStore().OpenPreparedArchive(fixture.Settings, plan.Base, default);
         source.Lease.Verify();
-        Assert.Equal(schema, source.Receipt!.SchemaVersion);
+        Assert.Equal(GogArchivePackageReceipt.CurrentSchema, source.Receipt!.SchemaVersion);
         Assert.False(source.Receipt.Files[0].RecordedFileIdentity.HasMode);
         Assert.Equal(original.GenerationId, source.Receipt.GenerationId);
     }

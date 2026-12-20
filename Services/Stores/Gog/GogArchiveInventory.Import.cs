@@ -100,8 +100,6 @@ public sealed partial class GogArchiveInventory
             _owner = owner;
             var resolvedAccount = account;
             var hasReceiptEntries = false;
-            IReadOnlyDictionary<GogOriginalKey, IReadOnlyList<string>> originalRemovals =
-                ImmutableDictionary<GogOriginalKey, IReadOnlyList<string>>.Empty;
             try
             {
                 EnumerateArchive(settings);
@@ -135,7 +133,6 @@ public sealed partial class GogArchiveInventory
                             assigned.ImportReceipts.Add(receipt.Assignment.ProductId);
                     }
                     ExcludeUnpublishedFiles(index.Issues);
-                    originalRemovals = index.OriginalRemovals;
                     ApplyIgnoredImports(manifest, index.Receipts);
                     MarkCoveredImportReceipts(manifest, index);
                 }
@@ -146,11 +143,10 @@ public sealed partial class GogArchiveInventory
                 VerifyFolder(_root.Path);
                 InvalidateCatalogIfNeeded(session);
                 Report(GogArchiveScanPhase.Suggesting, true);
-                var absentOriginals = store.CheckAbsentImportOriginals(settings, manifest, originalRemovals, ct);
-                var rows = BuildImportRows(manifest, absentOriginals);
+                var rows = BuildImportRows(manifest);
                 InvalidateCatalogIfNeeded(session);
                 if (_catalogStatus == GogArchiveCatalogStatus.AccountChanged)
-                    rows = BuildImportRows(manifest, absentOriginals);
+                    rows = BuildImportRows(manifest);
                 SaveImportResults(rows, work, session);
                 return Result(_readStatus, rows);
             }
@@ -429,8 +425,7 @@ public sealed partial class GogArchiveInventory
             }
         }
 
-        private IReadOnlyList<GogArchiveImportRow> BuildImportRows(GogArchiveManifestSnapshot manifest,
-            IReadOnlySet<GogOriginalKey>? absentOriginals = null)
+        private IReadOnlyList<GogArchiveImportRow> BuildImportRows(GogArchiveManifestSnapshot manifest)
         {
             var byId = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
             var byPath = manifest.Assignments.Where(entry => entry.HasDirectoryScope)
@@ -615,7 +610,7 @@ public sealed partial class GogArchiveInventory
             }
 
             foreach (var (reference, owner) in bindings)
-                if (!seen.Contains(reference) && absentOriginals?.Contains(new(owner.ProductId, reference)) != true)
+                if (!seen.Contains(reference))
                     rows.Add(new(owner.RelativePath, GogArchiveImportStatus.Confirmed, [Product(owner.ProductId)],
                         GogArchiveImportHint.None, Installer: new(reference, [reference.FileName], null)));
             foreach (var entry in manifest.Assignments.Where(entry => entry.HasDirectoryScope))

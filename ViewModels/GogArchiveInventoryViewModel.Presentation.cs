@@ -92,7 +92,7 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             if (SelectedOverviewGeneration is not { } installer || !installer.HasCleanupDetails)
                 return string.Empty;
-            var replacement = installer.Cleanup?.RemovalReplacement ?? installer.Cleanup?.Replacement;
+            var replacement = installer.Cleanup?.Replacement;
             var previous = replacement == null ? null : Format("Presentation.Predecessor", "Predecessor · {0} · {1}",
                 installer.Version, installer.Name);
             var next = replacement == null ? null : Format("Presentation.Replacement", "Replacement · {0} · {1}",
@@ -254,7 +254,7 @@ public sealed partial class GogArchiveInventoryViewModel
             foreach (var file in installer.Files)
             {
                 var stamp = installer.Presence?.CheckedParts?.GetValueOrDefault(file.Name) ??
-                    installer.Original?.Parts.FirstOrDefault(part => part.Name == file.Name)?.Stamp;
+                    installer.Presence?.CheckedParts?.GetValueOrDefault(file.Name);
                 if (stamp == null)
                 {
                     unknown = true;

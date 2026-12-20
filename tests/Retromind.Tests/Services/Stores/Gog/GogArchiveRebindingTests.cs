@@ -12,86 +12,7 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests
 {
-    [Theory]
-    [InlineData("renamed", false)]
-    [InlineData("elsewhere/Archive", false)]
-    [InlineData("copied", true)]
-    public async Task RebindingPreservesVerifiedPackagesAndCleanupHistoryAcrossArchiveRelocation(string relative, bool copy)
-    {
-        using var f = new Fixture();
-        var oldApproval = await ApproveParts(f, twice: true);
-        var before = (await f.Store.ReadOriginalsAsync(f.Settings)).Last();
-        await f.Store.RevokeOriginalAsync(f.Settings, before);
-        var revokedRevision = (await f.Store.ReadOriginalsAsync(f.Settings)).Single(set => set.Key == before.Key).Decision!.Revision;
-        var previous = await f.Publish("11", "1", "previous");
-        var current = await f.Publish("11", "2", "current", [previous]);
-        var expansion = await f.Publish("12", "1", "DLC", parent: "11");
-        Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings, [Completion(f.Settings, current, previous)], () => true));
-        Assert.False(File.Exists(f.PartPath(previous)));
 
-        var target = f.Root.GetPath(relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        if (copy)
-            CopyArchiveForRebinding(f.Archive, target);
-        else
-            Directory.Move(f.Archive, target);
-        var settings = ConfirmRebindingTarget(f, relative);
-        Assert.Null(settings.GogCleanupConsent);
-        Assert.Equal(GogInstallerRetention.KeepAll, settings.GogRetention);
-        var check = await f.Store.CheckIntegrityAsync(settings, new HashSet<string>(), null, default);
-        Assert.Equal(2, check.Files.Count(file => file.Finding == GogArchiveIntegrityFinding.Removed));
-        Assert.Equal(copy ? 4 : 0, check.Files.Count(file => file.Finding == GogArchiveIntegrityFinding.IdentityChanged));
-        if (!copy)
-        {
-            Assert.Null(check.Rebinding);
-            Assert.Equal(4, check.Files.Count(file => file.Finding == GogArchiveIntegrityFinding.Match));
-            return;
-        }
-
-        var plan = Assert.IsType<GogArchiveRebindingPlan>(check.Rebinding);
-        Assert.Equal(2, plan.Generations.Count);
-        var files = plan.Generations.SelectMany(candidate => candidate.Receipt.Files.Select(part =>
-            Path.Combine(target, candidate.Receipt.SourceDirectory, part.RelativePath))).ToArray();
-        using (var monitor = new GogArchiveManifestTests.OpenMonitor(files))
-        {
-            var applied = await f.Store.RebindVerifiedInstallersAsync(settings, plan, () => true, null, default);
-            Assert.Equal(GogArchiveIntegrityStatus.Complete, applied.Status);
-            Assert.Equal(2, applied.Updated.Count);
-            Assert.False(monitor.HasActivity());
-        }
-
-        var overview = await f.Store.LoadOverviewAsync(settings);
-        Assert.Empty(overview.Issues);
-        foreach (var original in new[] { current, expansion })
-        {
-            var rebound = Assert.Single(overview.Receipts, item => item.GenerationId == original.GenerationId);
-            Assert.Equal(original.Assignment, rebound.Assignment);
-            Assert.Equal(original.PayloadRevision, rebound.PayloadRevision);
-            Assert.Equal(original.PackageRevision, rebound.PackageRevision);
-            Assert.Equal(original.VerifiedUtc, rebound.VerifiedUtc);
-            Assert.Equal(original.Evidence, rebound.Evidence);
-            Assert.Equal(original.Origin, rebound.Origin);
-            Assert.Equal(original.Files.Select(file => file.Sha256), rebound.Files.Select(file => file.Sha256));
-            Assert.Null(rebound.CleanupConsent);
-            Assert.Null(rebound.DownloadCompletion);
-            Assert.Equal(LinuxFileSystemHelper.ReadEntryIdentity(Path.Combine(target, rebound.SourceDirectory)), rebound.SourceIdentity);
-            Assert.True(await f.Store.HasQueuedInstallerAsync(settings, original.Assignment.ProductId, "Game",
-                original.Platform, original.PackageRevision, original.PackageRevision));
-        }
-        var history = await f.Store.PreviewReviewedCleanupAsync(settings, default);
-        Assert.Contains(previous.GenerationId, history.RemovedGenerations);
-        Assert.False(File.Exists(Path.Combine(target, previous.SourceDirectory, previous.Files[0].RelativePath)));
-        Assert.True(Directory.Exists(Path.Combine(target, previous.Assignment.RelativePath)));
-        var decisions = (await f.Store.ReadOriginalsAsync(settings)).Where(set => set.Decision != null).ToArray();
-        Assert.Equal(2, decisions.Length);
-        Assert.All(decisions, set => Assert.Equal(GogOriginalDecisionKind.Revoked, set.Decision!.Kind));
-        Assert.Equal(revokedRevision, decisions.Single(set => set.Key == before.Key).Decision!.Revision);
-        var volume = GogArchiveVolume.Validate(settings);
-        var newConsent = volume.AllowFutureCleanup(settings);
-        Assert.Null(HistoricalScope(newConsent, oldApproval.Operation, ["11"]));
-        Assert.All(check.Files.Where(file => file.Finding != GogArchiveIntegrityFinding.Removed), file =>
-            Assert.True(File.Exists(Path.Combine(target, file.RelativePath))));
-    }
 
     [Theory]
     [InlineData("damaged")]
@@ -225,32 +146,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal("different", File.ReadAllText(path));
     }
 
-    [Fact]
-    public async Task RebindingReplacementKeepsCompletedOriginalRemovalWithoutItsOldAuthority()
-    {
-        using var f = new Fixture();
-        var scope = await ApproveParts(f);
-        var replacement = await f.Publish("11", "1", "replacement", originalOrder: scope);
-        replacement = await SeedHistoricalOriginalIntentAsync(f, replacement);
-        Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings, [ArchiveProof(f, replacement, scope)], () => true));
-        Assert.False(File.Exists(f.Root.GetPath("Archive", "Game", OriginalExe)));
-        CopyArchiveForRebinding(f.Archive, f.Root.GetPath("copy"));
-        var settings = ConfirmRebindingTarget(f, "copy");
-        var check = await f.Store.CheckIntegrityAsync(settings, new HashSet<string>(), null, default);
-        var plan = Assert.IsType<GogArchiveRebindingPlan>(check.Rebinding);
-        var result = await f.Store.RebindVerifiedInstallersAsync(settings, plan, () => true, null, default);
-        Assert.Equal(GogArchiveIntegrityStatus.Complete, result.Status);
-        var receipt = Assert.Single((await f.Store.LoadOverviewAsync(settings)).Receipts);
-        Assert.Equal(replacement.GenerationId, receipt.GenerationId);
-        Assert.Null(receipt.OriginalPublication);
-        Assert.Null(receipt.CleanupConsent);
-        var original = Assert.Single(receipt.RemovalHistory!.Originals);
-        Assert.True(original.IsComplete);
-        Assert.Contains(OriginalBin, original.Files);
-        Assert.Contains(OriginalExe, original.Files);
-        Assert.Contains(new GogOriginalKey("11", new("Game", OriginalExe)),
-            (await f.Store.PreviewReviewedCleanupAsync(settings, default)).RemovedOriginals);
-    }
+
 
     [Fact]
     public async Task ReboundDownloadCanBeReplacedByANewCompletedOrderWithNewConsent()
@@ -278,7 +174,7 @@ public sealed partial class GogArchiveCleanupTests
         var destination = await f.Store.ResolveDestinationAsync(settings, volume, new("11", "Game 11", null), null, default);
         var order = new GogArchiveDownload(GogArchiveTarget.Capture(settings), new string('A', 64), destination.Product,
             null, destination.RelativePath, package.Platform, "en", "fixture-group", GogInstallerArchive.GetRevision(package),
-            [current.GenerationId], GogArchiveDownloadReason.UpdateVariant, settings.GogCleanupConsent, PublicationBased: true);
+            [current.GenerationId], GogArchiveDownloadReason.UpdateVariant, settings.GogCleanupConsent);
         var published = await f.Store.PublishDownloadAsync(destination, package, new(Path.GetDirectoryName(staged)!, staged, [staged]),
             order, null, default);
         var replacement = Assert.Single((await f.Store.LoadOverviewAsync(settings)).Receipts,

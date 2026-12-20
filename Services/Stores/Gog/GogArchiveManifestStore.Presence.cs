@@ -4,8 +4,12 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using Retromind.Helpers;
+using Retromind.Services.ArchiveRemoval;
 
 namespace Retromind.Services.Stores.Gog;
+
+internal enum GogArchivePresenceIssueKind { ChangedFile, ChangedDirectory, MissingRecordedMode, MissingRecordedDirectory, UnconfirmedMount, IncompleteSet, UnsafeFile }
+internal sealed record GogArchivePresenceIssue(GogArchivePresenceIssueKind Kind, string? File = null);
 
 internal enum GogArchivePresenceState { Missing, Unknown, Incomplete, Complete, Unassessable }
 
@@ -13,7 +17,7 @@ internal sealed record GogArchiveInstallerPresence(string ProductId, string Dire
     GogArchivePresenceState State, GogInstallPlatform? Platform = null, string? Language = null, string? Version = null,
     IReadOnlyList<string>? MissingParts = null, GogArchivePackageReceipt? Receipt = null)
 {
-    internal IReadOnlyList<GogOriginalProtectionReason> ReceiptProtection { get; init; } = [];
+    internal IReadOnlyList<GogArchivePresenceIssue> ReceiptProtection { get; init; } = [];
     internal IReadOnlyDictionary<string, LinuxFileSystemHelper.FileStamp?>? CheckedParts { get; init; }
     internal LinuxFileSystemHelper.EntryIdentity? CheckedDirectory { get; init; }
 }
@@ -49,7 +53,6 @@ internal sealed partial class GogArchiveManifestStore
     // Display evidence only. Reuse the assigned-directory and original-set observations already made
     // for the overview. Managed generations need only statx on paths named in their own receipt.
     private static GogArchivePresence ReadInstallerPresence(Archive archive, GogArchiveOverview overview,
-        IReadOnlyList<GogOriginalSet> originals, IReadOnlySet<GogOriginalKey> removedOriginals,
         IReadOnlySet<string> removedGenerations, bool canRebind, CancellationToken ct)
     {
         var result = new List<GogArchiveInstallerPresence>();
@@ -82,52 +85,33 @@ internal sealed partial class GogArchiveManifestStore
             }
         }
 
-        foreach (var original in originals.Where(set => set.Generation == null && !removedOriginals.Contains(set.Key) &&
-            set.Protection?.Kind is not (GogOriginalProtection.MissingBinding or GogOriginalProtection.AuxiliaryInstaller)))
+        var claimed = overview.Receipts.SelectMany(receipt => receipt.Files.Select(file => (receipt.SourceDirectory, file.RelativePath)))
+            .ToHashSet(new CleanupPathComparer());
+        foreach (var assignment in overview.Manifest.Assignments)
         {
-            ct.ThrowIfCancellationRequested();
-            var reference = original.Key.Installer;
-            var names = original.Parts.Select(part => part.Name).ToArray();
-            var primary = original.Parts.FirstOrDefault(part => part.Name == reference.FileName);
-            var guess = original.Protection?.Kind;
-            var state = guess switch
+            var references = assignment.BoundInstallers.Where(r => IsInstallerEntry(r.FileName));
+            foreach (var reference in references.Distinct().Where(r => !claimed.Contains((r.Directory, r.FileName))))
             {
-                GogOriginalProtection.MissingDirectory => GogArchivePresenceState.Missing,
-                GogOriginalProtection.IncompleteSet when primary != null => GogArchivePresenceState.Incomplete,
-                null when original.Parts.All(part => ReadableMode(part.Stamp)) => GogArchivePresenceState.Unknown,
-                _ => GogArchivePresenceState.Unassessable
-            };
-            // A historical observation can flag missing files when the same entry point
-            // survives. It never proves that the original set had no further parts.
-            var previous = original.Decision is { Generation: null } decision && primary != null &&
-                decision.LocalParts.Any(part => part.Name == primary.Name && part.RecordedStamp.MatchesLocalObservation(primary.Stamp))
-                ? decision.LocalParts.Where(part => !names.Contains(part.Name, StringComparer.Ordinal)).Select(part => part.Name).ToArray()
-                : [];
-            var missing = state == GogArchivePresenceState.Unknown ? previous : [];
-            if (guess == GogOriginalProtection.IncompleteSet && primary == null)
-            {
+                ct.ThrowIfCancellationRequested();
                 try
                 {
-                    using var directory = archive.OpenDirectory(reference.Directory);
-                    if (directory?.ObserveFile(reference.FileName) == null)
-                    {
-                        state = GogArchivePresenceState.Missing;
-                        missing = [reference.FileName];
-                    }
+                    using var source = archive.OpenDirectory(reference.Directory);
+                    var stamp = source?.ObserveFile(reference.FileName);
+                    var names = source == null ? [] : ReadExplicitInstallerFiles(source, reference);
+                    var parts = names.ToDictionary(n => n, n => source!.ObserveFile(n), StringComparer.Ordinal);
+                    var missing = GogArchiveInstallerParts.FirstMissingNumber(reference.FileName, names);
+                    var state = stamp == null ? GogArchivePresenceState.Missing : names.Count == 0 || !ReadableMode(stamp.Value)
+                        ? GogArchivePresenceState.Unassessable : missing != null ? GogArchivePresenceState.Incomplete : GogArchivePresenceState.Unknown;
+                    result.Add(new(assignment.ProductId, reference.Directory, reference.FileName, state,
+                        GogArchiveInstallerParts.IsWindowsEntry(reference.FileName) ? GogInstallPlatform.Windows : GogInstallPlatform.Linux,
+                        Version: GogArchiveImportNames.ReadImportName(reference.FileName, assignment.ProductTitle).DisplayVersion,
+                        MissingParts: stamp == null ? [reference.FileName] : missing == null ? [] : [missing]) { CheckedParts = parts, CheckedDirectory = source?.Identity });
                 }
-                catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException) { }
+                catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)
+                { result.Add(new(assignment.ProductId, reference.Directory, reference.FileName, GogArchivePresenceState.Unassessable)); }
             }
-            if (state == GogArchivePresenceState.Incomplete &&
-                GogArchiveInstallerParts.FirstMissingNumber(reference.FileName, names) is { } first)
-                missing = [first];
-            result.Add(new(original.Key.ProductId, reference.Directory, reference.FileName, state,
-                original.Platform, original.ProvenVariant?.Language, original.Version, missing));
         }
-
         var byProduct = result.Select(set => set.ProductId).ToHashSet(StringComparer.Ordinal);
-        var claimed = overview.Receipts.SelectMany(receipt => receipt.Files.Select(file => (receipt.SourceDirectory, file.RelativePath)))
-            .Concat(originals.SelectMany(set => set.Parts.Select(part => (set.Key.Installer.Directory, part.Name))))
-            .ToHashSet(new CleanupPathComparer());
         var ignored = EffectiveIgnoredImportFiles(overview.Manifest.Document, overview.Receipts);
         foreach (var assignment in overview.Manifest.Assignments.Where(assignment => !byProduct.Contains(assignment.ProductId)))
         {
@@ -146,7 +130,7 @@ internal sealed partial class GogArchiveManifestStore
         GogArchiveInstallerPresence ObserveReceipt(GogArchivePackageReceipt receipt, LinuxFileSystemHelper.DirectoryHandle? source)
         {
             var missing = new List<string>();
-            var protection = new List<GogOriginalProtectionReason>();
+            var protection = new List<GogArchivePresenceIssue>();
             var observed = new Dictionary<string, LinuxFileSystemHelper.FileStamp?>(StringComparer.Ordinal);
             var different = false;
             var unsafeFile = HasPresenceIssue(receipt.SourceDirectory, receipt.Assignment.RelativePath) ||
@@ -201,4 +185,35 @@ internal sealed partial class GogArchiveManifestStore
         new(receipt.Assignment.ProductId, receipt.SourceDirectory,
             receipt.Files.FirstOrDefault(part => IsInstallerEntry(part.RelativePath))?.RelativePath,
             state, receipt.Platform, receipt.Language, receipt.VersionLabel, missing, receipt);
+    private static GogArchivePresenceIssueKind? ReceiptDirectoryProtection(LinuxFileSystemHelper.EntryIdentity? recorded,
+        LinuxFileSystemHelper.EntryIdentity actual, bool canRebind)
+    {
+        if (recorded is not { } expected)
+            return GogArchivePresenceIssueKind.MissingRecordedDirectory;
+        if (SameCleanupEntry(expected, actual, canRebind))
+            return null;
+        return GogArchiveRecordedFileStamp.SameLocalIdentity(expected, actual)
+            ? GogArchivePresenceIssueKind.UnconfirmedMount : GogArchivePresenceIssueKind.ChangedDirectory;
+    }
+
+    private static void RecordReceiptFileProtection(GogArchiveReceiptPart part, LinuxFileSystemHelper.FileStamp actual,
+        bool canRebind, Action<GogArchivePresenceIssueKind, string?> protect)
+    {
+        var expected = part.FileIdentity;
+        var hasMode = part.RecordedFileIdentity.HasMode;
+        if (hasMode && SameCleanupStamp(expected, actual, canRebind))
+            return;
+
+        // Classify a mount change independently of the remaining historical fields.
+        var mountDiffers = !canRebind && expected.Identity.MountId != actual.Identity.MountId;
+        if (!part.RecordedFileIdentity.Evidence.Matches(actual,
+                canRebind ? ArchiveBinding.ConfirmedFileSystem : ArchiveBinding.Remounted))
+            protect(GogArchivePresenceIssueKind.ChangedFile, part.RelativePath);
+        if (mountDiffers)
+            protect(GogArchivePresenceIssueKind.UnconfirmedMount, null);
+        if (!hasMode)
+            protect(GogArchivePresenceIssueKind.MissingRecordedMode, part.RelativePath);
+    }
+
+
 }

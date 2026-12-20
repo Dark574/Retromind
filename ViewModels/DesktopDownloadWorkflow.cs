@@ -77,9 +77,9 @@ internal sealed partial class DesktopDownloadWorkflow(
         gogDownloads.StagingReceiptReplacing = manager.PrepareGogStagingReceipt;
         gogDownloads.StagingArchiveConfirmed = manager.ConfirmPendingStagingArchive;
         manager.Start(settings, ExecuteAsync, AllItems().Where(IsExcluded).Select(item => item.Id),
-            archiveHandoff: async (selection, completed, installs, current, stagingReceiptReplacing) =>
+            archiveHandoff: async (selection, completed, current, stagingReceiptReplacing) =>
             {
-                var result = await _cleanupArchive.RunCompletionCleanupAsync(selection, completed, installs, current,
+                var result = await _cleanupArchive.RunCompletionCleanupAsync(selection, completed, current,
                     stagingReceiptReplacing: stagingReceiptReplacing).ConfigureAwait(false);
                 CleanupChanged?.Invoke(result.Status);
                 if (result.Status == GogArchiveCleanupRun.PersistenceFailed)

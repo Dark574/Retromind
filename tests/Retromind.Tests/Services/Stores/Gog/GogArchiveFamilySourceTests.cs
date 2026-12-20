@@ -16,10 +16,8 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveDownloadTests
 {
-    [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    public async Task LocalArchiveFamilyPreflightsHistoricalMultipartSourcesAndRunsInPlace(int schema)
+    [Fact]
+    public async Task LocalArchiveFamilyPreflightsHistoricalMultipartSourcesAndRunsInPlace()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11", "12"], ["11", "12"]);
@@ -33,13 +31,13 @@ public sealed partial class GogArchiveDownloadTests
         {
             var path = root.GetPath("archive/Game", receipt.FileName);
             var json = JsonNode.Parse(File.ReadAllBytes(path))!;
-            json["schemaVersion"] = schema;
+            json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
             foreach (var file in json["files"]!.AsArray())
-                file!["fileIdentity"]!.AsObject().Remove("mode");
+                file!["fileIdentity"]!["mode"] = null;
             File.WriteAllText(path, json.ToJsonString());
         }
         var receipts = (await fixture.Store.LoadOverviewAsync(fixture.Settings)).Receipts;
-        Assert.All(receipts, receipt => Assert.Equal(schema, receipt.SchemaVersion));
+        Assert.All(receipts, receipt => Assert.Equal(GogArchivePackageReceipt.CurrentSchema, receipt.SchemaVersion));
         var main = GogArchiveManifestStore.CaptureLocalArchiveComponent(receipts.Single(item => item.Assignment.ProductId == "11"), "Game", "1.0");
         var addon = GogArchiveManifestStore.CaptureLocalArchiveComponent(receipts.Single(item => item.Assignment.ProductId == "12"), "Add-on", "1.0");
         var plan = new GogPreparedInstallPlan(2, main, [addon]);
@@ -257,7 +255,7 @@ public sealed partial class GogArchiveDownloadTests
             return new(4, id, hash, new(product, title, "Wartales", parent), "Wartales", GogInstallPlatform.Linux,
                 "en", product, "1.0", hash, hash,
                 [new($"{product}.sh", 12000, hash, null, null, default(LinuxFileSystemHelper.FileStamp))],
-                GogArchiveReceiptEvidence.Provider, DateTimeOffset.UtcNow, GogArchiveManagement.Confirmed);
+                GogArchiveReceiptEvidence.Provider, DateTimeOffset.UtcNow);
         }
 
         static GogPreparedInstallComponent Managed(GogPreparedInstallComponent part, GogArchivePackageReceipt receipt) => part with

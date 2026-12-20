@@ -14,9 +14,6 @@ public static class GogArchiveStrings
     public static string CleanupAll => Get("Cleanup.All", "All cleanup statuses");
     public static string ConfirmOriginalRevocation => Get("Original.ConfirmRevocation", "Revoke automatic removal approval for this installer set?");
     public static string OriginalCancel => Get("Original.Cancel", "Cancel operation");
-    public static string OriginalProtected => Get("Original.Protected", "Protected");
-    public static string OriginalChanged => Get("Original.Changed", "Approval no longer applies");
-    public static string OriginalReconfirmationRequired => Get("Original.ReconfirmationRequired", "Historical approval cannot authorize automatic removal.");
     public static string OriginalSaving => Get("Original.Saving", "Saving decision…");
     public static string OriginalSaved => Get("Original.Saved", "Decision saved.");
     public static string OriginalInterrupted => Get("Original.Interrupted", "Operation cancelled.");

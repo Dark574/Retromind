@@ -3635,9 +3635,6 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Cleanup.RemovedFilesPresent" xml:space="preserve">
     <value>Dateipfad nach Bereinigung erneut prüfen</value>
   </data>
-  <data name="GogArchive.Cleanup.ManualCandidate" xml:space="preserve">
-    <value>Manuelle Freigabe möglich</value>
-  </data>
   <data name="GogArchive.Cleanup.Reclaimable" xml:space="preserve">
     <value>Potenziell freigebbarer Speicher · {0}</value>
   </data>
@@ -3696,62 +3693,11 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Für k�
   <data name="GogArchive.Cleanup.Cancelled" xml:space="preserve">
     <value>Vorgang für den Installer abgebrochen.</value>
   </data>
-  <data name="GogArchive.Cleanup.Checked" xml:space="preserve">
-    <value>{0} zur Prüfung gelesen</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckedHistorical" xml:space="preserve">
-    <value>Beide Installersätze wurden geprüft. Historische Dateirechte fehlten.</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckedPair" xml:space="preserve">
-    <value>Beide Installersätze wurden geprüft.</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckedRemovalSingle" xml:space="preserve">
-    <value>1 Datei von {0} wurde entfernt. Die Ersatzversion {1} bleibt erhalten.</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckedRemovalResult" xml:space="preserve">
-    <value>{0} Dateien von {1} wurden entfernt. Die Ersatzversion {2} bleibt erhalten.</value>
-  </data>
   <data name="GogArchive.Cleanup.ConfirmRemoval" xml:space="preserve">
     <value>Die aufgeführten Dateien des Vorgängers endgültig entfernen?</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.OriginalDecisionProtected" xml:space="preserve">
     <value>Eine gespeicherte Entscheidung schützt diesen importierten Installer.</value>
-  </data>
-  <data name="GogArchive.Cleanup.PairProgress" xml:space="preserve">
-    <value>Vorgänger und Ersatz werden geprüft · {0} von {1} gelesen</value>
-  </data>
-  <data name="GogArchive.Cleanup.ConfirmVerification" xml:space="preserve">
-    <value>Nach der Bestätigung prüft Retromind beide Installersätze vollständig. Der Ersatz bleibt erhalten.</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.DirectoryMissing" xml:space="preserve">
-    <value>Installerordner fehlt oder ist nicht zugänglich · {0}</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.MediumUnconfirmed" xml:space="preserve">
-    <value>Die Einbindung für „{0}“ hat sich geändert. Die Kontinuität des Archivmediums konnte nicht bestätigt werden.</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.DirectoryChanged" xml:space="preserve">
-    <value>Der Nachweis der Ordneridentität fehlt oder stimmt nicht überein · {0}</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.PartMissing" xml:space="preserve">
-    <value>Ein Bestandteil des Installers fehlt · {0}</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.FileIdentityChanged" xml:space="preserve">
-    <value>Die Dateiidentität stimmt nicht überein oder die Datei ist verlinkt · {0}</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.ModeChanged" xml:space="preserve">
-    <value>Die Dateirechte weichen vom Paketbeleg ab · {0}</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.HistoricalModeMissing" xml:space="preserve">
-    <value>Die historischen Dateirechte für diesen Installer fehlen · {0}</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.StampChanged" xml:space="preserve">
-    <value>Dateigröße oder Zeitstempel weichen von den geprüften oder gespeicherten Werten ab · {0}</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.DigestMismatch" xml:space="preserve">
-    <value>Der Dateiinhalt stimmt nicht mit den gespeicherten Prüfsummen überein · {0}</value>
-  </data>
-  <data name="GogArchive.Cleanup.CheckIssue.Unreadable" xml:space="preserve">
-    <value>Der Bestandteil konnte nicht sicher gelesen werden · {0}</value>
   </data>
   <data name="GogArchive.Cleanup.Status.Pending" xml:space="preserve">
     <value>Potenziell bereinigbar · Sicherheitsprüfung ausstehend</value>
@@ -3990,21 +3936,6 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
     <value>GOG bietet einen neueren Installer an ({0}).</value>
   </data>
-  <data name="GogArchive.Original.Cleanup.Pending" xml:space="preserve">
-    <value>Bereinigung ausstehend</value>
-  </data>
-  <data name="GogArchive.Original.Cleanup.Cleaned" xml:space="preserve">
-    <value>Bereinigt</value>
-  </data>
-  <data name="GogArchive.Original.Cleanup.Protected" xml:space="preserve">
-    <value>Geschützt</value>
-  </data>
-  <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
-    <value>Keine individuelle Freigabe zur automatischen Entfernung.</value>
-  </data>
-  <data name="GogArchive.Original.DocumentInvalid" xml:space="preserve">
-    <value>Die Datei mit den Löschfreigaben ist beschädigt oder ungültig. Das Entfernen von Originalinstallern ist gesperrt. Prüfe die Datei auf dem bestätigten Archivmedium und lade die Archivübersicht neu.</value>
-  </data>
   <data name="GogArchive.Cleanup.Block.Parts" xml:space="preserve">
     <value>Dateiteile fehlen, sind hinzugekommen oder nicht eindeutig zugehörig.</value>
   </data>
@@ -4021,13 +3952,6 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <value>Der Ersatz enthält identische Installer-Daten.</value>
   </data>
   <data name="GogArchive.Original.Cancel" xml:space="preserve"><value>Vorgang abbrechen</value></data>
-  <data name="GogArchive.Original.Approved" xml:space="preserve"><value>Historische Freigabe</value></data>
-  <data name="GogArchive.Original.Excluded" xml:space="preserve"><value>Ausgenommen</value></data>
-  <data name="GogArchive.Original.Revoked" xml:space="preserve"><value>Widerrufen</value></data>
-  <data name="GogArchive.Original.Later" xml:space="preserve"><value>Zurückgestellt</value></data>
-  <data name="GogArchive.Original.Protected" xml:space="preserve"><value>Geschützt</value></data>
-  <data name="GogArchive.Original.Changed" xml:space="preserve"><value>Die Freigabe gilt für den aktuellen Installer-Satz oder die aktuelle Archivzuordnung nicht mehr.</value></data>
-  <data name="GogArchive.Original.ReconfirmationRequired" xml:space="preserve"><value>Die historische Freigabe berechtigt nicht mehr zur automatischen Entfernung.</value></data>
   <data name="GogArchive.Original.Saved" xml:space="preserve"><value>Entscheidung gespeichert.</value></data>
   <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Vorgang abgebrochen.</value></data>
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Die Freigabe konnte nicht gelesen oder gespeichert werden. Prüfe Archivmedium, Dateiänderungen und Zugriff und lade die Archivübersicht neu.</value></data>
@@ -4037,7 +3961,6 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Bereinigungskandidaten</value></data>
   <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Handlungsbedarf bei der Bereinigung</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Bereinigungslauf abgeschlossen. Das Ergebnis steht beim Installer-Satz.</value></data>
-  <data name="GogArchive.Cleanup.ManualApproval" xml:space="preserve"><value>Die manuelle Entfernung wurde bestätigt.</value></data>
   <data name="GogArchive.Cleanup.ManualSafetyCheckFailed" xml:space="preserve"><value>Eine Sicherheitsprüfung hat die Entfernung gestoppt.</value></data>
   <data name="GogArchive.Cleanup.IncludeImported" xml:space="preserve"><value>Auch importierte, gegen GOG verifizierte Installer einbeziehen</value></data>
   <data name="GogArchive.Cleanup.ImportedConfirmTitle" xml:space="preserve"><value>Importierte Original-Installer automatisch entfernen?</value></data>
@@ -4045,11 +3968,6 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Cleanup.Activate" xml:space="preserve"><value>Aktivieren</value></data>
   <data name="GogArchive.Cleanup.Cancel" xml:space="preserve"><value>Abbrechen</value></data>
   <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Retromind entfernt ausschließlich eindeutig zugeordnete Installer nach erfolgreicher Prüfung ihres Ersatzes. Unbekannte oder veränderte Dateien bleiben erhalten.</value></data>
-  <data name="GogArchive.Original.Protection.Metadata" xml:space="preserve"><value>Für diesen Installer liegt ein Problem mit den Archivmetadaten vor.</value></data>
-  <data name="GogArchive.Original.Protection.ConflictingAssignment" xml:space="preserve"><value>Der Installer oder ein Dateiteil ist widersprüchlich zugeordnet.</value></data>
-  <data name="GogArchive.Original.Protection.UnsupportedFile" xml:space="preserve"><value>Die Datei ist kein unterstützter Installer.</value></data>
-  <data name="GogArchive.Original.Protection.ManagedGeneration" xml:space="preserve"><value>Der Satz gehört zu einer verwalteten Archivgeneration.</value></data>
-  <data name="GogArchive.Original.Protection.CleanupStarted" xml:space="preserve"><value>Für diese Generation ist bereits eine Bereinigung dokumentiert.</value></data>
   <data name="GogArchive.Original.Protection.ChangedFile" xml:space="preserve"><value>Dateimerkmale des Installers weichen vom Paketbeleg ab.</value></data>
   <data name="GogArchive.Original.Protection.ChangedDirectory" xml:space="preserve"><value>Die Identität des Installer-Ordners weicht vom Paketbeleg ab.</value></data>
   <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>Der historische Paketbeleg enthält keine Angaben zu den ursprünglichen Dateirechten.</value></data>
@@ -4062,15 +3980,9 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.InstallerSet.CleanupDetails" xml:space="preserve"><value>Bereinigungsstatus</value></data>
   <data name="GogArchive.InstallerSet.ReviewCleanup" xml:space="preserve"><value>Bereinigungsstatus prüfen</value></data>
   <data name="GogArchive.InstallerSet.InterruptedCleanup" xml:space="preserve"><value>Bereinigung unterbrochen. Löschverlauf prüfen.</value></data>
-  <data name="GogArchive.ModeObservation.Verified" xml:space="preserve"><value>Dateirechte am {0:g} bei einem Archivupdate nach SHA-256-Prüfung beobachtet.</value></data>
   <data name="GogArchive.ModeObservation.Permissions" xml:space="preserve"><value>Beobachtete Dateirechte · {0}</value></data>
-  <data name="GogArchive.Original.Protection.MissingDirectory" xml:space="preserve"><value>Der Installer-Ordner fehlt.</value></data>
   <data name="GogArchive.Original.Protection.IncompleteSet" xml:space="preserve"><value>Dateien fehlen, sind leer oder lassen sich dem Satz nicht eindeutig zuordnen.</value></data>
   <data name="GogArchive.Original.Protection.UnsafeFile" xml:space="preserve"><value>Der Pfad ist nicht lesbar, verlinkt oder liegt auf einem anderen Dateisystem.</value></data>
-  <data name="GogArchive.Original.Protection.IgnoredFile" xml:space="preserve"><value>Eine Datei dieses Satzes steht auf der Ignorierliste.</value></data>
-  <data name="GogArchive.Original.Protection.SharedFile" xml:space="preserve"><value>Ein anderer Paketbeleg verweist ebenfalls auf diese Datei.</value></data>
-  <data name="GogArchive.Original.Protection.AuxiliaryInstaller" xml:space="preserve"><value>Der Name weist auf einen MOD, Patch oder Hilfsinstaller hin.</value></data>
-  <data name="GogArchive.Original.Protection.MissingBinding" xml:space="preserve"><value>Die ursprüngliche Zuordnung des Installer-Satzes fehlt.</value></data>
   <data name="GogArchive.Original.ConfirmRevocation" xml:space="preserve"><value>Die automatische Löschfreigabe für diesen Installer-Satz widerrufen?</value></data>
   <data name="GogArchive.Original.Saving" xml:space="preserve"><value>Entscheidung wird gespeichert …</value></data>
     <data name="Settings.Emulators.Profiles" xml:space="preserve"><value>Profile</value></data>
@@ -5496,10 +5408,7 @@ Zielordner
   <data name="GameArchive.Configuration.Concurrent" xml:space="preserve"><value>Die Archivkonfiguration wurde in einem anderen Einstellungsfenster geändert. Öffne die Einstellungen erneut.</value></data>
   <data name="GogArchive.Delete.InstallationProtected" xml:space="preserve"><value>{0} · {1}: Eine Installation oder ihre Archivnachbearbeitung ist noch offen. Bitte den Download-Manager prüfen.</value></data>
   <data name="GogArchive.Delete.SupersedeCleanup" xml:space="preserve"><value>Der frühere automatische Bereinigungsversuch endete vor dem ersten Dateieingriff. Mit dieser Bestätigung wird er durch deine aktuelle Auswahl ersetzt.</value></data>
-  <data name="GogArchive.Delete.AbandonInstallation" xml:space="preserve"><value>Der nicht mehr benötigte Installationsvorgang wird beendet. Dabei werden weder ein früherer Installationserfolg noch eine Löschfreigabe abgeleitet.</value></data>
   <data name="GogArchive.Delete.CleanupProtected" xml:space="preserve"><value>{0} · {1}: Eine frühere Bereinigung erfordert Wiederherstellung. Bitte die Bereinigungsdetails und eine gegebenenfalls verfügbare Wiederholung prüfen.</value></data>
-  <data name="GogArchive.Presentation.InstallOperation" xml:space="preserve"><value>Installationsvorgang · {0}</value></data>
-  <data name="GogArchive.Presentation.SeparateInstallation" xml:space="preserve"><value>Separate Installation · {0}</value></data>
   <data name="GogArchive.Presentation.CleanupOperation" xml:space="preserve"><value>Bereinigungsvorgang · {0}</value></data>
   <data name="GogArchive.Cleanup.SeparateCompletion" xml:space="preserve"><value>Eine spätere separate Installation hat den früheren Vorgang erledigt. Seine Löschfreigabe ist aufgehoben.</value></data>
   <data name="GogArchive.Cleanup.AbandonedInstallation" xml:space="preserve"><value>Der frühere Installationsvorgang wurde ohne Bestätigung seiner Ausführung beendet.</value></data>

@@ -199,66 +199,6 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Empty(Directory.GetDirectories(f.Archive, ".retromind-removal-*"));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CurrentRemoval_AdministrativeAcknowledgementIsRetiredDurably(bool persistenceFailure)
-    {
-        using var f = new Fixture();
-        var old = await f.Publish("11", "1", "previous");
-        var selected = await f.Publish("11", "2", "next", [old], installerFileName: "second.exe");
-        var unrelatedOld = await f.Publish("22", "1", "other previous");
-        var unrelated = await f.Publish("22", "2", "other next", [unrelatedOld], installerFileName: "second.exe");
-        var completion = Completion(f.Settings, selected, old);
-        var otherCompletion = Completion(f.Settings, unrelated, unrelatedOld);
-        var path = f.Root.GetPath("queue", "queue.json");
-        using (var state = new DownloadQueueStore(path))
-        {
-            state.Load();
-            state.Save([], true, [completion, otherCompletion]);
-        }
-        await using (var queue = new RemovalQueue(f.Root.RootPath, f.Settings))
-        {
-            var index = new GogArchiveManifestStore.RemovalIndex(await ReadRemovalOverview(f));
-            var plan = index.Prepare(f.Settings, "11", selected.GenerationId, queue.Manager.GetManualArchiveUse);
-            Assert.True(plan.CanPlan, plan.Block.ToString());
-            Assert.Equal(ArchiveUse.None, queue.Manager.GetArchiveUse(plan.Key));
-            if (persistenceFailure)
-            {
-                File.Move(path, path + ".saved");
-                Directory.CreateDirectory(path);
-            }
-            try
-            {
-                Assert.Equal(persistenceFailure ? StorageFailure : None,
-                    await index.RemoveAsync(f.Store, f.Settings, plan, queue.Manager, () => true));
-                Assert.All(PartPaths(f, selected), file => Assert.False(File.Exists(file)));
-                if (persistenceFailure)
-                    Assert.NotNull((await f.Store.InventoryAsync(f.Settings, default)).Overview.Manifest.Document?.Removal);
-            }
-            finally
-            {
-                if (persistenceFailure)
-                {
-                    Directory.Delete(path);
-                    File.Move(path + ".saved", path);
-                }
-            }
-        }
-        if (persistenceFailure)
-        {
-            await using var queue = new RemovalQueue(f.Root.RootPath, f.Settings);
-            var index = new GogArchiveManifestStore.RemovalIndex(await f.Store.InventoryAsync(f.Settings, default));
-            var plan = index.Prepare(f.Settings, "11", selected.GenerationId, queue.Manager.GetManualArchiveUse);
-            Assert.True(plan.MetadataOnly, plan.Block.ToString());
-            Assert.Equal(None, await index.RemoveAsync(f.Store, f.Settings, plan, queue.Manager, () => true));
-        }
-        using var reopened = new DownloadQueueStore(path);
-        var retained = Assert.Single(reopened.Load().PendingArchiveJobs!);
-        Assert.Equal(JsonSerializer.Serialize(otherCompletion), JsonSerializer.Serialize(retained));
-        Assert.All(PartPaths(f, old).Concat(PartPaths(f, unrelated)), file => Assert.True(File.Exists(file)));
-        Assert.Empty(Directory.GetDirectories(f.Archive, ".retromind-removal-*"));
-        Assert.DoesNotContain((await f.Store.LoadOverviewAsync(f.Settings)).Receipts, r => r.GenerationId == selected.GenerationId);
-    }
+
 
 }

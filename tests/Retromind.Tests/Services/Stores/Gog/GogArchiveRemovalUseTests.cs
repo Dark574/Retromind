@@ -47,70 +47,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(allowed, reserved != null);
     }
 
-    [Fact]
-    public async Task Removal_DiplomacyCompletedUpdateWithoutArchiveOperationSurvivesProcessRestart()
-    {
-        using var f = new Fixture();
-        var (old, next) = await Diplomacy(f, true);
-        var installed = f.Root.CreateFile("Games/Diplomacy/version", old.VersionLabel!);
-        var job = PreparedUpdate(f, next);
-        var path = f.Root.GetPath("queue", "queue.json");
-        using (var queue = new DownloadQueueStore(path))
-        {
-            queue.Load();
-            queue.Save([job]);
-        }
-        await using (var q = new RemovalQueue(f.Root.RootPath, f.Settings))
-        {
-            Assert.Equal(DownloadState.InstallationPending, Assert.Single(q.Manager.Snapshot()).Job.State);
-            File.WriteAllText(installed, next.VersionLabel!);
-            q.Manager.CompleteInstalledUpdate(new(job.ItemId, job.Store, job.StoreGameId!, job.Revision, job.Platform!,
-                Receipt: new(Guid.NewGuid().ToString("N"), job.Revision, new string('B', 64))), librarySaved: true);
-            var completed = Assert.Single(q.Manager.Snapshot()).Job;
-            Assert.False(completed.HasArchiveInstallCompletion);
-            Assert.Null(completed.InstalledArchiveGeneration);
-            Assert.True(q.Manager.Change(job.Id, DownloadAction.Remove));
-            Assert.Empty(q.Manager.Snapshot());
-        }
 
-        using (var queue = new DownloadQueueStore(path))
-        {
-            var state = queue.Load();
-            Assert.Empty(state.Jobs);
-            Assert.Empty(state.PendingArchiveJobs!);
-        }
-        var survivor = File.ReadAllBytes(ReceiptPath(f, next));
-        using var monitor = new GogArchiveManifestTests.OpenMonitor(PartPaths(f, old).Concat(PartPaths(f, next)));
-        f.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(f.Settings));
-        var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { typeof(GogArchiveCleanupTests).Assembly.Location, "--gog-archive-cleanup-probe",
-            f.Root.RootPath, "completed-update-removal", old.GenerationId, next.GenerationId }) info.ArgumentList.Add(argument);
-        var (code, stdout, stderr) = await CometProbeProgram.RunProcessAsync(info, TimeSpan.FromSeconds(60));
-        Assert.True(code == 0, stdout + stderr);
-        Assert.All(PartPaths(f, old), p => Assert.False(File.Exists(p)));
-        Assert.False(File.Exists(ReceiptPath(f, old)));
-        Assert.All(PartPaths(f, next), p => Assert.True(File.Exists(p)));
-        Assert.Equal(survivor, File.ReadAllBytes(ReceiptPath(f, next)));
-        Assert.Equal(next.VersionLabel, File.ReadAllText(installed));
-        Assert.All(monitor.CountOpens(), file => Assert.Equal(0, file.Value));
-
-        // The next regular handoff can retire the proof without writing cleanup authority.
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
-        manager.Start(f.Settings, (_, _) => throw new InvalidOperationException(), archiveHandoff:
-            async (settings, jobs, proofs, current, prepare) =>
-            {
-                var run = await f.Store.RunCompletionCleanupAsync(settings, jobs, proofs, current,
-                    transferOnly: true, stagingReceiptReplacing: prepare);
-                done.TrySetResult();
-                return run;
-            });
-        try { await done.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
-        finally { await manager.StopAsync(); manager.Release(); }
-        using var reopened = new DownloadQueueStore(path);
-        Assert.Empty(reopened.Load().PendingArchiveJobs ?? []);
-        Assert.Equal(survivor, File.ReadAllBytes(ReceiptPath(f, next)));
-    }
 
     private static async Task<int> RunCompletedUpdateRemovalAsync(string root, DownloadSettings settings, string oldId, string newId)
     {
@@ -137,68 +74,9 @@ public sealed partial class GogArchiveCleanupTests
         return 0;
     }
 
-    [Fact]
-    public async Task Removal_ArchiveOperationProtectsItsPredecessorAndNamesTheOutstandingLibrarySave()
-    {
-        using var f = new Fixture();
-        var old = await f.Publish("11", "1", "previous");
-        var auth = GogArchiveInstallAuthorization.Capture(f.Settings, Guid.NewGuid())!;
-        var next = await f.Publish("11", "2", "replacement", installedRevision: old.PackageRevision, installAuthorization: auth);
-        var completion = GogArchiveInstallCompletionTestExtensions.HistoricalCompletion(next, auth)!;
-        var proof = new GogArchiveLibraryCompletion(completion, "game",
-            new(Guid.NewGuid().ToString("N"), next.PackageRevision, new string('B', 64)), false);
-        using (var queue = new DownloadQueueStore(f.Root.GetPath("queue", "queue.json")))
-        {
-            queue.Load();
-            queue.Save([], pendingArchiveInstalls: [proof]);
-        }
-        await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
-        Assert.False(q.Manager.PersistenceFailed);
-        var index = new GogArchiveManifestStore.RemovalIndex(await ReadRemovalOverview(f));
-        Assert.Equal(ArchiveUse.None, index.Prepare(f.Settings, "11", next.GenerationId, q.Manager.GetArchiveUse).Use);
-        Assert.True(index.Prepare(f.Settings, "11", old.GenerationId, q.Manager.GetArchiveUse).CanPlan);
-    }
 
-    [Fact]
-    public async Task Removal_HandoffPreservesCombinedAndUnmatchedInstallationProofs()
-    {
-        using var f = new Fixture();
-        var (old, next) = await Diplomacy(f, false);
-        var proof = PreparedUpdate(f, next) with { State = DownloadState.Completed, ArchiveInstallApplied = true };
-        var other = proof with { Id = Guid.NewGuid(), Revision = new string('C', 64) };
-        var download = Completion(f.Settings, next, old);
-        var path = f.Root.GetPath("queue", "queue.json");
-        using (var queue = new DownloadQueueStore(path))
-        {
-            queue.Load();
-            queue.Save([download with
-            {
-                State = DownloadState.Paused, PublishedArchiveGeneration = null,
-                ArchiveDownload = download.ArchiveDownload! with { CleanupInstallation = proof.Id }
-            }], pendingArchiveJobs: [proof, other]);
-        }
-        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
-        var done = new TaskCompletionSource<GogArchiveCompletionRun>(TaskCreationOptions.RunContinuationsAsynchronously);
-        manager.Start(f.Settings, (_, _) => throw new InvalidOperationException(), archiveHandoff:
-            async (settings, jobs, proofs, current, prepare) =>
-            {
-                var run = await f.Store.RunCompletionCleanupAsync(settings, jobs, proofs, current,
-                    transferOnly: true, stagingReceiptReplacing: prepare);
-                done.TrySetResult(run);
-                return run;
-            });
-        try
-        {
-            var result = await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(new[] { proof, other }, result.Jobs);
-            var index = new GogArchiveManifestStore.RemovalIndex(await ReadRemovalOverview(f));
-            var plan = index.Prepare(f.Settings, old.Assignment.ProductId, old.GenerationId, manager.GetArchiveUse);
-            Assert.Equal(ArchiveUse.None, plan.Use);
-        }
-        finally { await manager.StopAsync(); manager.Release(); }
-        using var reopened = new DownloadQueueStore(path);
-        Assert.Empty(reopened.Load().PendingArchiveJobs!);
-    }
+
+
 
     [Theory]
     [InlineData("paused", "Paused")]
@@ -210,7 +88,7 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("save", "SavePending")]
     [InlineData("save-metadata", "None")]
     [InlineData("retry-plan", "ArchiveRetry")]
-    [InlineData("generation", "None")]
+    [InlineData("generation", "ArchiveRetry")]
     [InlineData("corrupt", "QueueUnavailable")]
     [InlineData("staging", "None")]
     [InlineData("staging-proof", "Staging")]
@@ -230,8 +108,7 @@ public sealed partial class GogArchiveCleanupTests
             using var queue = new DownloadQueueStore(path);
             queue.Load();
             if (scenario == "generation")
-                queue.Save([], isPaused: true, pendingArchiveJobs: [job with { State = DownloadState.Completed,
-                    ArchiveInstallApplied = true, InstalledArchiveGeneration = next.GenerationId }]);
+                queue.Save([], isPaused: true, pendingArchiveJobs: [job with { State = DownloadState.Completed, InstalledArchiveGeneration = next.GenerationId, GogArchivePendingAfterInstall = true }]);
             else if (scenario.StartsWith("staging", StringComparison.Ordinal))
             {
                 var stamp = next.Files[0].FileIdentity;

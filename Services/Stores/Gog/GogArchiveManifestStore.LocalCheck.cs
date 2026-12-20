@@ -76,7 +76,6 @@ internal sealed partial class GogArchiveManifestStore
                 assignment.BoundInstallers.Select(reference => (reference, assignment)))
                 .ToLookup(item => item.reference.Directory, StringComparer.Ordinal);
             var receipts = overview.Receipts.ToLookup(receipt => receipt.SourceDirectory, StringComparer.Ordinal);
-            var removedOriginals = CompletedOriginalRemovals(overview.Receipts);
             var ignoredFiles = EffectiveIgnoredImportFiles(overview.Manifest.Document, overview.Receipts);
             var findings = new List<GogArchiveLocalFinding>();
             var directories = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
@@ -412,9 +411,7 @@ internal sealed partial class GogArchiveManifestStore
                     {
                         if (captureObservation)
                             Observe(path, name, directory?.ObserveFile(name));
-                        if (directory?.ReadEntry(name, out _) == null &&
-                            (!removedOriginals.TryGetValue(new(assignment.ProductId, reference), out var files) ||
-                                directory != null && files.Any(file => directory.ReadEntry(file, out _) != null)))
+                        if (directory?.ReadEntry(name, out _) == null)
                             findings.Add(new(GogArchiveLocalFindingKind.MissingInstaller, relative, assignment));
                     }
                     catch (Exception ex) when (IsFileError(ex)) { AddUnreadable(relative); }

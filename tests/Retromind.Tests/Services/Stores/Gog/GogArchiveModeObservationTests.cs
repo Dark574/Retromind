@@ -18,16 +18,16 @@ public sealed partial class GogArchiveCleanupTests
         var old = await fixture.Publish("11", "1.1", "historical", binParts: 2, legacyLayout: schema < 4);
         var path = ReceiptPath(fixture, old);
         var document = JsonNode.Parse(File.ReadAllBytes(path))!;
-        document["schemaVersion"] = schema;
+        document["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
         foreach (var part in document["files"]!.AsArray())
-            part!["fileIdentity"]!.AsObject().Remove("mode");
+            part!["fileIdentity"]!["mode"] = null;
         File.WriteAllText(path, document.ToJsonString());
         if (changed)
             File.AppendAllText(fixture.PartPath(old), "changed");
         var before = File.ReadAllBytes(path);
         using var monitor = new GogArchiveManifestTests.OpenMonitor(PartPaths(fixture, old).ToArray());
-        var next = await fixture.Publish("11", "1.2", "replacement", [old], publicationBased: true, binParts: 2);
-        Assert.Equal(GogArchivePackageReceipt.ArchiveLifecycleSchema, next.SchemaVersion);
+        var next = await fixture.Publish("11", "1.2", "replacement", [old], binParts: 2);
+        Assert.Equal(GogArchivePackageReceipt.CurrentSchema, next.SchemaVersion);
         Assert.Equal(before, File.ReadAllBytes(path));
         Assert.False(monitor.HasActivity());
         Assert.All(PartPaths(fixture, old), file => Assert.True(File.Exists(file)));

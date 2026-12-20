@@ -104,9 +104,9 @@ public sealed partial class GogArchiveCleanupTests
             var receipt = GogArchivePackageReceipt.Create(saved.Snapshot!.ArchiveId!, assignment, title,
                 new(new(product, title, null), variant, GogArchiveEvidence.Current, parts)) with
             {
-                SchemaVersion = adopted ? 2 : 4, SourceIdentity = folder.Identity with { MountId = adopted ? 43UL : 42UL },
+                SchemaVersion = GogArchivePackageReceipt.CurrentSchema, SourceIdentity = folder.Identity with { MountId = adopted ? 43UL : 42UL },
                 Origin = adopted ? GogArchiveReceiptOrigin.Adopted : GogArchiveReceiptOrigin.Downloaded,
-                Layout = adopted ? GogArchivePublicationLayout.Unspecified : GogArchivePublicationLayout.Flat
+                Layout = adopted ? GogArchivePublicationLayout.InPlace : GogArchivePublicationLayout.Flat
             };
             File.WriteAllText(ReceiptPath(fixture, receipt), JsonSerializer.Serialize(receipt, JsonSerializerOptions.Web));
             if (adopted) RemoveRecordedModes(fixture, receipt, 2);
@@ -286,40 +286,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(None, Plan(fixture, overview, old).Block);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RemovalPlan_OnlyOutstandingHandoffsRetainDownloadedGenerations(bool pending)
-    {
-        using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "1", "original");
-        var next = await fixture.Publish("11", "2", "replacement", [old], installerFileName: "second.exe");
-        var job = Completion(fixture.Settings, next, old);
-        var path = fixture.Root.GetPath("queue", "queue.json");
-        using (var queue = new DownloadQueueStore(path))
-        {
-            queue.Load();
-            queue.Save(pending ? [] : [job], isPaused: true, pendingArchiveJobs: pending ? [job] : []);
-        }
-        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
-        var index = new GogArchiveManifestStore.RemovalIndex(await ReadRemovalOverview(fixture));
-        ArchiveRemovalPlan Preview(string generation) => index.Prepare(fixture.Settings, "11", generation, manager.GetArchiveUse);
-        Assert.Equal(ArchiveUse.QueueUnavailable, Preview(old.GenerationId).Use);
-        manager.Start(fixture.Settings, (_, _) => throw new InvalidOperationException("No transfer expected"));
-        try
-        {
-            Assert.False(manager.PersistenceFailed);
-            using var writes = new GogArchiveManifestTests.OpenMonitor([Path.GetDirectoryName(path)!, path], writesOnly: true);
-            foreach (var generation in new[] { old.GenerationId, next.GenerationId })
-            {
-                var plan = Preview(generation);
-                Assert.True(plan.CanPlan);
-                Assert.Equal(ArchiveUse.None, plan.Use);
-            }
-            Assert.False(writes.HasActivity());
-        }
-        finally { await manager.StopAsync(); manager.Release(); }
-    }
+
 
     [Fact]
     public async Task PrivateMount_RemovalPlanMustBeRebuiltAndRejectsCopiedArchivesAndNestedMounts()

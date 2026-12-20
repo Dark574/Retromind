@@ -9,6 +9,8 @@ namespace Retromind.Services.Stores.Gog;
 
 internal static class GogInstallerFingerprint
 {
+    internal static bool IsDigest(string? value) => value != null && IsSha256(value);
+
     private const string ProviderPrefix = "gog-v2:";
 
     internal static string NormalizeVersion(string? version)

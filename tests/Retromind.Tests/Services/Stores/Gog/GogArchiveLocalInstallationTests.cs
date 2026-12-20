@@ -96,7 +96,7 @@ public sealed partial class GogArchiveDownloadTests
             var receipt = Assert.Single((await store.LoadOverviewAsync(fixture.Settings)).Receipts);
             var marker = root.GetPath("archive", receipt.Assignment.RelativePath, receipt.FileName);
             var legacy = JsonNode.Parse(File.ReadAllBytes(marker))!;
-            legacy["schemaVersion"] = schema;
+            legacy["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
             File.WriteAllText(marker, legacy.ToJsonString());
         }
         else
@@ -105,14 +105,14 @@ public sealed partial class GogArchiveDownloadTests
             var saved = Saved(await Adopt(api, fixture));
             var path = root.GetPath("archive", "Game", saved.FileName);
             var json = JsonNode.Parse(File.ReadAllBytes(path))!;
-            json["schemaVersion"] = schema;
-            json["files"]![0]!["fileIdentity"]!.AsObject().Remove("mode");
+            json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
+            json["files"]![0]!["fileIdentity"]!["mode"] = null;
             File.WriteAllText(path, json.ToJsonString());
         }
 
         var receipts = await store.LoadOverviewAsync(fixture.Settings);
         var selected = Assert.Single(receipts.Receipts);
-        Assert.Equal(schema, selected.SchemaVersion);
+        Assert.Equal(GogArchivePackageReceipt.CurrentSchema, selected.SchemaVersion);
         var newer = root.CreateFile("archive/Game/setup-new.sh", "#!/bin/sh\nexit 71\n");
         api.AddProduct(product, "Game", [], api.Group("linux", "en", "one", "2.0", api.Part("setup-new.sh", "#!/bin/sh\nexit 71\n")));
         var current = await store.LoadAsync(fixture.Settings);

@@ -156,10 +156,9 @@ public sealed class GogArchiveManagedImportTests
     }
 
     [Theory]
-    [InlineData(false, 2)]
-    [InlineData(true, 2)]
-    [InlineData(true, 3)]
-    public async Task PureFolderAssignmentShowsEachManagedVersionAndRetainsFolderActions(bool variants, int schema)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PureFolderAssignmentShowsEachManagedVersionAndRetainsFolderActions(bool variants)
     {
         using var root = new TemporaryDirectory();
         using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
@@ -172,7 +171,7 @@ public sealed class GogArchiveManagedImportTests
         // The real AquaNox receipt predates the file mode field.
         var legacy = packages[0] with
         {
-            SchemaVersion = schema,
+            SchemaVersion = GogArchivePackageReceipt.CurrentSchema,
             Files = [.. packages[0].Files.Select(part => part with { RecordedFileIdentity = new(part.FileIdentity, HasMode: false) })]
         };
         WriteAquaNoxReceipt(root, legacy);
@@ -370,14 +369,11 @@ public sealed class GogArchiveManagedImportTests
             var receipt = GogArchivePackageReceipt.Create(snapshot.ArchiveId!, recorded, source,
                 new(new(id, title, assignment.BaseProductId), variant, GogArchiveEvidence.Current, payload.Files.Select(file =>
                     new GogArchivePartResult(file.Name, GogArchivePartStatus.Verified, file.Sha256, directory.ObserveFile(file.Name))).ToArray()))
-                with { SourceIdentity = identity.Entry, Origin = GogArchiveReceiptOrigin.Downloaded };
+                with { SourceIdentity = identity.Entry, Origin = GogArchiveReceiptOrigin.Downloaded, Layout = GogArchivePublicationLayout.SeparateDirectory };
             if (historicalBindings)
                 receipt = receipt with
                 {
-                    SchemaVersion = GogArchivePackageReceipt.PreviousSchema,
-                    Files = [.. receipt.Files.Select(part => part with { RecordedFileIdentity = new(part.FileIdentity, HasMode: false) })],
-                    PreparedPublications = [new(Guid.NewGuid(), GogOriginalCompletion.PreparedInstallation,
-                        [new(Guid.NewGuid(), historical, null, multipart ? 2 : 1)], QueueCompleted: true, PreparedConsent: Guid.NewGuid())]
+                    Files = [.. receipt.Files.Select(part => part with { RecordedFileIdentity = new(part.FileIdentity, HasMode: false) })]
                 };
             root.CreateFile($"archive/{Folder}/{receipt.FileName}", JsonSerializer.Serialize(receipt, ReceiptJson));
             packages.Add(receipt);

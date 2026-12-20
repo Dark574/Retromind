@@ -117,40 +117,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Empty(Assert.Single((await ReadRemovalOverview(fixture)).Receipts).Replaces);
     }
 
-    [Fact]
-    public async Task PrivateMount_OddRealmFailedJournalCanBeRetriedInANewProcess()
-    {
-        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
-        using var fixture = new Fixture(useMount: true);
-        var (old, replacement) = await CompleteOddRealmReplacement(fixture, 3);
-        RecordOldFailedApproval(fixture, old);
-        fixture.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(fixture.Settings));
-        RemountWithSpare(fixture);
 
-        var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { typeof(GogArchiveCleanupTests).Assembly.Location, "--gog-archive-cleanup-probe",
-            fixture.Root.RootPath, "retry-historical-journal", "reviewed-pair" })
-            info.ArgumentList.Add(argument);
-        using var child = Process.Start(info)!;
-        var stdout = child.StandardOutput.ReadToEndAsync();
-        var stderr = child.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        try { await child.WaitForExitAsync(timeout.Token); }
-        finally { if (!child.HasExited) { child.Kill(entireProcessTree: true); await child.WaitForExitAsync(); } }
-        Assert.True(child.ExitCode == 0, (await stdout) + (await stderr));
-        Assert.False(File.Exists(fixture.PartPath(old)));
-        Assert.True(File.Exists(fixture.PartPath(replacement)));
-        var after = Find(await fixture.Store.PreviewCleanupAsync(fixture.Settings), old).Previous;
-        Assert.Equal(GogArchiveCleanupStepState.Removed, Assert.Single(after.Cleanup!.Steps).State);
-        Assert.True(after.Cleanup.ReviewedOriginal);
-        var completed = await ReadRemovalOverview(fixture);
-        Assert.Equal(ArchiveRemovalBlock.AlreadyRemoved, Plan(fixture, completed, old).Block);
-        Assert.Equal(ArchiveRemovalBlock.None, Plan(fixture, completed, replacement).Block);
-        Assert.Equal(ArchiveRemovalBlock.None, await Delete(fixture, replacement));
-        Assert.False(File.Exists(ReceiptPath(fixture, replacement)));
-        Assert.False(File.Exists(ReceiptPath(fixture, old)));
-        Assert.Empty((await ReadRemovalOverview(fixture)).Receipts);
-    }
 
     private static async Task<(GogArchivePackageReceipt Old, GogArchivePackageReceipt Replacement)> CompleteOddRealmReplacement(
         Fixture fixture, int schema)
@@ -162,23 +129,21 @@ public sealed partial class GogArchiveCleanupTests
         var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
         var replacement = await fixture.Publish(product, "1.2.3", "replacement", platform: GogInstallPlatform.Linux,
             installedRevision: old.PackageRevision, installAuthorization: authorization, installerFileName: "odd_realm_1_2_3_96070.sh");
-        Assert.Equal(GogArchivePackageReceipt.PublicationSchema, replacement.SchemaVersion);
+        Assert.Equal(GogArchivePackageReceipt.CurrentSchema, replacement.SchemaVersion);
         Assert.Equal(GogArchivePublicationLayout.Flat, replacement.Layout);
         // A historical journal was written by the previous application version.
         // Seed that persisted preflight directly instead of executing the removed
         // installation-dependent handoff.
-        EditReceipt(fixture, replacement, json => json["installCleanup"]!["completed"] = true);
         WriteHistoricalFixture(fixture, old, schema);
         var journal = new GogArchiveCleanupProgress(authorization.Operation, replacement.GenerationId,
-            authorization.Consent, false, []);
+            authorization.Consent, [], ImportedConsent: Guid.NewGuid());
         EditReceipt(fixture, old, json => json["cleanup"] = JsonSerializer.SerializeToNode(journal,
             new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         var before = Find(await fixture.Store.PreviewCleanupAsync(fixture.Settings), old).Previous;
         var recorded = Assert.IsType<GogArchiveCleanupProgress>(before.Cleanup);
         Assert.Equal(authorization.Operation, recorded.JobId);
         Assert.Empty(recorded.Steps);
-        Assert.False(recorded.OriginalApproved);
-        Assert.Null(before.ModeObservation);
+
         Assert.True(File.Exists(fixture.PartPath(old)));
         return (old, replacement);
     }
@@ -186,8 +151,7 @@ public sealed partial class GogArchiveCleanupTests
     private static void RecordOldFailedApproval(Fixture fixture, GogArchivePackageReceipt old) =>
         EditReceipt(fixture, old, json =>
         {
-            // Reopen the exact form written by the old approval path on a failed stamp comparison.
-            json["cleanup"]!["originalApproved"] = true;
+            // A preflight failure is retained in the current removal state.
             json["cleanup"]!["steps"] = JsonSerializer.SerializeToNode(new[]
             {
                 new GogArchiveCleanupStep(0, GogArchiveCleanupStepState.Changed)

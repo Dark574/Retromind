@@ -37,14 +37,14 @@ internal sealed record GogPreparedInstallPlan(
         Base.Revision == job.Revision && Base.Payload == job.PayloadRevision &&
         Enum.IsDefined(Decision) && Decision is not (GogInstallDecision.Skip or GogInstallDecision.Abandon or
             GogInstallDecision.ReleaseBlocked or GogInstallDecision.AcceptUnknown) &&
-        (DependencyApproval == null || Version == 2 && GogArchiveInstallCompletion.IsDigest(DependencyApproval)) &&
+        (DependencyApproval == null || Version == 2 && GogInstallerFingerprint.IsDigest(DependencyApproval)) &&
         (Version switch
         {
             1 => Scope == null && Target == null && Clean == null && Local == null,
             2 => Dlcs != null && (Dlcs.Length > 0 || Local != null) &&
-                GogArchiveInstallCompletion.IsDigest(Scope) && GogArchiveInstallCompletion.IsDigest(Target),
+                GogInstallerFingerprint.IsDigest(Scope) && GogInstallerFingerprint.IsDigest(Target),
             3 => Local is { Existing: true } && Dlcs == null && Clean == null && Base.Parent != null &&
-                GogArchiveInstallCompletion.IsDigest(Scope) && GogArchiveInstallCompletion.IsDigest(Target) &&
+                GogInstallerFingerprint.IsDigest(Scope) && GogInstallerFingerprint.IsDigest(Target) &&
                 Decision is GogInstallDecision.None or GogInstallDecision.Continue or GogInstallDecision.Retry or GogInstallDecision.Save &&
                 Base.State != GogInstallComponentState.Blocked &&
                 (Base.State is GogInstallComponentState.Ready or GogInstallComponentState.Cancelled or GogInstallComponentState.Applied ||
@@ -177,17 +177,17 @@ internal sealed record GogPreparedInstallComponent(
         (Parent == null || GogInstallService.IsArchiveProductId(Parent) && Parent != Product) &&
         (Title == null || Title.Length <= 160 && !Title.Any(char.IsControl)) &&
         (ArchiveVersion == null || ArchiveVersion.Length <= 256 && !ArchiveVersion.Any(char.IsControl)) &&
-        ArchiveBytes >= 0 && (ArchiveCompatibilityApproval == null || GogArchiveInstallCompletion.IsDigest(ArchiveCompatibilityApproval)) &&
-        (GogArchiveInstallCompletion.IsDigest(Revision) && GogArchiveInstallCompletion.IsDigest(Payload) ||
+        ArchiveBytes >= 0 && (ArchiveCompatibilityApproval == null || GogInstallerFingerprint.IsDigest(ArchiveCompatibilityApproval)) &&
+        (GogInstallerFingerprint.IsDigest(Revision) && GogInstallerFingerprint.IsDigest(Payload) ||
             State == GogInstallComponentState.Pending && Revision == "" && Payload == "" && Archive == null && Staging == null) &&
         (Archive != null || Staging != null || State is GogInstallComponentState.Pending or GogInstallComponentState.Skipped or GogInstallComponentState.Retained) &&
         (Archive == null || Archive.IsValid) &&
         (Staging == null || Staging.IsValid && Installer != null) &&
         (Installer == null || Installer.IsValid && GogInstallerArchive.GetRevision(CreatePackage(Installer)) == Revision) &&
         Enum.IsDefined(State) && Enum.IsDefined(Problem) &&
-        (Previous == null || GogArchiveInstallCompletion.IsDigest(Previous)) &&
+        (Previous == null || GogInstallerFingerprint.IsDigest(Previous)) &&
         (Operation == null || Guid.TryParseExact(Operation, "N", out _)) &&
-        (Destination == null || Operation != null && GogArchiveInstallCompletion.IsDigest(Destination)) &&
+        (Destination == null || Operation != null && GogInstallerFingerprint.IsDigest(Destination)) &&
         (Requires == null || Requires.Length <= 32 && Requires.All(id => id != Product && GogInstallService.IsArchiveProductId(id)) &&
             Requires.Distinct(StringComparer.Ordinal).Count() == Requires.Length) &&
         (Completion == null || Completion.IsValid && Completion.Revision == Revision &&
@@ -213,7 +213,7 @@ internal sealed record GogPreparedArchiveSource(
     [property: JsonPropertyName("dir")] string Directory)
 {
     internal bool IsValid => Guid.TryParseExact(Archive, "N", out _) &&
-        GogArchiveInstallCompletion.IsDigest(Generation) && GogArchiveInstallCompletion.IsDigest(Binding) &&
+        GogInstallerFingerprint.IsDigest(Generation) && GogInstallerFingerprint.IsDigest(Binding) &&
         GogArchiveManifestStore.IsRelativeDirectory(Directory);
 }
 
@@ -224,7 +224,7 @@ internal sealed record GogPreparedStagingSource(
     [property: JsonPropertyName("try"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Attempt)
 {
     internal bool IsValid => Owner != Guid.Empty && Evidence != Guid.Empty &&
-        GogArchiveInstallCompletion.IsDigest(Binding) && Attempt >= 0;
+        GogInstallerFingerprint.IsDigest(Binding) && Attempt >= 0;
 }
 
 internal sealed record GogPreparedInstaller(

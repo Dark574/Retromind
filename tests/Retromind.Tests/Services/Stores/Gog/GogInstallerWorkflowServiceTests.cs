@@ -642,7 +642,7 @@ public sealed class GogInstallerWorkflowServiceTests
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.SaveAsync(settings, await store.LoadAsync(settings),
             new("123", "Game", "Game"))).Status);
         var service = CreateService(temp.RootPath);
-        var authorization = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid(), publicationBased: true);
+        var authorization = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid());
         var installed = await InstallDlcAsync("1", null);
         if (reapply)
             File.Delete(Path.Combine(installPath, "addon.dat"));
@@ -660,8 +660,8 @@ public sealed class GogInstallerWorkflowServiceTests
         var superseded = Path.Combine(archivePath, previous.SourceDirectory, previous.Files.Single().RelativePath);
         await store.RunCleanupAsync(settings, [], () => true);
         Assert.Equal(!cleanup, File.Exists(superseded));
-        Assert.Null(replacement.InstallCleanup);
-        Assert.Equal(cleanup, replacement.DownloadCompletion != null);
+
+        Assert.Equal(cleanup, replacement.Replacement?.Operation != null);
         Assert.True(File.Exists(Path.Combine(archivePath, replacement.SourceDirectory, replacement.Files.Single().RelativePath)));
 
         async Task<string> InstallDlcAsync(string version, string? prior)
@@ -992,7 +992,7 @@ public sealed class GogInstallerWorkflowServiceTests
         var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
         var volume = GogArchiveVolume.Validate(settings);
         settings = volume.AllowFutureCleanup(settings);
-        var authorization = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid(), publicationBased: true)!;
+        var authorization = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid())!;
         var store = new GogArchiveManifestStore();
         var service = CreateService(temp.RootPath);
         var installed = await Run("1.0", null, cleanInstall: false, installerSucceeds: true);
@@ -1001,8 +1001,8 @@ public sealed class GogInstallerWorkflowServiceTests
         var previous = Assert.Single(overview.Receipts, item => item.PackageRevision == installed);
         var replacement = Assert.Single(overview.Receipts, item => item.PackageRevision == installing);
         var oldPath = Path.Combine(volume.Root, previous.SourceDirectory, previous.Files.Single().RelativePath);
-        Assert.Null(replacement.InstallCleanup);
-        Assert.NotNull(replacement.DownloadCompletion);
+
+        Assert.NotNull(replacement.Replacement?.Operation);
         await store.RunCleanupAsync(settings, [], () => true);
         Assert.False(File.Exists(oldPath));
         Assert.True(File.Exists(Path.Combine(volume.Root, replacement.SourceDirectory, replacement.Files.Single().RelativePath)));

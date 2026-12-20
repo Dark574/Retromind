@@ -93,7 +93,7 @@ internal sealed partial class DesktopGogWorkflow
             return new GogDlcInstallBatchResult(new HashSet<string>(), string.Empty);
 
         var directPlan = reapplyInstalled ? null :
-            GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid(), publicationBased: true);
+            GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid());
         var archiveAuthorization = reapplyInstalled ? reapplyAuthorization : directPlan;
         isInstallDirectoryReferenced ??= path => IsInstallDirectoryUsedByAnotherItemAsync(path, item);
         var baseGameId = GogMediaItemStateHelper.TryGetGameId(item);

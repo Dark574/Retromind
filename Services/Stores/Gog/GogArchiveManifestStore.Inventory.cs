@@ -39,7 +39,7 @@ internal sealed partial class GogArchiveManifestStore
                             Document = current.Manifest.Document! with
                             { Assignments = [.. current.Manifest.Assignments.Where(a => Affected(a.RelativePath))] }
                         }};
-                        var fresh = Present(scoped);
+                        var fresh = Present(archive,scoped);
                         var merged = current with
                         {
                             CompleteScope = true,
@@ -57,21 +57,13 @@ internal sealed partial class GogArchiveManifestStore
                         return combined with
                         {
                             Rows = [.. combined.Rows.Select(r => rows.GetValueOrDefault(r.Previous.GenerationId, r))],
-                            ManualRows = [.. previous.ManualRows.Where(r => !products.Contains(r.Assignment.ProductId)),
-                                .. fresh.ManualRows.Where(r => products.Contains(r.Assignment.ProductId))],
-                            OriginalSets = [.. previous.OriginalSets.Where(o => !products.Contains(o.Key.ProductId)),
-                                .. fresh.OriginalSets.Where(o => products.Contains(o.Key.ProductId))],
-                            Originals = [.. previous.Originals.Where(o => o.Key != null && !products.Contains(o.Key.ProductId)),
-                                .. fresh.Originals.Where(o => o.Key == null || products.Contains(o.Key.ProductId))],
-                            RemovedOriginals = previous.RemovedOriginals.Where(o => !products.Contains(o.ProductId))
-                                .Concat(fresh.RemovedOriginals).ToHashSet(),
                             RemovedGenerations = previous.RemovedGenerations.Where(id => merged.Receipts.Any(r =>
                                 r.GenerationId == id && !products.Contains(r.Assignment.ProductId))).Concat(fresh.RemovedGenerations).ToHashSet(),
                             InstallerPresence = new(merged, sets)
                         };
                     }
                 }
-                return Present(observed is { CompleteScope: true } && MatchesOverview(archive, observed, ct)
+                return Present(archive, observed is { CompleteScope: true } && MatchesOverview(archive, observed, ct)
                     ? observed : ReadOverview(archive, ct, false, showRemoval: true));
             }
             catch (Exception ex) when (IsFileError(ex))
@@ -80,13 +72,16 @@ internal sealed partial class GogArchiveManifestStore
             }
 
             GogArchiveCleanupPreview Build(GogArchiveOverview overview) => BuildCleanupPreview(selection, overview,
-                clock, ct, ReadImportedCleanupDecisions(selection, overview));
+                clock, ct, ReadCleanupSuppressions(selection, overview));
 
-            GogArchiveCleanupPreview Present(GogArchiveOverview overview)
+            GogArchiveCleanupPreview Present(Archive archive, GogArchiveOverview overview)
             {
                 var preview = Build(overview);
-                return overview.Manifest.Status != GogArchiveManifestStatus.Ready ? preview :
-                    ReadOriginalCleanupStatus(selection, preview, ct, reviewPairs: false);
+                if (overview.Manifest.Status != GogArchiveManifestStatus.Ready) return preview;
+                var removed = overview.Receipts.Where(r => CompletedRemoval(r) && RemovedFilesStillAbsent(archive, r.SourceDirectory, r.Files.Select(f => f.RelativePath)))
+                    .Select(r => r.GenerationId).ToHashSet(StringComparer.Ordinal);
+                var canRebind = selection.GogCleanupFileSystem != null && selection.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
+                return preview with { Rows = ObserveCurrentCleanupRows(archive, preview.Rows, canRebind), RemovedGenerations = removed, InstallerPresence = ReadInstallerPresence(archive, overview, removed, canRebind, ct) };
             }
         }, ct);
 }

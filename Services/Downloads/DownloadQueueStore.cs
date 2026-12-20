@@ -25,9 +25,10 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
 
     internal sealed record QueueState(bool IsPaused, IReadOnlyList<DownloadJob> Jobs,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DownloadJob>? PendingArchiveJobs = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GogArchiveLibraryCompletion>? PendingArchiveInstalls = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DownloadJob>? PendingItchCleanup = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GogQueuedStagingRelease>? PendingGogStaging = null);
+
+    private static readonly JsonSerializerOptions QueueJson = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false };
 
     internal QueueState Load()
     {
@@ -52,16 +53,14 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
             using var document = JsonDocument.Parse(stream);
             var root = document.RootElement;
             var state = root.ValueKind == JsonValueKind.Array
-                ? new QueueState(false, root.Deserialize<DownloadJob[]>()!)
-                : root.Deserialize<QueueState>();
+                ? new QueueState(false, root.Deserialize<DownloadJob[]>(QueueJson)!)
+                : root.Deserialize<QueueState>(QueueJson);
             if (state?.Jobs is not { } jobs || jobs.Count > Capacity || jobs.Any(job => !IsValid(job)) ||
                 jobs.Select(job => job.Id).Distinct().Count() != jobs.Count ||
                 state.PendingArchiveJobs?.Any(job => !IsValid(job) || !job.HasCleanupCompletion) == true ||
                 state.PendingItchCleanup?.Any(job => !IsValid(job) || !job.HasItchStagingCleanup) == true ||
                 state.PendingItchCleanup?.Select(job => job.Id).Distinct().Count() != state.PendingItchCleanup?.Count ||
                 state.PendingItchCleanup?.Any(pending => jobs.Any(job => job.Id == pending.Id && !job.HasItchStagingCleanup)) == true ||
-                state.PendingArchiveInstalls?.Any(proof => proof?.IsValid != true) == true ||
-                state.PendingArchiveInstalls?.Select(proof => proof.Archive).Distinct().Count() != state.PendingArchiveInstalls?.Count ||
                 state.PendingGogStaging is { Count: > Capacity } ||
                 state.PendingGogStaging?.Any(release => release?.IsValid != true) == true ||
                 state.PendingGogStaging?.Select(release => release.Path).Distinct(StringComparer.Ordinal).Count() != state.PendingGogStaging?.Count)
@@ -69,7 +68,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
 
             if (jobs.Any(job => job.HasCleanupCompletion || job.HasItchStagingCleanup) || state.PendingArchiveJobs?.Count > 0 ||
                 state.PendingItchCleanup?.Count > 0 ||
-                state.PendingArchiveInstalls?.Count > 0 || state.PendingGogStaging?.Count > 0)
+                state.PendingGogStaging?.Count > 0)
             {
                 using var parent = new LinuxFileSystemHelper.DirectoryHandle(_directory.Path, _directory.Entry);
                 if (state.PendingGogStaging?.Count > 0)
@@ -87,7 +86,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
     }
 
     internal void Save(IReadOnlyList<DownloadJob> jobs, bool isPaused = false,
-        IReadOnlyList<DownloadJob>? pendingArchiveJobs = null, IReadOnlyList<GogArchiveLibraryCompletion>? pendingArchiveInstalls = null,
+        IReadOnlyList<DownloadJob>? pendingArchiveJobs = null,
         IReadOnlyList<DownloadJob>? pendingItchCleanup = null, IReadOnlyList<GogQueuedStagingRelease>? pendingGogStaging = null)
     {
         if (_lease == null)
@@ -105,7 +104,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         if (staging.Count > Capacity)
             throw new GogQueueCapacityException();
         VerifyLease();
-        var state = new QueueState(isPaused, jobs, pendingArchiveJobs, pendingArchiveInstalls,
+        var state = new QueueState(isPaused, jobs, pendingArchiveJobs,
             pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(state);
         var reserved = jobs.Where(job => job.KeepsPreparedGogSources && job.GogPlan is { IsCheckpointed: true })
@@ -156,7 +155,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.Store == DownloadStore.Local ? job.LocalArchive?.IsValidFor(job) == true : job.LocalArchive == null) &&
         (job.PendingInstallation == null || job.PendingInstallation.IsValid) &&
         (job.InstalledArchiveGeneration == null || job.Store == DownloadStore.Gog &&
-            GogArchiveInstallCompletion.IsDigest(job.InstalledArchiveGeneration)) &&
+            GogInstallerFingerprint.IsDigest(job.InstalledArchiveGeneration)) &&
         (job.GogArchiveRetry == GogArchiveRetryStatus.None || Enum.IsDefined(job.GogArchiveRetry) &&
             job is { Store: DownloadStore.Gog, State: DownloadState.Completed, GogArchivePendingAfterInstall: false }) &&
         Enum.IsDefined(job.Store) && Enum.IsDefined(job.Kind) && Enum.IsDefined(job.State) && Enum.IsDefined(job.Reason) &&
@@ -179,43 +178,9 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.ArchiveTarget == null || job.Store == DownloadStore.Gog && job.ArchiveTarget.IsValid) &&
         (job.ArchiveInstallConsent == null || job.ArchiveInstallConsent != Guid.Empty &&
             job is { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null }) &&
-        (!job.PublicationBased || job.Store == DownloadStore.Gog && !job.AwaitingFirstStart &&
-            job.CombinedInstallation == null && job.ArchiveFirstStartConsent == null && job.OriginalScope == null &&
-            job.PreparedOriginals == null && job.PreparedDlcs == null && !job.ArchiveInstallAbandoned &&
-            (job.ArchiveDownload == null || job.ArchiveDownload.PublicationBased)) &&
-        (job.OriginalScope == null || job.ArchiveInstallConsent != null && job.OriginalScope.IsValid && job.OriginalScope.Operation == job.Id) &&
-        (!job.AwaitingFirstStart || job.Store == DownloadStore.Gog && !job.PayloadReady && job.PayloadRevision == null &&
-            !job.InstallRequested && job.PendingInstallation == null && job.State is
-                DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.Paused or DownloadState.Cancelled) &&
-        (job.CombinedInstallation == null || job.CombinedInstallation != Guid.Empty && job.CombinedInstallation != job.Id &&
-            job.AwaitingFirstStart && job.ArchiveDownload is { CleanupInstallation: null }) &&
-        (job.ArchiveFirstStartConsent == null || job.ArchiveFirstStartConsent != Guid.Empty &&
-            job is { AwaitingFirstStart: true, ArchiveDownload: not null }) &&
-        (job.PreparedDlcs is not { } dlcs || job is
-            { Store: DownloadStore.Gog, Kind: DownloadKind.Update, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null,
-                PayloadReady: true, PayloadRevision: not null, Revision.Length: 64, StoreGameId: not null,
-                Automatic: false, RepairRequested: false } &&
-            (job.InstallRequested || job.GogPlan is { Version: 2, HasStarted: true }) &&
-            dlcs.Consent != Guid.Empty && dlcs.Scope?.IsValid == true && dlcs.Scope.Operation != job.Id &&
-            dlcs.Scope.Claims.All(c => c.ProductId != job.StoreGameId)) &&
-        (job.PreparedOriginals is not { } prepared || job is
-            { Store: DownloadStore.Gog, ArchiveTarget.IsConfirmed: true, ArchiveDownload: null,
-                PayloadReady: true, PayloadRevision: not null, Revision.Length: 64 } &&
-            prepared.Consent != Guid.Empty && (prepared.Generation == null ? prepared.VerifiedUtc == null :
-                prepared.Generation.Length == 64 && prepared.Generation.All(Uri.IsHexDigit) && prepared.VerifiedUtc is { } verified && verified != default) &&
-            (prepared.Applied == null || prepared.Applied.IsValid && prepared.Applied.Revision == job.Revision &&
-                (job.State == DownloadState.Installing && job.PendingInstallation == prepared.Applied ||
-                 job.State == DownloadState.Completed && (job.PendingInstallation == null || job.PendingInstallation == prepared.Applied))) &&
-            prepared.Scope?.IsValid == true && (prepared.Generation == null || prepared.Scope.CanShareVariant) &&
-            prepared.Scope.Claims.All(c => c.ProductId == job.StoreGameId &&
-                (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(c.Variant.Platform)))) &&
-        (!job.ArchiveInstallAbandoned || job.HasArchiveAbandonment) &&
-        (!job.ArchiveInstallApplied || job is
-            { State: DownloadState.Completed, ArchiveInstallConsent: not null, Revision.Length: 64,
-                StoreGameId: not null, Platform: "windows" or "linux" }) &&
         (job.PublishedArchiveGeneration == null || job is
             { State: DownloadState.Completed, Kind: DownloadKind.OfflineInstaller, PublishedArchiveGeneration.Length: 64 } &&
-            (job.ArchiveDownload != null || job.OriginalScope != null) &&
+            job.ArchiveDownload != null &&
             job.PublishedArchiveGeneration.All(Uri.IsHexDigit)) &&
         (job.ArchiveDownload == null || job is
             { Store: DownloadStore.Gog, Kind: DownloadKind.OfflineInstaller, InstallRequested: false, RepairRequested: false,

@@ -14,104 +14,7 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests
 {
-    [Theory]
-    [InlineData("ordinary")]
-    [InlineData("linux")]
-    [InlineData("historical-v2")]
-    [InlineData("historical-v3")]
-    [InlineData("windows")]
-    [InlineData("external-change")]
-    [InlineData("ambiguous-bin")]
-    [InlineData("community-patch")]
-    [InlineData("revoked-original")]
-    [InlineData("excluded-original")]
-    [InlineData("older-archive")]
-    [InlineData("legacy-local-evidence")]
-    [InlineData("first-installation")]
-    public async Task ImportedCleanupRequiresACompletedNewerProviderReplacementAndPreservesProtectedSets(string scenario)
-    {
-        using var root = new Fixture();
-        var enable = scenario is not ("ordinary" or "older-archive");
-        var settings = enable ? root.Settings with { GogImportedCleanupConsent = Guid.NewGuid() } : root.Settings;
-        using var fixture = new Fixture(root: root.Root, confirmed: settings, enableCleanup: false, recordChecks: true);
-        var windows = scenario is "windows" or "external-change" or "ambiguous-bin";
-        var platform = windows ? GogInstallPlatform.Windows : GogInstallPlatform.Linux;
-        var old = await AdoptForImportedCleanup(fixture, "11", null, platform);
-        var main = fixture.PartPath(old);
-        var oldPaths = old.Files.Select(part => Path.Combine(fixture.Archive, old.SourceDirectory, part.RelativePath)).ToArray();
-        if (scenario.StartsWith("historical", StringComparison.Ordinal))
-            WriteHistoricalFixture(fixture, old, scenario == "historical-v2" ? 2 : 3);
-        if (scenario == "legacy-local-evidence")
-        {
-            // A historical package records local SHA-256 but has no provider checksum.
-            var path = ReceiptPath(fixture, old);
-            File.Delete(path);
-            using var dir = new LinuxFileSystemHelper.DirectoryHandle(Path.GetDirectoryName(main)!,
-                LinuxFileSystemHelper.ReadEntryIdentity(Path.GetDirectoryName(main)!)!.Value);
-            var part = old.Files[0];
-            var payload = new GogInstallerPayload(1, new string('A', 64), [new(part.RelativePath, part.Size, part.Sha256)]);
-            payload.Write(Path.GetDirectoryName(main)!);
-            var historical = new GogArchivePackageResult(new("11", "Game 11", null),
-                new(GogInstallPlatform.Linux, "en", "fixture-group", "1.2.1",
-                    [new(null, part.RelativePath, part.Size, null)]), GogArchiveEvidence.Historical,
-                [new(part.RelativePath, GogArchivePartStatus.Verified, part.Sha256, dir.ObserveFile(part.RelativePath))],
-                LegacyRevision: payload.PackageRevision, LegacyPayloadRevision: payload.Revision, CheckedAt: DateTimeOffset.UtcNow);
-            Assert.Equal(GogArchiveAdoptionStatus.Saved, fixture.Store.PublishPackage(settings, await fixture.Store.LoadAsync(settings),
-                old.Assignment, old.SourceDirectory, dir.Identity, historical, () => true, default).Status);
-        }
-        var operation = Guid.NewGuid();
-        var auth = GogArchiveInstallAuthorization.Capture(settings, operation, publicationBased: true)!;
-        using var sourceOpens = scenario.StartsWith("historical", StringComparison.Ordinal)
-            ? new GogArchiveManifestTests.OpenMonitor(oldPaths) : null;
-        var next = await fixture.Publish("11", "1.2.3", "replacement", platform: platform,
-            installedRevision: scenario == "first-installation" ? null : old.PackageRevision, installAuthorization: auth,
-            installerFileName: windows ? "game_new.exe" : "game_new.sh");
-        if (sourceOpens != null)
-            Assert.False(sourceOpens.HasActivity());
-        if (scenario is "revoked-original" or "excluded-original")
-        {
-            var set = Assert.Single(await fixture.Store.ReadOriginalsAsync(settings));
-            await fixture.Store.SeedHistoricalOriginalsAsync(settings,
-                [new(set, scenario == "revoked-original" ? GogOriginalDecisionKind.Revoked : GogOriginalDecisionKind.Excluded)]);
-        }
-        if (scenario == "external-change")
-            File.AppendAllText(oldPaths[1], "changed");
-        var extra = scenario switch
-        {
-            "community-patch" => fixture.Root.CreateFile("Archive/" + old.SourceDirectory + "/community-patch.sh", "keep"),
-            "ambiguous-bin" => fixture.Root.CreateFile("Archive/" + old.SourceDirectory + "/setup_11-2.bin", "keep"),
-            _ => null
-        };
-        if (scenario == "older-archive")
-            settings = settings with { GogImportedCleanupConsent = Guid.NewGuid() };
 
-        var completed = FinishedImportedJob(settings, next, operation);
-        Assert.All(oldPaths, path => Assert.True(File.Exists(path)));
-        if (scenario is "external-change" or "revoked-original" or "excluded-original" or "ordinary")
-        {
-            using var watch = new GogArchiveManifestTests.OpenMonitor(oldPaths);
-            var manual = Plan(fixture, await ReadRemovalOverview(fixture), old);
-            Assert.True(manual.CanPlan);
-            Assert.False(watch.HasActivity());
-        }
-        var run = await fixture.Store.RunCompletionCleanupAsync(settings, [completed], [], () => true);
-        Assert.Equal(GogArchiveCleanupRun.Finished, run.Status);
-        Assert.True(File.Exists(fixture.PartPath(next)));
-        var remove = scenario is "linux" or "windows" or "community-patch" or "first-installation";
-        Assert.All(oldPaths, path => Assert.Equal(!remove, File.Exists(path)));
-        if (sourceOpens != null)
-            Assert.False(sourceOpens.HasActivity());
-        if (extra != null)
-            Assert.True(File.Exists(extra));
-        if (remove)
-        {
-            var recorded = Assert.Single((await fixture.Store.LoadOverviewAsync(settings)).Receipts, item => item.GenerationId == old.GenerationId);
-            Assert.Equal(settings.GogImportedCleanupConsent, recorded.Cleanup!.ImportedConsent);
-            Assert.False(recorded.Cleanup.OriginalApproved);
-            Assert.All(recorded.Cleanup.Steps, step => Assert.Equal(GogArchiveCleanupStepState.Removed, step.State));
-            Assert.True(Directory.Exists(Path.GetDirectoryName(main)));
-        }
-    }
 
     [Theory]
     [InlineData(false, false)]
@@ -149,9 +52,9 @@ public sealed partial class GogArchiveCleanupTests
                 manager.SetPublishedInstallations([installed]);
                 manager.RequestArchiveCleanup();
                 return new DownloadOutcome(DownloadState.Completed, ResolvedRevision: next.PackageRevision, Installation: installed);
-            }, archiveHandoff: async (settings, jobs, proofs, current, prepare) =>
+            }, archiveHandoff: async (settings, jobs, current, prepare) =>
             {
-                var run = await fixture.Store.RunCompletionCleanupAsync(settings, jobs, proofs, current, stagingReceiptReplacing: prepare);
+                var run = await fixture.Store.RunCompletionCleanupAsync(settings, jobs, current, stagingReceiptReplacing: prepare);
                 if (manager.Snapshot().Any(row => row.Job.State == DownloadState.Completed))
                     completed.TrySetResult(run);
                 return run;
@@ -182,11 +85,11 @@ public sealed partial class GogArchiveCleanupTests
             var previous = await AdoptForImportedCleanup(fixture, id, parent, GogInstallPlatform.Linux);
             old.Add(previous);
             if (id == "22" && failedDlc) continue;
-            var auth = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid(), publicationBased: true)!;
+            var auth = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid())!;
             var next = await fixture.Publish(id, "1.2.3", "replacement " + id, platform: GogInstallPlatform.Linux, parent: parent,
                 installedRevision: previous.PackageRevision, installAuthorization: auth, installerFileName: id + "-new.sh");
         }
-        var run = await fixture.Store.RunCompletionCleanupAsync(settings, [], [], () => true);
+        var run = await fixture.Store.RunCompletionCleanupAsync(settings, [], () => true);
         Assert.Equal(GogArchiveCleanupRun.Finished, run.Status);
         Assert.All(old, receipt => Assert.Equal(failedDlc && receipt.Assignment.ProductId == "22", File.Exists(fixture.PartPath(receipt))));
     }
@@ -210,7 +113,7 @@ public sealed partial class GogArchiveCleanupTests
             new("11", "Game 11", null), null, old.Assignment.RelativePath, package.Platform, "en", "fixture-group",
             GogInstallerArchive.GetRevision(package), [old.GenerationId],
             picker ? GogArchiveDownloadReason.ManualVariantUpdate : GogArchiveDownloadReason.UpdateVariant,
-            CleanupConsent: picker ? null : settings.GogCleanupConsent, PublicationBased: true);
+            CleanupConsent: picker ? null : settings.GogCleanupConsent);
         var completion = new TaskCompletionSource<GogArchiveCompletionRun>(TaskCreationOptions.RunContinuationsAsynchronously);
         var queueDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var manager = new DownloadManagerService(fixture.Root.GetPath("queue", "downloads.json"), new RecordingErrorService(), TimeProvider.System);
@@ -227,9 +130,9 @@ public sealed partial class GogArchiveCleanupTests
                 Assert.Equal(picker ? null : settings.GogImportedCleanupConsent, receipt.ImportedCleanupConsent);
                 return new DownloadOutcome(DownloadState.Completed, ResolvedRevision: receipt.PackageRevision,
                     PublishedArchiveGeneration: receipt.GenerationId);
-            }, archiveHandoff: async (current, jobs, proofs, stillCurrent, prepare) =>
+            }, archiveHandoff: async (current, jobs, stillCurrent, prepare) =>
             {
-                var run = await fixture.Store.RunCompletionCleanupAsync(current, jobs, proofs, stillCurrent, stagingReceiptReplacing: prepare);
+                var run = await fixture.Store.RunCompletionCleanupAsync(current, jobs, stillCurrent, stagingReceiptReplacing: prepare);
                 if (manager.Snapshot().Any(row => row.Job.State == DownloadState.Completed))
                     completion.TrySetResult(run);
                 return run;
@@ -255,7 +158,7 @@ public sealed partial class GogArchiveCleanupTests
         var settings = root.Settings with { GogImportedCleanupConsent = Guid.NewGuid() };
         using var fixture = new Fixture(root: root.Root, confirmed: settings, enableCleanup: false);
         var old = await AdoptForImportedCleanup(fixture, "11", null, GogInstallPlatform.Linux);
-        var auth = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid(), publicationBased: true)!;
+        var auth = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid())!;
         await fixture.Publish("11", "1.2.3", "replacement", platform: old.Platform,
             installedRevision: old.PackageRevision, installAuthorization: auth, installerFileName: "game_new.sh");
         var detached = fixture.Root.GetPath("Detached");
@@ -275,7 +178,7 @@ public sealed partial class GogArchiveCleanupTests
         var settings = root.Settings with { GogImportedCleanupConsent = Guid.NewGuid() };
         using var fixture = new Fixture(root: root.Root, confirmed: settings, enableCleanup: false);
         var old = await AdoptForImportedCleanup(fixture, "11", null, GogInstallPlatform.Linux);
-        var auth = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid(), publicationBased: true)!;
+        var auth = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid())!;
         var next = await fixture.Publish("11", "1.2.3", "replacement", platform: old.Platform,
             installedRevision: old.PackageRevision, installAuthorization: auth, installerFileName: "game_new.sh");
         var manager = new DownloadManagerService(fixture.Root.GetPath("queue", "downloads.json"), new RecordingErrorService(), TimeProvider.System);
@@ -287,7 +190,7 @@ public sealed partial class GogArchiveCleanupTests
                 if (checkpoint == GogArchiveManifestCheckpoint.CleanupIntentSaved)
                     manager.UpdateSettings(settings with { GogImportedCleanupConsent = null });
             });
-            var result = await store.RunCompletionCleanupAsync(settings, [FinishedImportedJob(settings, next, auth.Operation)], [],
+            var result = await store.RunCompletionCleanupAsync(settings, [FinishedImportedJob(settings, next, auth.Operation)],
                 () => manager.CanRunArchiveCleanup(settings));
             Assert.Equal(GogArchiveCleanupRun.Protected, result.Status);
             Assert.True(manager.CanRunArchiveCleanup(settings with { GogImportedCleanupConsent = null }));
@@ -306,7 +209,7 @@ public sealed partial class GogArchiveCleanupTests
         var settings = root.Settings with { GogImportedCleanupConsent = Guid.NewGuid() };
         using var fixture = new Fixture(root: root.Root, confirmed: settings, enableCleanup: false);
         var old = await AdoptForImportedCleanup(fixture, "11", null, GogInstallPlatform.Windows);
-        var auth = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid(), publicationBased: true)!;
+        var auth = GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid())!;
         var next = await fixture.Publish("11", "1.2.3", "replacement", platform: old.Platform,
             installedRevision: old.PackageRevision, installAuthorization: auth, installerFileName: "game_new.exe");
         var interrupted = new GogArchiveManifestStore((checkpoint, _) =>
@@ -315,7 +218,7 @@ public sealed partial class GogArchiveCleanupTests
                 throw new IOException("Synthetic interruption.");
         });
         Assert.Equal(GogArchiveCleanupRun.PersistenceFailed, (await interrupted.RunCompletionCleanupAsync(settings,
-            [FinishedImportedJob(settings, next, auth.Operation)], [], () => true)).Status);
+            [FinishedImportedJob(settings, next, auth.Operation)], () => true)).Status);
         var path = ReceiptPath(fixture, old);
         var json = JsonNode.Parse(File.ReadAllBytes(path))!;
         var step = json["cleanup"]!["steps"]![0]!.AsObject();
@@ -346,7 +249,7 @@ public sealed partial class GogArchiveCleanupTests
         using var fixture = new Fixture(root: root.Root, confirmed: settings, enableCleanup: false);
         var old = await AdoptForImportedCleanup(fixture, "11", null, GogInstallPlatform.Linux);
         var operation = Guid.NewGuid();
-        var auth = GogArchiveInstallAuthorization.Capture(settings, operation, publicationBased: true)!;
+        var auth = GogArchiveInstallAuthorization.Capture(settings, operation)!;
         var next = await fixture.Publish("11", "1.2.3", "replacement", platform: GogInstallPlatform.Linux,
             installedRevision: old.PackageRevision, installAuthorization: auth, installerFileName: "game_new.sh");
         fixture.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(settings));
@@ -400,18 +303,17 @@ public sealed partial class GogArchiveCleanupTests
     private static DownloadJob FinishedImportedJob(DownloadSettings selection, GogArchivePackageReceipt receipt, Guid operation) =>
         new(operation, "game", DownloadStore.Gog, DownloadKind.Update, receipt.PackageRevision, false, false, false, DownloadState.Completed,
             Platform: GogInstallerArchive.GetPlatformName(receipt.Platform), StoreGameId: receipt.Assignment.ProductId,
-            ArchiveTarget: GogArchiveTarget.Capture(selection), ArchiveInstallConsent: selection.GogCleanupConsent,
-            ArchiveInstallApplied: true, InstalledArchiveGeneration: receipt.GenerationId,
+            ArchiveTarget: GogArchiveTarget.Capture(selection), ArchiveInstallConsent: selection.GogCleanupConsent, InstalledArchiveGeneration: receipt.GenerationId,
             ArchiveImportedCleanupConsent: selection.ConfirmedGogImportedCleanupConsent);
 
     private static void WriteHistoricalFixture(Fixture fixture, GogArchivePackageReceipt receipt, int schema)
     {
         var path = ReceiptPath(fixture, receipt);
         var json = JsonNode.Parse(File.ReadAllBytes(path))!;
-        json["schemaVersion"] = schema;
+        json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
         json.AsObject().Remove("importCleanupConsent");
         foreach (var part in json["files"]!.AsArray())
-            part!["fileIdentity"]!.AsObject().Remove("mode");
+            part!["fileIdentity"]!["mode"] = null;
         File.WriteAllText(path, json.ToJsonString());
     }
 

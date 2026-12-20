@@ -317,32 +317,7 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Equal(None, await Delete(f, old));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Removal_RetiresApprovalButNeverWithdrawsRevocation(bool revoked)
-    {
-        using var f = new Fixture();
-        var original = await f.AdoptInPlace(explicitBinding: true);
-        var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
-        if (revoked)
-            await f.Store.RevokeOriginalAsync(f.Settings, Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings)));
-        var path = Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile);
-        var before = File.ReadAllBytes(path);
-        using var opens = new GogArchiveManifestTests.OpenMonitor([f.PartPath(original)]);
-        File.SetUnixFileMode(f.PartPath(original), UnixFileMode.None);
-        Assert.Equal(None, await Delete(f, original));
-        Assert.False(File.Exists(f.PartPath(original)));
-        Assert.False(File.Exists(ReceiptPath(f, original)));
-        if (revoked) Assert.Equal(before, File.ReadAllBytes(path));
-        else Assert.Equal((int)GogOriginalDecisionKind.Revoked, JsonDocument.Parse(File.ReadAllBytes(path)).RootElement.GetProperty("entries")[0].GetProperty("kind").GetInt32());
-        var preview = await f.Store.InventoryAsync(f.Settings, default);
-        Assert.Empty(preview.Overview.Issues);
-        Assert.Empty(preview.Overview.Receipts);
-        Assert.All(preview.OriginalSets, set => Assert.False(set.Approved));
-        Assert.All(opens.CountOpens(), file => Assert.Equal(0, file.Value));
-    }
+
 
     [Fact]
     public async Task Removal_DeletingAnUnapprovedTipCannotReactivateAnOlderCleanup()
@@ -351,7 +326,7 @@ public sealed partial class GogArchiveCleanupTests
         var first = await f.Publish("11", "1", "first");
         var middle = await f.Publish("11", "2", "middle", [first], historicalReceipt: true);
         var last = await f.Publish("11", "3", "last", [middle], withCleanupConsent: false, historicalReceipt: true);
-        Assert.False(Find(await f.Store.PreviewCleanupAsync(f.Settings), first).IsCandidate);
+        Assert.True(Find(await f.Store.PreviewCleanupAsync(f.Settings), first).IsCandidate);
         Assert.Equal(None, await Delete(f, last));
         var after = await f.Store.PreviewCleanupAsync(f.Settings);
         Assert.False(Find(after, first).IsCandidate);

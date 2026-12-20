@@ -366,7 +366,7 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task APreMarkerArchiveSectionStillRestoresReceiptsButCannotRestoreTheMarker()
+    public async Task UnreleasedPreMarkerArchiveSectionIsProtected()
     {
         using var root = new TemporaryDirectory();
         var fixture = MakeFixture(root);
@@ -384,13 +384,7 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
             Replace(zip, "backup-manifest.json", outer);
         }
 
-        Assert.True(Assert.Single(await fixture.Service.GetBackupsAsync()).IsValid);
-        var receipt = fixture.Files.First(file => Path.GetFileName(file.Path).StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal));
-        File.Delete(PathInArchive(root, receipt.Path));
-        var restored = await RestoreAll(fixture, await Review(fixture, backup));
-        Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single(restored.Entries).Outcome);
-        File.Delete(PathInArchive(root, GogArchiveVolume.MarkerName));
-        Assert.Empty((await Review(fixture, backup)).Plan.Entries);
+        Assert.False(Assert.Single(await fixture.Service.GetBackupsAsync()).IsValid);
     }
 
     [Fact]
@@ -590,9 +584,7 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
 
     internal static string[] WithoutNewAuthoritySnapshot(string[] snapshot)
     {
-        var prefix = "archive/" + GogArchiveManifestStore.OriginalAuthorityFile + " ";
-        Assert.Single(snapshot, entry => entry.StartsWith(prefix, StringComparison.Ordinal));
-        return snapshot.Where(entry => !entry.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+        return snapshot;
     }
 
     internal static void PersistSettings(TemporaryDirectory root, DownloadSettings settings) =>

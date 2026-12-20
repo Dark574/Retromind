@@ -54,6 +54,9 @@ internal sealed partial class GogArchiveManifestStore
             var marker = ReadStableMetadata(archive.Directory, markerName, GogArchiveVolume.MarkerSize, markerStamp);
             var volume = ReadBackupVolume(archive.Directory);
             var files = new List<GogArchiveBackupFile> { new(GogArchiveManifest.FileName, bytes), new(markerName, marker) };
+            var suppressions = ReadSuppressions(archive, out var suppressionStamp, manifest);
+            if (suppressionStamp is { } recordedSuppressions)
+                files.Add(new(SuppressionsFile, ReadStableMetadata(archive.Directory, SuppressionsFile, MaxSuppressionBytes, recordedSuppressions)));
             var budget = new BackupBudget();
             foreach (var file in files)
                 budget.Add(file);
@@ -88,7 +91,7 @@ internal sealed partial class GogArchiveManifestStore
             }
             archive.Verify();
             if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != expectedManifest ||
-                archive.Directory.ObserveFile(markerName) != markerStamp)
+                archive.Directory.ObserveFile(markerName) != markerStamp || !SameSuppressions(archive, suppressionStamp))
                 throw new IOException("The archive manifest or volume marker changed during backup.");
 
             var status = skipped == 0 ? MetadataArchiveBackupStatus.Complete : MetadataArchiveBackupStatus.Partial;
@@ -168,8 +171,7 @@ internal sealed partial class GogArchiveManifestStore
                                 if (receipt.SourceDirectory != path && !(CanHaveRemovedGenerationDirectory(receipt) &&
                                     archive.FindDirectory(receipt.SourceDirectory) == null))
                                     AddSource(receipt.SourceDirectory, assignment);
-                                if (receipt.Evidence == GogArchiveReceiptEvidence.LocalDownload &&
-                                    receipt.SchemaVersion >= GogArchivePackageReceipt.PublicationSchema)
+                                if (receipt.Evidence == GogArchiveReceiptEvidence.LocalDownload)
                                 {
                                     var key = (receipt.SourceDirectory, receipt.PackageRevision);
                                     if (!localPackages.TryGetValue(key, out var packages))
@@ -265,6 +267,8 @@ internal sealed partial class GogArchiveManifestStore
                 !string.Equals(fs[17..], volume.Inode.ToString("X16"), StringComparison.Ordinal))))
             throw new InvalidDataException("The archived volume binding is invalid.");
 
+        if (entries.Remove(SuppressionsFile, out var suppressionFile)) DecodeSuppressions(suppressionFile.Bytes, archiveId);
+        else if (manifest.SuppressionsRequired) throw new InvalidDataException("Missing archived suppressions.");
         var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
         var scopes = manifest.Assignments.ToLookup(entry => entry.RelativePath, StringComparer.Ordinal);
         var bindings = new Dictionary<string, GogArchiveBackupBinding>(StringComparer.Ordinal);
@@ -314,7 +318,7 @@ internal sealed partial class GogArchiveManifestStore
             {
                 var receipt = DecodeLegacy(bytes, TryLegacyRevision(parts.Name)!);
                 var localBindings = sourceScopes[relative].Where(binding => binding.Receipt is
-                    { SchemaVersion: >= GogArchivePackageReceipt.PublicationSchema, Evidence: GogArchiveReceiptEvidence.LocalDownload } active &&
+                    { Evidence: GogArchiveReceiptEvidence.LocalDownload } active &&
                     MatchesLocalPackage(active, receipt)).Take(2).ToArray();
                 if (localBindings is [var local])
                 {
@@ -366,6 +370,7 @@ internal sealed partial class GogArchiveManifestStore
     {
         if (path == GogArchiveManifest.FileName)
             return MaxManifestBytes;
+        if (path == SuppressionsFile) return MaxSuppressionBytes;
         if (path == GogArchiveVolume.MarkerName)
             return GogArchiveVolume.MarkerSize;
         var (_, name) = SplitBackupPath(path);

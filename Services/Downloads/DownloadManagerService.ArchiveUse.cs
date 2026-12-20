@@ -112,7 +112,7 @@ public sealed partial class DownloadManagerService
     private ArchiveUse GetArchiveUse(ArchivePackageKey key, IReadOnlyCollection<DownloadJob> acknowledged,
         GogArchivePackageReceipt? replacement, bool manual = false)
     {
-        var publication = replacement?.UsesPublicationCleanup == true;
+        var publication = replacement != null;
         lock (_gate)
         {
             if (!_loaded || _persistenceFailed || _stopping) return ArchiveUse.QueueUnavailable;
@@ -215,14 +215,10 @@ public sealed partial class DownloadManagerService
                 target?.Identity?.StartsWith("v1:" + key.Archive + ":", StringComparison.Ordinal) == true;
             var jobs = _pendingArchiveJobs.Where(job => !Matches(job.ArchiveTarget ?? job.ArchiveDownload?.Target) ||
                 job.StoreGameId != key.Product ||
-                job.PublishedArchiveGeneration != key.Package && job.InstalledArchiveGeneration != key.Package &&
-                job.PreparedOriginals?.Generation != key.Package).ToArray();
-            var installs = _pendingArchiveInstalls.Where(proof => !proof.Published || !Matches(proof.Archive.Target) ||
-                proof.Archive.ProductId != key.Product || proof.Archive.Generation != key.Package).ToArray();
-            if (jobs.Length == _pendingArchiveJobs.Count && installs.Length == _pendingArchiveInstalls.Count) return true;
-            if (!Persist(_jobs.ToList(), _queuePaused, jobs, installs)) return false;
+                job.PublishedArchiveGeneration != key.Package && job.InstalledArchiveGeneration != key.Package).ToArray();
+            if (jobs.Length == _pendingArchiveJobs.Count) return true;
+            if (!Persist(_jobs.ToList(), _queuePaused, jobs)) return false;
             _pendingArchiveJobs = jobs;
-            _pendingArchiveInstalls = installs;
             PublishChanged();
             return true;
         }

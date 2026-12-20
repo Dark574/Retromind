@@ -345,7 +345,6 @@ public sealed partial class GogArchiveInventoryViewModel
             DeleteText(count == 0 ? "EntryOnly" : plan.Key.Provider == DownloadStore.Itch ? "ItchWarning" : "Warning")
         };
         if (plan.SupersedesCleanup) lines.Add(DeleteText("SupersedeCleanup"));
-        if (plan.AbandonsInstallation) lines.Add(DeleteText("AbandonInstallation"));
         if (last) lines.Add(DeleteText(plan.Language == null ? "LastUnknown" : "Last"));
         if (shared > 0) lines.Add(Format(shared == 1 ? "Delete.OneShared" : "Delete.Shared", "{0} shared", shared));
         if (plan.Files.Any(f => f.Exclusive && f.State == ArchiveFileState.Changed)) lines.Add(DeleteText("Modified"));

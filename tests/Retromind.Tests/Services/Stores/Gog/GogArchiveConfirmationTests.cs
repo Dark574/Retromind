@@ -71,7 +71,7 @@ public sealed class GogArchiveConfirmationTests
                 (settings, current) => fixture.NewWorkflow().RetryCompletedArchiveAsync(job, settings, fixture.Installation, current, default)));
             var updated = Assert.Single(restarted.Snapshot()).Job;
             Assert.False(updated.GogArchivePendingAfterInstall);
-            Assert.False(updated.ArchiveInstallApplied);
+
             Assert.Equal(missingEvidence ? GogArchiveRetryStatus.StagingProtected : GogArchiveRetryStatus.Confirmed, updated.GogArchiveRetry);
             Assert.False(await restarted.RetryCompletedGogArchiveAsync(updated,
                 (_, _) => throw new InvalidOperationException("The finished retry cannot run again.")));
@@ -364,11 +364,10 @@ public sealed class GogArchiveConfirmationTests
                 var revision = GogInstallerArchive.GetRevision(current);
                 job = new(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update, revision, false, false, false,
                     DownloadState.Completed, PayloadReady: true, Platform: os, StoreGameId: id, PayloadRevision: revision,
-                    ArchiveTarget: GogArchiveTarget.Capture(settings), ArchiveInstallConsent: originalConsent.GogCleanupConsent,
-                    ArchiveInstallApplied: true, GogArchivePendingAfterInstall: true);
+                    ArchiveTarget: GogArchiveTarget.Capture(settings), ArchiveInstallConsent: originalConsent.GogCleanupConsent, GogArchivePendingAfterInstall: true);
                 if (!alreadyArchived)
                     break;
-                var queuedJob = job with { State = DownloadState.Queued, ArchiveInstallApplied = false, GogArchivePendingAfterInstall = false };
+                var queuedJob = job with { State = DownloadState.Queued, GogArchivePendingAfterInstall = false };
                 var result = await queued.DownloadAsync(new(queuedJob, originalConsent, false, _ => { }, () => false),
                     id, platform, game, baseline, default, "Game");
                 Assert.Equal(DownloadState.InstallationPending, result.State);
@@ -390,9 +389,9 @@ public sealed class GogArchiveConfirmationTests
 
         internal void SetHistoricalReceipt(int schema) => EditReceipt(json =>
         {
-            json["schemaVersion"] = schema;
+            json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
             foreach (var part in json["files"]!.AsArray())
-                part!["fileIdentity"]!.AsObject().Remove("mode");
+                part!["fileIdentity"]!["mode"] = null;
         });
 
         internal Task<GogDownloadedInstallerPackage> PrepareLocalAsync(bool fromArchive = true, Guid? queueJobId = null) =>

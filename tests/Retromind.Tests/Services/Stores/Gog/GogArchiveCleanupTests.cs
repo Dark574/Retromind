@@ -12,32 +12,8 @@ using Xunit.Abstractions;
 
 namespace Retromind.Tests.Services.Stores.Gog;
 
-public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
+public sealed partial class GogArchiveCleanupTests
 {
-    private static GogOriginalScope? HistoricalScope(DownloadSettings settings, Guid operation, IReadOnlyCollection<string> products)
-    {
-        if (settings.ConfirmedGogCleanupConsent == null) return null;
-        var sets = new GogArchiveManifestStore().ReadOriginalsAsync(settings).GetAwaiter().GetResult();
-        var claims = sets.Where(set => (products.Contains(set.Key.ProductId) ||
-                set.BaseProductId != null && products.Contains(set.BaseProductId)) &&
-                set.Decision is { CanAuthorize: true, Variant: not null } &&
-                (set.Generation == null || set.Approved))
-            .Select(set => new GogOriginalClaim(set.Decision!.Revision, set.Key.ProductId, set.Decision.Variant!)).ToArray();
-        return claims.Length == 0 ? null : new(operation, [.. claims]);
-    }
-
-    private static (GogPreparedOriginalInstall? Base, GogPreparedDlcApprovals? Dlcs) HistoricalPrepared(
-        DownloadSettings settings, Retromind.Services.Downloads.DownloadJob job, IReadOnlyCollection<string> products)
-    {
-        if (job.ArchiveInstallConsent is not { } consent || consent != settings.ConfirmedGogCleanupConsent ||
-            job.StoreGameId == null || HistoricalScope(settings, Guid.NewGuid(), [job.StoreGameId]) is not { } scope)
-            return default;
-        var receipt = new GogArchiveManifestStore().LoadOverviewAsync(settings).GetAwaiter().GetResult().Receipts
-            .SingleOrDefault(r => r.Assignment.ProductId == job.StoreGameId && r.PackageRevision == job.Revision);
-        return (new(consent, receipt?.GenerationId, receipt?.VerifiedUtc,
-            scope with { Claims = [.. scope.Claims.Where(c => c.ProductId == job.StoreGameId)] }), null);
-    }
-
     [Fact]
     public async Task CurrentManagedSetHasNoCleanupWarningWhenItHasNoReplacement()
     {
@@ -55,53 +31,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
     }
 
-    [Theory]
-    [InlineData("alpha_1.12.0.18", true)]
-    [InlineData("alpha_mod_1.12.0.18", false)]
-    public async Task ManualCleanupUsesTheExplicitBindingAndRefreshesTheArchiveOverview(
-        string oldLabel, bool candidateExpected)
-    {
-        using var fixture = new Fixture();
-        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
-        const string product = "1446930743";
-        const string folder = "Foundation";
-        var oldStem = $"setup_foundation_{oldLabel}_(64bit)_(95105)";
-        var old = fixture.Root.CreateFile($"Archive/{folder}/{oldStem}.exe", "original installer");
-        var part = fixture.Root.CreateFile($"Archive/{folder}/{oldStem}-1.bin", "original installer data");
-        var reference = new GogArchiveInstallerReference(folder, oldStem + ".exe");
-        var assignment = await fixture.Store.SaveAsync(fixture.Settings, await fixture.Store.LoadAsync(fixture.Settings),
-            new(product, folder, folder, InstallerSets: [reference]));
-        Assert.Equal(GogArchiveManifestWriteStatus.Saved, assignment.Status);
-        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings,
-            () => Task.FromResult<string?>(null), _ => Task.FromResult(false), fixture.Store);
-        await vm.LoadAssignments.ExecuteAsync(null);
-        Assert.Null(Assert.Single(vm.SelectedInstallerSets).Receipt);
-        Assert.False(vm.CheckInstallerIntegrity.CanExecute(null));
 
-        var replacement = await fixture.Publish(product, "alpha 1.12.0.19", "provider payload",
-            installerFileName: "setup_foundation_alpha_1.12.0.19_(64bit)_(95897).exe");
-        using (var monitor = new GogArchiveManifestTests.OpenMonitor([old, part, fixture.PartPath(replacement)]))
-        {
-            await NotifyArchiveAndWait(vm);
-            vm.TitleSearch = "Found";
-            vm.CleanupFilter = vm.OverviewCleanupOptions[1];
-            Assert.False(monitor.HasActivity());
-        }
-
-        Assert.Empty(api.RequestPaths);
-        Assert.Contains(reference, Assert.Single((await fixture.Store.LoadAsync(fixture.Settings)).Assignments).BoundInstallers);
-        // The automatic diagnostic filter is independent of manual deletion.
-        Assert.Empty(vm.SelectedInstallerSets);
-        Assert.False(vm.ShowsInstallerRemoval);
-        vm.CleanupFilter = vm.OverviewCleanupOptions[0];
-        vm.SelectedOverviewGeneration = Assert.Single(vm.SelectedInstallerSets, row => row.Reference == reference);
-        Assert.True(vm.ShowsInstallerRemoval);
-        var diagnostic = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
-        Assert.Equal(candidateExpected, diagnostic.ManualRows.Any(row => row.Installer == reference));
-        Assert.True(File.Exists(old));
-        Assert.True(File.Exists(part));
-        Assert.True(File.Exists(fixture.PartPath(replacement)));
-    }
 
     [Fact]
     public async Task CleanupFilterShowsReviewableSetsAndRemovalRequiresExplicitConfirmation()
@@ -144,290 +74,15 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.True(File.Exists(fixture.PartPath(current)));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GameAndDlcUpdatesLinkOnlyTheInstalledProviderRevisionAndRequireManualRelease(bool dlc)
-    {
-        using var fixture = new Fixture();
-        if (dlc)
-            await fixture.Publish("11", "1", "base");
-        var product = dlc ? "22" : "11";
-        var parent = dlc ? "11" : null;
-        var german = await fixture.Publish(product, "9", "other language", language: "de", parent: parent);
-        var old = await fixture.Publish(product, "1", "old", parent: parent);
-        var unrelated = await fixture.Publish(product, "2", "another installed build", parent: parent, historicalReceipt: true);
-        var replacement = await fixture.Publish(product, "1.1", "new checksums", parent: parent, installedRevision: old.PackageRevision);
-        Assert.Equal(GogArchivePredecessor.From(old), Assert.Single(replacement.Replaces));
-        Assert.Null(replacement.CleanupConsent);
-        var preview = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
-        Assert.Equal(GogArchiveCleanupReason.NoCurrentConsent, Find(preview, old).Reason);
-        Assert.Equal(GogArchiveCleanupReason.NoReplacement, Find(preview, unrelated).Reason);
-        Assert.Equal(GogArchiveCleanupReason.NoReplacement, Find(preview, german).Reason);
-        var reviewed = Assert.Single(preview.ManualRows);
-        Assert.Equal(old.GenerationId, reviewed.Previous?.GenerationId);
-        Assert.Equal(replacement.GenerationId, reviewed.Replacement.GenerationId);
-        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
-        Assert.True(File.Exists(fixture.PartPath(old)));
 
-        var result = await fixture.Store.RemoveReviewedInstallerAsync(fixture.Settings, preview, reviewed, () => true, default);
-        Assert.Equal(GogArchiveCleanupRun.Finished, result.Status);
-        Assert.Equal(old.Files.Length, result.Removed.Count);
-        Assert.False(File.Exists(fixture.PartPath(old)));
-        var after = await fixture.Store.LoadOverviewAsync(fixture.Settings);
-        Assert.All(Assert.Single(after.Receipts, item => item.GenerationId == old.GenerationId).Cleanup!.Steps,
-            step => Assert.Equal(GogArchiveCleanupStepState.Removed, step.State));
-        Assert.Equal("new checksums", File.ReadAllText(fixture.PartPath(replacement)));
-        Assert.Equal("other language", File.ReadAllText(fixture.PartPath(german)));
-        Assert.Equal("another installed build", File.ReadAllText(fixture.PartPath(unrelated)));
 
-        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
-        using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings, () => Task.FromResult<string?>(null),
-            _ => Task.FromResult(true), fixture.Store);
-        await model.LoadAssignments.ExecuteAsync(null);
-        if (dlc)
-        {
-            model.ToggleDlcGroup.Execute(Assert.Single(model.ArchiveRows));
-            model.SelectedArchiveRow = model.ArchiveRows.Single(row => row.Product.Id == product);
-        }
-        Assert.DoesNotContain(model.SelectedInstallerSets, generation => generation.Receipt?.GenerationId == old.GenerationId);
-        model.SelectedOverviewVariant = model.SelectedOverviewProduct!.Variants.Single(variant => variant.Language == old.Language);
-        Assert.Equal(replacement.GenerationId, model.SelectedOverviewGeneration?.Receipt?.GenerationId);
-        Assert.DoesNotContain(fixture.Store.CheckLocalInventory(fixture.Settings, default).Findings, finding =>
-            finding.Kind == GogArchiveLocalFindingKind.MissingInstaller &&
-            finding.Path.StartsWith(old.SourceDirectory + "/", StringComparison.Ordinal));
 
-        Directory.CreateDirectory(Path.GetDirectoryName(fixture.PartPath(old))!);
-        File.WriteAllText(fixture.PartPath(old), "a new file in the former generation directory");
-        await model.LoadAssignments.ExecuteAsync(null);
-        model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Receipt?.GenerationId == old.GenerationId);
-        Assert.False(model.CheckInstallerIntegrity.CanExecute(null));
-        Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
-        Assert.False(model.CanRetryCleanup);
-        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
-        Assert.Equal("a new file in the former generation directory", File.ReadAllText(fixture.PartPath(old)));
-    }
 
-    [Theory]
-    [InlineData("approved")]
-    [InlineData("changed replacement")]
-    [InlineData("bad replacement digest")]
-    [InlineData("changed source")]
-    [InlineData("shared part")]
-    [InlineData("ignored")]
-    public async Task ExplicitUnverifiedImportCanOnlyRemoveItsOwnSetAfterReplacementVerification(string scenario)
-    {
-        using var fixture = new Fixture();
-        const string folder = "Core Keeper";
-        const string oldName = "setup_core_keeper_1.3.1.0-e883_(64bit)_(95342).exe";
-        const string oldPart = "setup_core_keeper_1.3.1.0-e883_(64bit)_(95342)-1.bin";
-        const string newName = "setup_core_keeper_1.3.1.2-9977_(64bit)_(95768).exe";
-        const string modName = "setup_core_keeper_mod_1.0_(12345).exe";
-        var original = fixture.Root.CreateFile("Archive/" + folder + "/" + oldName, "old unverified");
-        var part = fixture.Root.CreateFile("Archive/" + folder + "/" + oldPart, "old part");
-        var mod = fixture.Root.CreateFile("Archive/" + folder + "/" + modName, "keep MOD");
-        var other = fixture.Root.CreateFile("Archive/" + folder + "/setup_core_keeper_1.2.0_(81234).exe", "unassigned");
-        var note = fixture.Root.CreateFile("Archive/" + folder + "/notes.txt", "keep notes");
-        var reference = new GogArchiveInstallerReference(folder, oldName);
-        var assigned = await fixture.Store.SaveAsync(fixture.Settings, await fixture.Store.LoadAsync(fixture.Settings),
-            new("11", "Core Keeper", folder, InstallerSets: [reference, new(folder, modName)]));
-        Assert.Equal(GogArchiveManifestWriteStatus.Saved, assigned.Status);
-        var keep = fixture.Settings.ProtectExistingInstallers();
-        var replacement = await fixture.Publish("11", "1.3.1.2-9977", "new provider payload", installerFileName: newName);
-        Assert.Empty(replacement.Replaces);
-        if (scenario == "shared part")
-            GogArchiveManifestTests.MountCommand("ln", part, fixture.Root.GetPath("shared.bin"));
-        if (scenario == "bad replacement digest")
-        {
-            var path = fixture.PartPath(replacement);
-            await File.WriteAllTextAsync(path, new string('x', "new provider payload".Length));
-            var source = Path.GetDirectoryName(path)!;
-            using var directory = new LinuxFileSystemHelper.DirectoryHandle(source, LinuxFileSystemHelper.ReadEntryIdentity(source)!.Value);
-            var fake = replacement with { Files = replacement.Files.SetItem(0,
-                replacement.Files[0] with { FileIdentity = directory.ObserveFile(Path.GetFileName(path))!.Value }) };
-            await File.WriteAllTextAsync(Path.Combine(fixture.Archive, folder, replacement.FileName),
-                JsonSerializer.Serialize(fake, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
-        }
-        if (scenario == "ignored")
-        {
-            var manifest = Path.Combine(fixture.Archive, GogArchiveManifest.FileName);
-            var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!;
-            json["ignoredImports"] = System.Text.Json.JsonSerializer.SerializeToNode(new[] { new { directory = folder, files = new[] { oldPart } } });
-            await File.WriteAllTextAsync(manifest, json.ToJsonString());
-            Assert.Equal(GogArchiveManifestStatus.Ready, (await fixture.Store.LoadAsync(keep)).Status);
-        }
 
-        GogArchiveCleanupPreview preview;
-        using (var monitor = new GogArchiveManifestTests.OpenMonitor([original, part, fixture.PartPath(replacement)]))
-        {
-            preview = await fixture.Store.PreviewReviewedCleanupAsync(keep, default);
-            Assert.False(monitor.HasActivity());
-        }
-        Assert.DoesNotContain(preview.Rows, row => row.IsCandidate);
-        if (scenario is "shared part" or "ignored")
-            Assert.Empty(preview.ManualRows);
-        else
-        {
-            var candidate = Assert.Single(preview.ManualRows);
-            Assert.Equal(reference, candidate.Installer);
-            Assert.Equal("1.3.1.0-e883", candidate.Version);
-            Assert.Null(candidate.Previous);
-            Assert.Equal([oldPart, oldName], candidate.Files.Select(file => file.Name));
-            Assert.Equal(new FileInfo(original).Length + new FileInfo(part).Length, candidate.Bytes);
-            preview = await SeedHistoricalReviewAsync(fixture, keep, preview, candidate);
-            candidate = Assert.Single(preview.ManualRows);
-            await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
-            Assert.True(File.Exists(original));
-            if (scenario == "changed replacement")
-                await File.WriteAllTextAsync(fixture.PartPath(replacement), "changed provider payload");
-            else if (scenario == "changed source")
-                await File.WriteAllTextAsync(part, "changed source");
-            var result = await fixture.Store.RemoveReviewedInstallerAsync(keep, preview, candidate, () => true, default);
-            if (scenario == "approved")
-            {
-                Assert.Equal(GogArchiveCleanupRun.Finished, result.Status);
-                Assert.Equal([folder + "/" + oldPart, folder + "/" + oldName], result.Removed);
-                Assert.False(File.Exists(original));
-                Assert.False(File.Exists(part));
-                var registered = Assert.Single((await fixture.Store.LoadAsync(keep)).Assignments);
-                Assert.DoesNotContain(reference, registered.BoundInstallers);
-                Assert.Contains(new GogArchiveInstallerReference(folder, modName), registered.BoundInstallers);
-                Assert.Single((await fixture.Store.LoadOverviewAsync(keep)).Receipts);
-            }
-            else
-            {
-                Assert.Equal(GogArchiveCleanupRun.Protected, result.Status);
-                Assert.Empty(result.Removed);
-                Assert.True(File.Exists(original));
-                Assert.True(File.Exists(part));
-            }
-        }
-        Assert.Equal("keep MOD", File.ReadAllText(mod));
-        Assert.Equal("unassigned", File.ReadAllText(other));
-        Assert.Equal("keep notes", File.ReadAllText(note));
-        Assert.True(File.Exists(fixture.PartPath(replacement)));
-        Assert.Equal(scenario switch
-        {
-            "changed replacement" => "changed provider payload",
-            "bad replacement digest" => new string('x', "new provider payload".Length),
-            _ => "new provider payload"
-        }, File.ReadAllText(fixture.PartPath(replacement)));
-    }
 
-    [Fact]
-    public async Task PublishedEdgesResolveToTheLatestCompleteSetWithoutAnyPreviewPayloadReads()
-    {
-        using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "1", "OLD");
-        var second = await fixture.Publish("11", "2", "MID", [old], historicalReceipt: true);
-        var newest = await fixture.Publish("11", "3", "NEW", [second], historicalReceipt: true);
-        var native = await fixture.Publish("11", "20", "Linux", platform: GogInstallPlatform.Linux);
-        var german = await fixture.Publish("11", "21", "Deutsch", language: "de");
-        var dlc = await fixture.Publish("22", "1", "DLC", parent: "11");
-        var dlcCurrent = await fixture.Publish("22", "2", "DLC update", [dlc], parent: "11");
-        var mod = fixture.Root.CreateFile("Archive/Game_11/mod.exe", "mod");
-        var bin = fixture.Root.CreateFile("Archive/Game_11/mod.bin", "mod part");
-        var notes = fixture.Root.CreateFile("Archive/Game_11/readme.txt", "notes");
-        var bundle = fixture.Root.CreateFile("Archive/Game_11/archive.zip", "personal archive");
-        var before = fixture.PayloadSnapshot();
-        var known = new[] { old, newest }.SelectMany(receipt => receipt.Files.Select(part =>
-            Path.Combine(fixture.Archive, receipt.SourceDirectory, part.RelativePath))).ToHashSet(StringComparer.Ordinal);
-        var untouched = fixture.PayloadPaths().Where(path => !known.Contains(path)).ToArray();
-        using var monitored = new GogArchiveManifestTests.OpenMonitor(known);
-        using var unrelated = new GogArchiveManifestTests.OpenMonitor(untouched);
-        var reads = new List<string>();
-        var store = new GogArchiveManifestStore((step, path) =>
-        {
-            if (step == GogArchiveManifestCheckpoint.CleanupFileChecked)
-                reads.Add(path);
-        });
 
-        var preview = await store.PreviewCleanupAsync(fixture.Settings);
-        Assert.False(monitored.HasActivity());
-        Assert.False(unrelated.HasActivity());
-        Assert.Empty(reads);
-        Assert.Equal(1, preview.Rows.Count(row => row.IsCandidate));
-        Assert.Equal(GogArchivePredecessor.From(second), Assert.Single(newest.Replaces));
-        Assert.Equal(newest.GenerationId, Find(preview, old).Replacement?.GenerationId);
-        Assert.Equal(dlcCurrent.GenerationId, Find(preview, dlc).Replacement?.GenerationId);
-        Assert.Equal(GogArchiveCleanupReason.NoReplacement, Find(preview, german).Reason);
-        Assert.Equal(GogArchiveCleanupReason.NoReplacement, Find(preview, native).Reason);
-        var row = Find(preview, old);
-        var checkedRow = await store.CheckCleanupAsync(fixture.Settings, preview, row);
-        Assert.Equal(GogArchiveCleanupStatus.Passed, checkedRow.Status);
-        Assert.Equal(old.Files.Sum(file => file.Size) + newest.Files.Sum(file => file.Size), checkedRow.CheckedBytes);
-        Assert.Equal(4, reads.Count);
-        Assert.True(monitored.HasActivity());
-        Assert.False(unrelated.HasActivity());
-        Assert.All(reads, file => Assert.True(file.StartsWith(old.SourceDirectory + "/", StringComparison.Ordinal) ||
-            file.StartsWith(newest.SourceDirectory + "/", StringComparison.Ordinal)));
-        Assert.All(new[] { mod, bin, notes, bundle }, path => Assert.True(File.Exists(path)));
-        Assert.Equal(before, fixture.PayloadSnapshot());
-        output.WriteLine($"Cleanup preview over {preview.Rows.Count} receipts took {preview.Elapsed.TotalMilliseconds:F2} ms.");
-        output.WriteLine($"No inotify opens on {known.Count + untouched.Length} payload files during preview. Safety check opened only the selected sets and read {checkedRow.CheckedBytes} bytes.");
-    }
 
-    [Theory]
-    [InlineData("content", nameof(GogArchiveCleanupStatus.FileChanged))]
-    [InlineData("same bytes", nameof(GogArchiveCleanupStatus.FileChanged))]
-    [InlineData("symlink", nameof(GogArchiveCleanupStatus.FileChanged))]
-    [InlineData("hardlink", nameof(GogArchiveCleanupStatus.FileChanged))]
-    [InlineData("parent", nameof(GogArchiveCleanupStatus.FileChanged))]
-    [InlineData("replacement", nameof(GogArchiveCleanupStatus.MissingReplacement))]
-    [InlineData("corrupt replacement", nameof(GogArchiveCleanupStatus.MissingReplacement))]
-    public async Task ChangedOrLinkedEntriesNeverPassTheSafetyCheck(string change, string expected)
-    {
-        using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "v1", "old", platform: GogInstallPlatform.Linux, legacyLayout: change == "parent");
-        var replacement = await fixture.Publish("11", "v2", "new", [old], platform: GogInstallPlatform.Linux);
-        var oldFile = fixture.PartPath(old);
-        var rescue = fixture.Root.GetPath("extra-copy.sh");
-        switch (change)
-        {
-            case "content": File.WriteAllText(oldFile, "modified"); break;
-            case "same bytes": File.Move(oldFile, rescue); File.Copy(rescue, oldFile); break;
-            case "symlink": File.Move(oldFile, rescue); File.CreateSymbolicLink(oldFile, rescue); break;
-            case "hardlink": GogArchiveManifestTests.MountCommand("ln", oldFile, rescue); break;
-            case "parent":
-                var parent = Path.GetDirectoryName(oldFile)!;
-                Directory.Move(parent, parent + ".saved");
-                Directory.CreateDirectory(parent);
-                File.Move(Path.Combine(parent + ".saved", Path.GetFileName(oldFile)), oldFile);
-                break;
-            case "replacement": File.Delete(fixture.PartPath(replacement)); break;
-            case "corrupt replacement": File.WriteAllText(fixture.PartPath(replacement), "bad"); break;
-        }
-        var preview = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
-        var result = await fixture.Store.CheckCleanupAsync(fixture.Settings, preview, Find(preview, old));
-        Assert.Equal(expected, result.Status.ToString());
-        Assert.Equal(0, result.CheckedBytes);
-    }
 
-    [Fact]
-    public async Task AdoptionAndRenewedConsentDoNotGrantRetrospectivePermission()
-    {
-        using var fixture = new Fixture();
-        var adopted = await fixture.AdoptInPlace(version: "0.9");
-        var current = await fixture.Publish("11", "1", "new", [adopted], platform: GogInstallPlatform.Linux);
-        Assert.Equal(GogArchiveReceiptOrigin.Adopted, adopted.Origin);
-        var preview = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
-        var row = Find(preview, adopted);
-        Assert.Equal(GogArchiveCleanupReason.NoCurrentConsent, row.Reason);
-        Assert.True(row.CanCheck);
-        var checkedRow = await fixture.Store.CheckCleanupAsync(fixture.Settings, preview, row);
-        Assert.Equal(GogArchiveCleanupStatus.Passed, checkedRow.Status);
-        Assert.False(checkedRow.IsCandidate);
-
-        var next = await fixture.Publish("11", "2", "newest", [current], platform: GogInstallPlatform.Linux);
-        var keep = fixture.Settings.ProtectExistingInstallers();
-        var keeping = await fixture.Store.PreviewCleanupAsync(keep);
-        Assert.Equal(GogArchiveCleanupReason.RetentionDisabled, Find(keeping, current).Reason);
-        var renewed = GogArchiveVolume.Validate(keep).AllowFutureCleanup(keep);
-        var protectedAgain = await fixture.Store.PreviewCleanupAsync(renewed);
-        Assert.Equal(GogArchiveCleanupReason.NoCurrentConsent, Find(protectedAgain, current).Reason);
-        Assert.DoesNotContain(protectedAgain.Rows, row => row.IsCandidate);
-        Assert.Equal("original", File.ReadAllText(fixture.PartPath(adopted)));
-    }
 
     [Fact]
     public async Task CurrentOfferHistoricalOrDifferentGroupCannotEstablishAnEdge()
@@ -470,33 +125,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.Equal(0, after.PotentialBytes);
     }
 
-    [Fact]
-    public async Task ArchiveLeaseAndChangesDuringChecksKeepTheFilesProtected()
-    {
-        using var fixture = new Fixture();
-        var previous = await fixture.Publish("11", "v1", "one");
-        await fixture.Publish("11", "v2", "two", [previous]);
-        var ready = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
-        using (GogArchiveManifestStore.HoldArchiveInstallerUse((await fixture.Destination("11")).Volume))
-        {
-            var busy = await fixture.Store.CheckCleanupAsync(fixture.Settings, ready, Find(ready, previous));
-            Assert.Equal(GogArchiveCleanupStatus.InUse, busy.Status);
-            Assert.Equal(0, busy.CheckedBytes);
-        }
 
-        var modified = false;
-        var store = new GogArchiveManifestStore((step, _) =>
-        {
-            if (step == GogArchiveManifestCheckpoint.CleanupFileChecked && !modified)
-            {
-                modified = true;
-                File.WriteAllText(fixture.PartPath(previous), "changed by another process");
-            }
-        });
-        var result = await store.CheckCleanupAsync(fixture.Settings, ready, Find(ready, previous));
-        Assert.Equal(GogArchiveCleanupStatus.FileChanged, result.Status);
-        Assert.True(result.CheckedBytes > 0);
-    }
 
     [Fact]
     public async Task ACorruptReceiptAndSharedReferencesAreExcludedFromTheEstimate()
@@ -515,39 +144,7 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.Equal(0, corrupt.PotentialBytes);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BackupRestorePreservesTheBytesOfInstallersButCannotRestoreAnEdgeOrConsent(bool gameInstallation)
-    {
-        using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "v1", "one");
-        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
-        var replacement = gameInstallation
-            ? await fixture.Publish("11", "v2", "two", installedRevision: old.PackageRevision, installAuthorization: authorization)
-            : await fixture.Publish("11", "v2", "two", [old]);
-        if (gameInstallation)
-            Assert.True(await fixture.Store.CompleteInstallCleanupAsync(fixture.Settings, authorization, "11", replacement.PackageRevision));
-        var before = fixture.PayloadSnapshot();
-        var capture = await fixture.Store.CaptureBackupAsync(fixture.Settings, () => DateTimeOffset.UtcNow, default);
-        Assert.Equal(MetadataArchiveBackupStatus.Complete, capture.Status);
-        var receiptPath = fixture.Root.GetPath("Archive", replacement.Assignment.RelativePath, replacement.FileName);
-        File.Delete(receiptPath); // Metadata fixture only.
-        var proposal = await fixture.Store.PreviewBackupRestoreAsync(fixture.Settings, capture.Data!, default);
-        var key = Assert.Single(proposal.Entries, entry => entry.CanSelect).Key;
-        var result = await fixture.Store.RestoreBackupAsync(fixture.Settings, proposal, [key], default);
-        Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single(result.Entries).Outcome);
-        var after = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
-        var restored = Find(after, replacement).Previous;
-        Assert.Equal(GogArchiveReceiptOrigin.Restored, restored.Origin);
-        Assert.Empty(restored.Replaces);
-        Assert.Null(restored.CleanupConsent);
-        Assert.Null(restored.InstallCleanup);
-        Assert.Equal(0, after.PotentialBytes);
-        Assert.Equal(before, fixture.PayloadSnapshot());
-        var reviewAgain = await fixture.Store.PreviewBackupRestoreAsync(fixture.Settings, capture.Data!, default);
-        Assert.All(reviewAgain.Entries, entry => Assert.Equal(GogArchiveRestoreState.Identical, entry.State));
-    }
+
 
     [Fact]
     public async Task NewAndExistingArchivesKeepAllUntilAnExplicitConfirmationAndRestoresStripIt()
@@ -626,46 +223,32 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
         Assert.Equal(diskSettings, File.ReadAllText(root.GetPath(SettingsService.FileName)));
     }
 
-    [Fact]
-    public async Task PrivateMount_CleanupRejectsAnUnmountAndReplacementDuringTheSafetyCheck()
-    {
-        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
-            return;
-        using var fixture = new Fixture(useMount: true);
-        var previous = await fixture.Publish("11", "v1", "one");
-        await fixture.Publish("11", "v2", "two", [previous]);
-        var preview = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
-        var empty = fixture.Root.CreateDirectory("DifferentDisk");
-        fixture.Root.CreateFile("DifferentDisk/note.txt", "keep replacement");
-        var swapped = false;
-        try
-        {
-            var store = new GogArchiveManifestStore((step, _) =>
-            {
-                if (step != GogArchiveManifestCheckpoint.CleanupFileChecked || swapped)
-                    return;
-                fixture.Unmount(lazy: true);
-                GogArchiveManifestTests.MountCommand("mount", "--bind", empty, fixture.Archive);
-                swapped = true;
-            });
-            var result = await store.CheckCleanupAsync(fixture.Settings, preview, Find(preview, previous));
-            Assert.Equal(GogArchiveCleanupStatus.VolumeUnavailable, result.Status);
-            Assert.Equal("keep replacement", File.ReadAllText(Path.Combine(empty, "note.txt")));
-            Assert.Single(Directory.EnumerateFileSystemEntries(empty));
-            Assert.True(swapped);
-        }
-        finally
-        {
-            if (swapped)
-                GogArchiveManifestTests.MountCommand("umount", fixture.Archive);
-        }
-        var missing = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
-        Assert.Equal(GogArchiveManifestStatus.VolumeMissing, missing.Overview.Manifest.Status);
-        Assert.Equal(0, missing.PotentialBytes);
-    }
+
 
     private static GogArchiveCleanupRow Find(GogArchiveCleanupPreview preview, GogArchivePackageReceipt receipt) =>
         Assert.Single(preview.Rows, row => row.Previous.GenerationId == receipt.GenerationId);
+
+    private static async Task<(GogArchivePackageReceipt Old, GogArchivePackageReceipt Replacement)> PublishPair(Fixture fixture)
+    {
+        var old = await fixture.Publish("11", "1.0", "previous");
+        return (old, await fixture.Publish("11", "2.0", "replacement", [old]));
+    }
+
+    private static IEnumerable<string> PartPaths(Fixture fixture, GogArchivePackageReceipt receipt) =>
+        receipt.Files.Select(part => Path.Combine(fixture.Archive, receipt.SourceDirectory, part.RelativePath));
+
+    private static void EditReceipt(Fixture fixture, GogArchivePackageReceipt receipt, Action<System.Text.Json.Nodes.JsonNode> edit)
+    {
+        var path = ReceiptPath(fixture, receipt);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        edit(json);
+        File.WriteAllText(path, json.ToJsonString());
+    }
+
+    private static void RemoveRecordedModes(Fixture fixture, GogArchivePackageReceipt receipt, int schema) => EditReceipt(fixture, receipt, json =>
+    {
+        foreach (var part in json["files"]!.AsArray()) part!["fileIdentity"]!["mode"] = null;
+    });
 
     private sealed class Fixture : IDisposable
     {
@@ -707,10 +290,9 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             string language = "en", string group = "fixture-group", string? parent = null, bool withChecksum = true,
             GogArchiveManifestStore? publisher = null, bool withCleanupConsent = true,
             string? installedRevision = null, string? installerFileName = null,
-            GogArchiveInstallAuthorization? installAuthorization = null, Guid? combinedInstallation = null,
-            GogOriginalScope? originalOrder = null, int binParts = 1, Action? afterPublication = null, bool legacyLayout = false,
+            GogArchiveInstallAuthorization? installAuthorization = null, int binParts = 1, Action? afterPublication = null, bool legacyLayout = false,
             Action<GogArchivePublicationStep, string>? publicationCheckpoint = null, GogArchiveDownload? orderOverride = null,
-            bool publicationBased = false, bool historicalReceipt = false)
+            bool historicalReceipt = false)
         {
             var target = await Destination(id, parent);
             var entry = installerFileName ?? (platform == GogInstallPlatform.Windows ? "setup.exe" : "setup.sh");
@@ -731,65 +313,16 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             var paths = files.Select(file => Path.Combine(staging, file.FileName!)).ToArray();
             var package = new GogInstallerPackage(id, platform, target.Product.Title, version, files)
                 { GroupId = group, Language = language, BaseProductId = parent };
-            var historical = !publicationBased && orderOverride?.PublicationBased != true &&
-                installAuthorization?.PublicationBased != true &&
-                (historicalReceipt || legacyLayout || originalOrder != null || combinedInstallation != null ||
-                    installAuthorization != null || installedRevision != null);
-            var order = orderOverride ?? (previous == null && originalOrder == null ? null : new GogArchiveDownload(GogArchiveTarget.Capture(Settings), new string('A', 64),
+            var order = orderOverride ?? (previous == null ? null : new GogArchiveDownload(GogArchiveTarget.Capture(Settings), new string('A', 64),
                 target.Product, target.BaseProduct, target.RelativePath, platform, language, group, GogInstallerArchive.GetRevision(package),
-                [.. (previous ?? []).Select(receipt => receipt.GenerationId)],
-                previous == null ? GogArchiveDownloadReason.ArchiveOffer : GogArchiveDownloadReason.UpdateVariant,
-                withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null, combinedInstallation, originalOrder,
-                ImportedCleanupConsent: !historical && withCleanupConsent ? Settings.ConfirmedGogImportedCleanupConsent : null,
-                PublicationBased: !historical));
-            // Historical scenarios explicitly seed the old receipt format. The
-            // production publisher now only produces V5; these fixtures model
-            // receipts written by earlier application versions.
-            var before = historical ? (await Store.LoadOverviewAsync(Settings)).Receipts : [];
-            var originalScope = order?.OriginalScope ?? installAuthorization?.OriginalScope;
-            var originalSets = historical && originalScope != null ? await Store.ReadOriginalsAsync(Settings) : [];
+                [.. previous.Select(r => r.GenerationId)], GogArchiveDownloadReason.UpdateVariant,
+                withCleanupConsent ? Settings.CleanupConsentFor(target.Volume.ArchiveId!) : null,
+                ImportedCleanupConsent: withCleanupConsent ? Settings.ConfirmedGogImportedCleanupConsent : null));
             GogArchivePackageReceipt? receipt = null;
             await (publisher ?? Store).PublishDownloadAsync(target, package, new(staging, paths[0], paths), order, null, default,
-                installAuthorization: installAuthorization, publishedReceipt: value => receipt = value,
-                checkpoint: publicationCheckpoint);
+                installAuthorization: installAuthorization, publishedReceipt: value => receipt = value, checkpoint: publicationCheckpoint);
             afterPublication?.Invoke();
             var result = Assert.IsType<GogArchivePackageReceipt>(receipt);
-            if (historical && !before.Any(old => old.GenerationId == result.GenerationId))
-            {
-                var oldLinks = previous?.Where(result.IsReplacementFor).ToArray() ?? (installedRevision == null
-                    ? []
-                    : before.Where(old => old.PackageRevision == installedRevision && result.IsReplacementFor(old)).ToArray());
-                var consent = order?.CleanupConsent ?? installAuthorization?.Consent;
-                var operation = order?.CleanupInstallation ?? installAuthorization?.Operation;
-                var originalLinks = originalSets.Where(set => set.Decision is { CanAuthorize: true } decision &&
-                        originalScope!.Claims.Any(claim => claim.Revision == decision.Revision &&
-                            claim.ProductId == result.Assignment.ProductId &&
-                            claim.Variant.Allows(new(result.Platform, result.Language!, result.GroupId!))))
-                    .Select(set => new GogOriginalReplacement(set.Decision!.Revision, set.Key.Installer,
-                        set.Generation, set.Parts.Length)).ToArray();
-                var completion = order != null ? GogOriginalCompletion.ArchiveOrder : installAuthorization?.Completion;
-                var publication = originalLinks.Length == 0 ? null : new GogOriginalPublication(originalScope!.Operation,
-                    completion!.Value, [.. originalLinks], OriginalsOnly: originalScope.OriginalsOnly);
-                if (oldLinks.Length == 0 && publication == null)
-                    consent = null;
-                if (consent != Settings.ConfirmedGogCleanupConsent)
-                    consent = null;
-                if (consent == null) publication = null;
-                result = result with
-                {
-                    SchemaVersion = GogArchivePackageReceipt.PublicationSchema,
-                    Predecessors = [.. oldLinks.Select(GogArchivePredecessor.From)],
-                    CleanupConsent = consent,
-                    ImportedCleanupConsent = null,
-                    DownloadCompletion = null,
-                    OriginalPublication = publication,
-                    InstallCleanup = consent != null && operation != null && completion != GogOriginalCompletion.QueuedDownload
-                        ? new(operation.Value) : null
-                };
-                File.WriteAllText(ReceiptPath(this, result), JsonSerializer.Serialize(result,
-                    new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
-            }
             return legacyLayout ? GogHistoricalArchiveFixture.UseVersionsDirectory(Archive, result) : result;
         }
 

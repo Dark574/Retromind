@@ -98,28 +98,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.False(reads.HasActivity());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OriginalObservationNeverProvesCompletenessAndAnIgnoredPartStaysVisible(bool ignorePart)
-    {
-        using var fixture = new Fixture();
-        await ApproveParts(fixture);
-        var path = fixture.Root.GetPath("Archive/Game/" + OriginalBin);
-        if (ignorePart)
-        {
-            var manifest = await fixture.Store.LoadAsync(fixture.Settings);
-            GogArchiveLocalCheckTests.RestoreOldIgnores(manifest, new("Game", [OriginalBin]));
-        }
-        else
-            File.Delete(path);
-        var preview = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
-        var presence = Assert.Single(preview.InstallerPresence["11"]);
-        Assert.Equal(ignorePart ? GogArchivePresenceState.Unassessable : GogArchivePresenceState.Unknown, presence.State);
-        if (!ignorePart)
-            Assert.Equal([OriginalBin], presence.MissingParts);
-        Assert.False(preview.InstallerPresence.AllComplete("11"));
-    }
+
 
     [Theory]
     [InlineData("size")]

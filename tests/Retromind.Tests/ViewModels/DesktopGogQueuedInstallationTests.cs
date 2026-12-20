@@ -140,60 +140,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             (stored.Id, stored.State, stored.Reason));
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public async Task PreparedWolfensteinUpdateDoesNotActivateAnHistoricalOriginalApproval(bool accept, bool staged)
-    {
-        using var temp = new TemporaryDirectory();
-        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
-        using var transport = new GogResponses(temp.GetPath("starts"), "registered-archive-update");
-        using var http = new HttpClient(transport);
-        var (settings, job, _) = await SeedAsync(temp, http, staged ? "staged-archive-update" : "registered-archive-update", false, false,
-            allowCleanupAtEnqueue: true);
-        var store = new GogArchiveManifestStore();
-        var overview = await store.LoadOverviewAsync(settings.Downloads);
-        var downloaded = overview.Receipts.SingleOrDefault();
-        Assert.Equal(!staged, downloaded != null);
-        const string title = "Return to Castle Wolfenstein";
-        const string filename = "return_to_castle_wolfenstein.sh";
-        var folder = downloaded?.Assignment.RelativePath ?? title;
-        var old = temp.CreateFile(Path.Combine("Offline", folder, filename), "older original installer");
-        var binding = new GogArchiveAssignment(GameId, title, folder, InstallerSets: downloaded == null ? [new(folder, filename)] :
-            [new(folder, filename), new(downloaded.SourceDirectory, downloaded.Files[0].RelativePath)]);
-        Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.SaveAsync(settings.Downloads, overview.Manifest, binding)).Status);
-        var volume = GogArchiveVolume.Validate(settings.Downloads);
-        var original = Assert.Single(await store.ReadOriginalsAsync(settings.Downloads), s => s.Key.Installer.FileName == filename);
-        await store.SeedHistoricalOriginalsAsync(settings.Downloads, [new(original, GogOriginalDecisionKind.Approved,
-            new(GogInstallPlatform.Linux, "en", "linux-english"))]);
-        var downloads = transport.Downloads;
-        await using var desktop = await DesktopSession.StartAsync(temp, settings, http, accept);
-        var result = await desktop.RequestAsync(job, repair: false);
-        Assert.Equal(accept ? DownloadState.Completed : DownloadState.InstallationPending, result.State);
-        Assert.False(result.HasPreparedOriginalCompletion);
-        Assert.Null(result.PreparedOriginals);
-        // The global download pause also suspends cleanup until explicitly resumed.
-        Assert.True(File.Exists(old));
-        desktop.ResumeQueue();
-        using var timeout = new CancellationTokenSource(Timeout);
-        GogArchivePackageReceipt? replacement;
-        do
-        {
-            var current = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
-            replacement = current.Receipts.SingleOrDefault();
-            if (current.Issues.Count == 0 && replacement != null)
-                break;
-            await Task.Delay(20, timeout.Token);
-        } while (true);
-        Assert.True(File.Exists(old));
-        Assert.Empty(replacement.OriginalPublications());
-        Assert.Null(replacement.InstallCleanup);
-        Assert.True(File.Exists(Path.Combine(volume.Root, replacement.SourceDirectory, replacement.Files[0].RelativePath)));
-        Assert.Equal(accept ? 1 : 0, transport.Starts);
-        Assert.Equal(downloads, transport.Downloads);
-        Assert.Empty(transport.UnexpectedRequests);
-    }
+
 
     [Fact]
     public async Task SavePendingKeepsTheAppliedProofAndStagingUntilALaterLibraryPublication()

@@ -23,7 +23,7 @@ internal sealed record GogQueuedStagingRelease(Guid JobId, string GameId, string
 {
     internal bool IsValid => JobId != Guid.Empty && EvidenceId != Guid.Empty &&
         GogInstallService.IsArchiveProductId(GameId) && Platform is "linux" or "windows" && Attempt >= 0 &&
-        GogArchiveInstallCompletion.IsDigest(Revision) && GogArchiveInstallCompletion.IsDigest(PayloadRevision) &&
+        GogInstallerFingerprint.IsDigest(Revision) && GogInstallerFingerprint.IsDigest(PayloadRevision) &&
         EvidenceStamp.Identity.IsRegularFile && EvidenceStamp.Size is > 0 and <= 262144 &&
         (Archive == null || Archive.IsValid) && (RemovalDirectory == null || RemovalDirectory.Value.IsDirectory) &&
         (Direct == null || Direct.IsValidFor(this)) &&
@@ -228,7 +228,7 @@ internal sealed record GogQueuedStagingArchive(GogArchiveTarget Target, string R
 internal sealed record GogStagingReceiptReplacement(FileStamp Prepared, string Sha256)
 {
     internal bool IsValid => Prepared.Identity.IsRegularFile && Prepared.Size is > 0 and <= GogArchiveManifestStore.MaxReceiptBytes &&
-        GogArchiveInstallCompletion.IsDigest(Sha256);
+        GogInstallerFingerprint.IsDigest(Sha256);
 
     internal bool Matches(FileStamp actual) =>
         actual with { ChangeSeconds = Prepared.ChangeSeconds, ChangeNanoseconds = Prepared.ChangeNanoseconds } == Prepared;

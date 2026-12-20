@@ -477,7 +477,6 @@
                                                 <TextBlock Text="{Binding SelectedOverviewGeneration.Verification}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding SelectedOverviewGeneration.ContentCheck}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding SelectedOverviewGeneration.Management}" TextWrapping="Wrap" />
-                                                <SelectableTextBlock Text="{Binding SelectedOverviewGeneration.ReceiptModeDetails}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding SelectedOverviewGeneration.TotalSize}" TextWrapping="Wrap" />
                                                 <ItemsControl ItemsSource="{Binding SelectedOverviewGeneration.Files}">
                                                     <ItemsControl.ItemsPanel>

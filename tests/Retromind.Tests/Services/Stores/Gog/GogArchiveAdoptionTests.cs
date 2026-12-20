@@ -51,7 +51,7 @@ public sealed class GogArchiveAdoptionTests(ITestOutputHelper output)
         Assert.Contains(saved, receipt => receipt is { Platform: GogInstallPlatform.Linux });
         Assert.Equal("123", Assert.Single(saved, receipt => receipt.Assignment.ProductId == "124").Assignment.BaseProductId);
         using var json = JsonDocument.Parse(File.ReadAllText(ReceiptPaths(root)[0]));
-        Assert.Equal(3, json.RootElement.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(GogArchivePackageReceipt.CurrentSchema, json.RootElement.GetProperty("schemaVersion").GetInt32());
         Assert.False(json.RootElement.TryGetProperty("deletionAuthorized", out _));
     }
 
@@ -79,40 +79,7 @@ public sealed class GogArchiveAdoptionTests(ITestOutputHelper output)
         Assert.Equal(2, ReceiptPaths(root).Length);
     }
 
-    [Fact]
-    public async Task LegacyPayloadIsRestrictedAndKeepsItsOriginalRevisionWithoutGuessedVariants()
-    {
-        using var root = new TemporaryDirectory();
-        using var api = SingleProduct("current");
-        const string folder = "Old release";
-        const string historical = "ancient";
-        root.CreateFile($"archive/{folder}/setup.sh", historical);
-        var revision = new string('A', 64);
-        var legacy = new GogInstallerPayload(1, revision,
-            [new("setup.sh", historical.Length, Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(historical))))]);
-        root.CreateFile($"archive/{folder}/.retromind-gog-123-linux-{revision}", string.Empty);
-        var legacyPath = root.CreateFile($"archive/{folder}/.retromind-gog-payload-v1-{revision}.json", JsonSerializer.Serialize(legacy));
-        var setup = await Prepare(root, api, new GogArchiveAssignment("123", null, folder));
-        var priorBytes = await File.ReadAllBytesAsync(legacyPath);
-        var previous = await api.Inventory.ScanAsync(setup.Settings);
-        var selected = Assert.Single(previous.Directories.Single(dir => dir.RelativePath == folder).Packages,
-            package => package.Evidence == GogArchiveEvidence.Historical);
-        Assert.Contains(previous.Directories.Single(dir => dir.RelativePath == folder).Packages,
-            package => package.Evidence == GogArchiveEvidence.DifferentFromCurrent);
-        Assert.Empty(ReceiptPaths(root));
 
-        var adopted = await Adopt(api, setup, new(folder, selected));
-        var receipt = Saved(adopted);
-
-        Assert.Equal(GogArchiveManagement.HistoricalRestricted, receipt.Management);
-        Assert.Null(receipt.Language);
-        Assert.Null(receipt.GroupId);
-        Assert.Null(receipt.VersionLabel);
-        Assert.Equal(revision, receipt.PackageRevision);
-        Assert.Equal(legacy.Revision, receipt.PayloadRevision);
-        Assert.Equal(priorBytes, await File.ReadAllBytesAsync(legacyPath));
-        Assert.Equal(1, adopted.Metrics!.HashPasses);
-    }
 
     [Fact]
     public async Task BulkRejectsAmbiguousAndIncompletePackagesAndManualMappingIsInsufficient()

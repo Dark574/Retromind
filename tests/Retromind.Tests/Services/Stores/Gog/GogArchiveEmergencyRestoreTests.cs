@@ -76,7 +76,7 @@ public sealed class GogArchiveEmergencyRestoreTests
         var marker = Guid.NewGuid().ToString("N");
         var body = obstacle switch
         {
-            "foreign" => $$"""{"schemaVersion":1,"archiveId":"{{marker}}","assignments":[]}""",
+            "foreign" => $$"""{"schemaVersion":2,"archiveId":"{{marker}}","assignments":[]}""",
             "future" => $$"""{"schemaVersion":42,"archiveId":"{{backup.Archive.ArchiveId}}","assignments":[]}""",
             "truncated-foreign" => $$"""{"archiveId":"{{marker}}","assignments":[""",
             "truncated-future" => """{"schemaVersion":42,"assignments":[""",

@@ -30,8 +30,6 @@ internal sealed partial class GogArchiveManifestStore
             WriteCleanupReceipt(archive, overview, directories, receipt);
             affected.Add(receipt.Assignment.RelativePath);
             affected.Add(receipt.SourceDirectory);
-            foreach (var original in receipt.OriginalPublications().SelectMany(publication => publication.Originals))
-                affected.Add(original.Installer.Directory);
         }, path => TrackCleanupDirectory(archive, directories, path), ct);
         if (changed)
             RecordArchiveCheckChanges(selection, archive, affected);
@@ -39,8 +37,7 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static bool HasPendingCleanup(GogArchivePackageReceipt receipt) =>
-        HasPending(receipt.Cleanup) || receipt.OriginalPublications().Any(publication =>
-            publication.Originals.Any(link => HasPending(link.Progress)));
+        HasPending(receipt.Cleanup);
 
     private static bool HasPending(GogArchiveCleanupProgress? progress) =>
         progress?.Workspace != null || progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending) == true;
@@ -50,75 +47,23 @@ internal sealed partial class GogArchiveManifestStore
     {
         if (!receipts.Any(HasPendingCleanup))
             return false;
-        Dictionary<GogOriginalKey, GogOriginalDecision>? decisions = null;
-        var decisionsRead = false;
         var changed = false;
+        var suppressions = ReadCleanupSuppressions(archive);
         foreach (var receipt in receipts.Where(HasPendingCleanup))
         {
             ct.ThrowIfCancellationRequested();
-            var updated = receipt;
-            if (receipt.Cleanup is { } recorded && HasPending(recorded))
-            {
-                var inspected = Inspect(recorded, receipt.SourceDirectory,
-                    step => (receipt.Files[step.Index].RelativePath, receipt.Files[step.Index].RecordedFileIdentity.HasMode
-                        ? receipt.Files[step.Index].FileIdentity : null),
-                    receipt.SourceIdentity, intermediate => save(updated = updated with { Cleanup = intermediate }),
-                    recorded.OriginalRevision is { } revision && !DecisionStillApproved(revision) ||
-                    recorded.JobId != recorded.Consent && receipts.Any(replacement => replacement.GenerationId == recorded.Replacement &&
-                        (replacement.CleanupAuthorityRetired && replacement.CleanupConsent == recorded.Consent ||
-                         replacement.OriginalPublications().Any(publication => publication.Operation == recorded.JobId &&
-                             publication.CleanupAuthorityRetired))));
-                if (inspected != recorded)
-                    updated = updated with { Cleanup = inspected };
-            }
-            foreach (var publication in receipt.OriginalPublications())
-            {
-                var originals = publication.Originals.ToBuilder();
-                for (var index = 0; index < originals.Count; index++)
-                {
-                    var link = originals[index];
-                    if (link.Generation != null || link.Progress is not { } progress || !HasPending(progress))
-                        continue;
-                    if (link.Reviewed == null && !decisionsRead)
-                    {
-                        decisionsRead = true;
-                        try { decisions = ReadDecisions(archive, out _); }
-                        catch (Exception ex) when (ex is InvalidDataException || IsFileError(ex) && ex is not GogArchiveVolumeException) { }
-                    }
-                    var decision = decisions?.GetValueOrDefault(new(receipt.Assignment.ProductId, link.Installer));
-                    var parts = link.Reviewed?.Parts ?? (decision?.Revision == link.Revision && decision.HasRecordedModes
-                        ? decision.Parts : []);
-                    var inspected = Inspect(progress, link.Installer.Directory, step => (step.OriginalFile!,
-                        parts.FirstOrDefault(part => part.Name == step.OriginalFile)?.Stamp), null, intermediate =>
-                        {
-                            originals[index] = link with { Progress = intermediate };
-                            save(updated = updated.WithOriginalPublication(publication with { Originals = originals.ToImmutable() }));
-                        }, link.Reviewed == null && (!DecisionStillApproved(link.Revision) ||
-                            !publication.AuthorizesCleanup(receipt, progress.Consent)));
-                    if (inspected != progress)
-                        originals[index] = link with { Progress = inspected };
-                }
-                if (!originals.SequenceEqual(publication.Originals))
-                    updated = updated.WithOriginalPublication(publication with { Originals = originals.ToImmutable() });
-            }
-            if (receipt != updated)
-            {
-                save(updated);
-                changed = true;
-            }
+            var recorded = receipt.Cleanup!;
+            var inspected = Inspect(recorded, receipt.SourceDirectory,
+                step => (receipt.Files[step.Index].RelativePath, receipt.Files[step.Index].RecordedFileIdentity.HasMode
+                    ? receipt.Files[step.Index].FileIdentity : null), receipt.SourceIdentity,
+                intermediate => save(receipt with { Cleanup = intermediate }), IsSuppressed(receipt, suppressions) ||
+                !receipts.Any(r => r.GenerationId == recorded.Replacement && r.Replacement?.Operation == recorded.JobId &&
+                    r.CleanupConsent == recorded.Consent));
+            if (inspected == recorded) continue;
+            save(receipt with { Cleanup = inspected });
+            changed = true;
         }
         return changed;
-
-        bool DecisionStillApproved(Guid revision)
-        {
-            if (!decisionsRead)
-            {
-                decisionsRead = true;
-                try { decisions = ReadDecisions(archive, out _); }
-                catch (Exception ex) when (ex is InvalidDataException || IsFileError(ex) && ex is not GogArchiveVolumeException) { }
-            }
-            return decisions?.Values.Any(d => d.Revision == revision && d.CanAuthorize) == true;
-        }
 
         GogArchiveCleanupProgress Inspect(GogArchiveCleanupProgress progress, string path,
             Func<GogArchiveCleanupStep, (string Name, LinuxFileSystemHelper.FileStamp? Stamp)> expected,
@@ -130,16 +75,14 @@ internal sealed partial class GogArchiveManifestStore
                 using var work = archive.Directory.ReadEntry(workspace.Progress.Folder, out _) is { } location
                     ? archive.Directory.OpenChildDirectory(workspace.Progress.Folder, location) : null;
                 var uncertain = workspace.Progress.Parts.Any(part => part.State == RemovalStep.Deleting &&
-                    source?.ReadEntry(part.Name, out _) == null && work?.ReadEntry(part.Name, out _) == null) ||
-                    progress.OriginalRevision != null && progress.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending &&
-                        expected(step).Stamp == null);
+                    source?.ReadEntry(part.Name, out _) == null && work?.ReadEntry(part.Name, out _) == null);
                 if (uncertain)
                     progress = progress with { Steps = [.. progress.Steps.Select(step =>
                         step.State == GogArchiveCleanupStepState.Pending
                             ? step with { State = GogArchiveCleanupStepState.Uncertain, ReviewedStamp = null } : step)] };
                 var complete = workspace.Progress.Parts.All(part => part.State == RemovalStep.Removed &&
                     progress.Steps.Any(step => step.State == GogArchiveCleanupStepState.Removed && expected(step).Name == part.Name));
-                var revoked = progress.JobId != progress.Consent && settings.CleanupConsentFor(archive.Id) != progress.Consent ||
+                var revoked = settings.CleanupConsentFor(archive.Id) != progress.Consent ||
                     progress.ImportedConsent != null && settings.ConfirmedGogImportedCleanupConsent != progress.ImportedConsent ||
                     originalRevoked;
                 if (source == null || !complete && !revoked && !uncertain && workspace.Progress.Phase != RemovalPhase.Returning)
@@ -247,11 +190,6 @@ internal sealed partial class GogArchiveManifestStore
                 protectedGenerations.Add(progress.Replacement);
             if (receipt.RemovalHistory is { Replacement: { } replacement } && !receipt.IsFullyRemoved)
                 protectedGenerations.Add(replacement);
-            if (receipt.RemovalHistory?.Originals.Any(original => !original.IsComplete) == true)
-                protectedGenerations.Add(receipt.GenerationId);
-            if (receipt.OriginalPublications().Any(publication => publication.Originals.Any(link =>
-                link.Progress is { HasRemoval: true } state && !IsCompletedOriginalRemoval(state, link))))
-                protectedGenerations.Add(receipt.GenerationId);
         }
         return protectedGenerations;
     }

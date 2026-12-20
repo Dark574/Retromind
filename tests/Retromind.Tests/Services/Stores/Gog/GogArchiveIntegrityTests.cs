@@ -225,7 +225,7 @@ public sealed class GogArchiveIntegrityTests
         // A historical receipt can still document a file also covered by a later provider receipt.
         var historical = current with
         {
-            Evidence = GogArchiveReceiptEvidence.Historical, Management = GogArchiveManagement.HistoricalRestricted,
+            Evidence = GogArchiveReceiptEvidence.Historical,
             Language = null, GroupId = null, VersionLabel = null, Files = [current.Files[0] with { ProviderMd5 = null }]
         };
         historical = historical with { GenerationId = historical.ComputeGenerationId() };

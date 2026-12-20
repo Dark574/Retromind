@@ -147,8 +147,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             if (archive.Directory.EnumerateNames().Any(name => name.StartsWith(".retromind-removal-", StringComparison.Ordinal)))
             {
                 var active = ReadOverview(archive, ct, checkMissingReceipts: false);
-                if (active.Issues.Count != 0 || active.Receipts.Any(r => r.Cleanup?.Workspace != null ||
-                    r.OriginalPublications().Any(p => p.Originals.Any(o => o.Progress?.Workspace != null))))
+                if (active.Issues.Count != 0 || active.Receipts.Any(r => r.Cleanup?.Workspace != null))
                     return new(GogArchiveManifestWriteStatus.Blocked, current);
             }
             // An ignore-only first write uses the complete preview's receipt discovery.
@@ -242,6 +241,8 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 }
             }
 
+            if (archive.Directory.ObserveFile(SuppressionsFile) != null)
+                next = next with { SuppressionsRequired = true };
             var bytes = JsonSerializer.SerializeToUtf8Bytes(next, JsonOptions);
             if (bytes.Length > MaxManifestBytes)
                 return new(GogArchiveManifestWriteStatus.InvalidAssignment);
@@ -260,7 +261,6 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                     JsonSerializer.SerializeToUtf8Bytes(current.Document, JsonOptions), () => { });
             }
 
-            RevokeOriginals(archive, restore ? null : decision => BindingChanged(archive, decision, current, next), restoring: restore);
             Write(archive, GogArchiveManifest.FileName, current.PrimaryIdentity, bytes, () => primaryPublished = true, () =>
             {
                 ct.ThrowIfCancellationRequested();
@@ -500,6 +500,10 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                 status = backup.Status;
             }
         }
+        if (status == GogArchiveManifestStatus.Missing && archive.Directory.EnumerateNames().Any(n => n.StartsWith(".retromind-gog-original", StringComparison.Ordinal)))
+            status = GogArchiveManifestStatus.UnsupportedVersion;
+        if (document?.SuppressionsRequired == true && archive.Directory.ObserveFile(SuppressionsFile) == null)
+            status = GogArchiveManifestStatus.UnsupportedVersion;
         archive.Verify();
         return new GogArchiveManifestSnapshot(status, archive.Root, archive.Id, document, archive.Directory.Identity,
             primary.Identity, backupIdentity, recoveryCause);
@@ -554,7 +558,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
     private static bool SameSnapshot(GogArchiveManifestSnapshot latest, GogArchiveManifestSnapshot expected) =>
         latest.Status == expected.Status && latest.PrimaryIdentity == expected.PrimaryIdentity &&
         latest.BackupIdentity == expected.BackupIdentity && latest.RecoveryCause == expected.RecoveryCause &&
-        latest.Assignments.SequenceEqual(expected.Assignments) && SameIgnoredImports(latest.IgnoredImports, expected.IgnoredImports);
+        latest.Document?.SuppressionsRequired == expected.Document?.SuppressionsRequired && latest.Assignments.SequenceEqual(expected.Assignments) && SameIgnoredImports(latest.IgnoredImports, expected.IgnoredImports);
 
     private static GogArchiveManifest WithAssignments(GogArchiveManifestSnapshot snapshot, string archiveId,
         ImmutableArray<GogArchiveAssignment> assignments) => snapshot.Document is { } manifest

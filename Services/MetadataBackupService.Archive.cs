@@ -16,7 +16,7 @@ namespace Retromind.Services;
 
 public sealed partial class MetadataBackupService
 {
-    private const int ArchiveSectionVersion = 2;
+    private const int ArchiveSectionVersion = 3;
     internal const int MaximumArchiveIndexBytes = 8 * 1024 * 1024;
     internal const string ArchiveIndexEntryName = "gog-archive/index.json";
     internal const string ArchiveFilePrefix = "gog-archive/files/";
@@ -100,8 +100,8 @@ public sealed partial class MetadataBackupService
         var indexBytes = await ReadRequiredEntryAsync(zip, ArchiveIndexEntryName, MaximumArchiveIndexBytes, ct).ConfigureAwait(false);
         VerifyHash(indexBytes, manifest.ArchiveIndexSha256, ArchiveIndexEntryName);
         var index = JsonSerializer.Deserialize<ArchiveIndex>(indexBytes, ArchiveIndexOptions);
-        if (index is not { Version: 1 or ArchiveSectionVersion, Files.Length: > 0 } ||
-            (index.Version == ArchiveSectionVersion) != (index.Volume != null) ||
+        if (index is not { Version: ArchiveSectionVersion, Files.Length: > 0 } ||
+            index.Volume == null ||
             index.Files.Length > GogArchiveManifestStore.BackupFileLimit + (index.Volume != null ? 1 : 0) ||
             index.Files.Length + 4 != zip.Entries.Count)
             throw new InvalidDataException("Invalid or unsupported archive metadata backup index.");

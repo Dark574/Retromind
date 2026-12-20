@@ -97,7 +97,7 @@ internal sealed partial class GogArchiveManifestStore
                 return Result(GogArchiveRestoreStatus.Busy, GogArchiveRestoreOutcome.Skipped);
             const string target = GogArchiveVolume.MarkerName;
             var bytes = plan.Backup.Files.First(file => file.Path == target).Bytes;
-            ProtectOriginalsBeforeMarkerRestore(directory, plan.Backup.Manifest.ArchiveId, VerifyTarget);
+
             WriteMetadata(directory, target, null, bytes, () => published = true, VerifyTarget,
                 ct.ThrowIfCancellationRequested, publishNew: true);
             if (directory.ObserveFile(target) is not { } marker ||

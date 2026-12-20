@@ -29,8 +29,6 @@ internal sealed partial class GogArchiveManifestStore
             .Concat(manifest.Assignments.SelectMany(entry => entry.BoundInstallers)
                 .Where(reference => reference.Directory == assigned).Select(reference => reference.FileName))
             .Concat(manifest.IgnoredImports.Where(ignore => ignore.Directory == assigned).SelectMany(ignore => ignore.Files))
-            .Concat(JournaledOriginalRemovals(receipts).Where(original => original.Key.Installer.Directory == assigned)
-                .SelectMany(original => original.Files))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (names.All(name => !reserved.Contains(name) && parent.ReadEntry(name, out _) == null))
             return assigned;

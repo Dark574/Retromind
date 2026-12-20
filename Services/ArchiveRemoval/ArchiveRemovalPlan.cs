@@ -54,7 +54,7 @@ internal sealed record ArchiveRemovalFile(string Name, ArchiveFileEvidence Recor
 internal enum ArchiveMetadataWork
 {
     None = 0, RetirePackage = 1, ReleaseEntryBinding = 2, DetachRelationships = 4,
-    RetireApproval = 8, InvalidateChecks = 16
+    InvalidateChecks = 16
 }
 
 internal sealed record ArchiveRemovalSnapshot(EntryIdentity Root, ulong Mount, string? FileSystem,
@@ -69,7 +69,6 @@ internal sealed record ArchiveRemovalPlan(ArchivePackageKey Key, string Root, st
 {
     internal Guid? Operation { get; init; }
     internal bool SupersedesCleanup { get; init; }
-    internal bool AbandonsInstallation { get; init; }
     internal string? ProtectionTitle { get; init; }
     internal string? ProtectionVersion { get; init; }
     internal int Removed { get; init; }

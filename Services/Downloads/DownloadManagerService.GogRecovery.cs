@@ -149,13 +149,13 @@ public sealed partial class DownloadManagerService
             plan = plan.WithComponent(part with { State = GogInstallComponentState.Cancelled });
         return job with { GogPlan = plan with { Decision = GogInstallDecision.None, StopAfterCurrent = false },
             State = DownloadState.Cancelled, Reason = DownloadReason.None, InstallRequested = false, RepairRequested = false,
-            OverrideWindow = false, PreparedDlcs = null };
+            OverrideWindow = false };
     }
 
     private static DownloadJob FinishGogFamily(DownloadJob job) => job with
     {
         State = DownloadState.Completed,
         Reason = job.GogPlan!.IsApplied ? DownloadReason.None : DownloadReason.GogInstallationLimited,
-        InstallRequested = false, RepairRequested = false, OverrideWindow = false, PreparedDlcs = null, PendingInstallation = null
+        InstallRequested = false, RepairRequested = false, OverrideWindow = false, PendingInstallation = null
     };
 }

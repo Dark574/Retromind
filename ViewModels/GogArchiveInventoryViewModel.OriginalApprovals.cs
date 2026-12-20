@@ -12,36 +12,18 @@ namespace Retromind.ViewModels;
 
 public sealed partial class GogArchiveInventoryViewModel
 {
-    private readonly Dictionary<GogOriginalKey, OriginalApprovalRow> _originalApprovals = [];
     private string _approvalMessage = string.Empty;
     public string ApprovalMessage { get => _approvalMessage; private set => SetProperty(ref _approvalMessage, value); }
-
-    public OriginalApprovalRow? SelectedOriginalApproval => SelectedOverviewGeneration?.Approval;
-    public bool CanRevokeOriginal => SelectedOriginalApproval is { } row &&
-        (row.CanRevoke || row.Set.Decision == null && SelectedOverviewGeneration?.Receipt is
-            { Origin: GogArchiveReceiptOrigin.Adopted, ImportCleanupConsent: not null });
+    public bool CanRevokeOriginal => SelectedOverviewGeneration?.Receipt is { Origin: GogArchiveReceiptOrigin.Adopted, ImportCleanupConsent: not null } &&
+        _cleanupPreview?.Suppressions is { } suppressions && !suppressions.Contains(new(
+            SelectedOverviewGeneration.Receipt.Assignment.ProductId, new(SelectedOverviewGeneration.Source, SelectedOverviewGeneration.Name)));
     public bool CanCancelApprovals => RevokeOriginal.CanBeCanceled;
-
-    private void RebuildOriginalApprovals(GogArchiveCleanupPreview? preview)
-    {
-        _originalApprovals.Clear();
-        foreach (var set in preview?.OriginalSets ?? [])
-        {
-            if (preview!.RemovedOriginals.Contains(set.Key) ||
-                (set.Generation ?? set.Decision?.Generation) is { } generation && preview.RemovedGenerations.Contains(generation))
-                continue;
-            _originalApprovals.Add(set.Key, new(set));
-        }
-    }
 
     private async Task RevokeSelectedOriginalAsync(CancellationToken ct)
     {
-        if (!CanEditCleanup() || !CanRevokeOriginal || SelectedOriginalApproval is not { } row ||
+        if (!CanEditCleanup() || !CanRevokeOriginal || SelectedOverviewGeneration?.Receipt is not { } receipt ||
             ConfirmedSelectionFor(Root) is not { } settings) return;
-        var set = row.Set;
-        var parts = set.Parts.IsEmpty ? [set.Key.Installer.FileName] : set.Parts.Select(part => part.Name);
-        var prompt = GogArchiveStrings.ConfirmOriginalRevocation + Environment.NewLine + Environment.NewLine +
-            string.Join(Environment.NewLine, parts.Select(name => Path.Combine(set.Key.Installer.Directory, name)).Prepend(set.Title));
+        var prompt = GogArchiveStrings.ConfirmOriginalRevocation + Environment.NewLine + string.Join(Environment.NewLine, receipt.Files.Select(p => Path.Combine(receipt.SourceDirectory, p.RelativePath)));
         IsPackageBusy = true;
         var refresh = false;
         try
@@ -49,7 +31,7 @@ public sealed partial class GogArchiveInventoryViewModel
             if (!await _confirm(prompt) || _disposed || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(Root)) return;
             refresh = true;
             ApprovalMessage = GogArchiveStrings.OriginalSaving;
-            await _manifestStore.RevokeOriginalAsync(settings, set, ct);
+            await _manifestStore.SuppressAutomaticRemovalAsync(settings, receipt, ct);
             ApprovalMessage = GogArchiveStrings.OriginalSaved;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -74,36 +56,18 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RefreshOriginalApprovalCommands()
     {
         RevokeOriginal?.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(SelectedOriginalApproval));
         OnPropertyChanged(nameof(CanRevokeOriginal));
     }
 
-    public sealed class OriginalApprovalRow
-    {
-        internal OriginalApprovalRow(GogOriginalSet set) => Set = set;
+    private static bool IsReceiptDifference(GogArchivePresenceIssueKind kind) =>
+        kind is GogArchivePresenceIssueKind.ChangedFile or GogArchivePresenceIssueKind.ChangedDirectory;
 
-        internal GogOriginalSet Set { get; }
-        internal bool CanRevoke => Set.Decision?.Kind == GogOriginalDecisionKind.Approved;
-
-        internal string DecisionStatus => Set.ApprovalStatus switch
-        {
-            GogOriginalApprovalStatus.Missing => GogArchiveStrings.Get("Original.NoAuthority", "No individual automatic removal approval has been granted."),
-            GogOriginalApprovalStatus.Valid => GogArchiveStrings.Get("Original.Approved", "Historical approval"),
-            GogOriginalApprovalStatus.ReconfirmationRequired => GogArchiveStrings.OriginalReconfirmationRequired,
-            GogOriginalApprovalStatus.NotApplicable => GogArchiveStrings.OriginalChanged,
-            _ => GogArchiveStrings.Get("Original." + Set.ApprovalStatus, Set.ApprovalStatus.ToString())
-        };
-    }
-
-    private static bool IsReceiptDifference(GogOriginalProtection kind) =>
-        kind is GogOriginalProtection.ChangedFile or GogOriginalProtection.ChangedDirectory;
-
-    private static IEnumerable<string> DescribeProtection(IEnumerable<GogOriginalProtectionReason> reasons, string primary)
+    private static IEnumerable<string> DescribeProtection(IEnumerable<GogArchivePresenceIssue> reasons, string primary)
     {
         foreach (var group in reasons.GroupBy(reason => reason.Kind).OrderByDescending(group => IsReceiptDifference(group.Key)))
         {
             var message = GogArchiveStrings.Get("Original.Protection." + group.Key, group.Key.ToString());
-            if (group.Key is GogOriginalProtection.ChangedFile or GogOriginalProtection.IncompleteSet or GogOriginalProtection.UnsafeFile)
+            if (group.Key is GogArchivePresenceIssueKind.ChangedFile or GogArchivePresenceIssueKind.IncompleteSet or GogArchivePresenceIssueKind.UnsafeFile)
             {
                 var parts = group.Select(reason => reason.File).OfType<string>()
                     .Where(file => file != primary).Distinct(StringComparer.Ordinal).ToArray();

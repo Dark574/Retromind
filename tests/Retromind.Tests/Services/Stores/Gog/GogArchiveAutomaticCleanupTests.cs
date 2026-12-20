@@ -23,11 +23,7 @@ public sealed partial class GogArchiveCleanupTests
         var name = Path.GetFileName(path);
         var relative = Path.GetRelativePath(fixture.Archive, Path.GetDirectoryName(path)!);
         var overview = await fixture.Store.LoadOverviewAsync(fixture.Settings);
-        var workspaces = overview.Receipts.SelectMany(r =>
-            r.OriginalPublications().SelectMany(p => p.Originals)
-                .Where(o => o.Generation == null && o.Installer.Directory == relative)
-                .Select(o => o.Progress?.Workspace)
-                .Concat(r.SourceDirectory == relative ? [r.Cleanup?.Workspace] : [])).OfType<GogCleanupWorkspace>();
+        var workspaces = overview.Receipts.Where(r => r.SourceDirectory == relative).Select(r => r.Cleanup?.Workspace).OfType<GogCleanupWorkspace>();
         foreach (var workspace in workspaces)
         {
             var part = workspace.Progress.Parts.SingleOrDefault(p => p.Name == name && p.State != RemovalStep.Removed);
@@ -244,10 +240,10 @@ public sealed partial class GogArchiveCleanupTests
                 using var staged = GogPreparedInstallSource.OpenStaging(futurePart);
                 Assert.Equal("version 3.0", File.ReadAllText(staged.Files.EntryFilePath));
             }
-            var auth = GogArchiveInstallAuthorization.Capture(f.Settings, operation, publicationBased: true)!;
+            var auth = GogArchiveInstallAuthorization.Capture(f.Settings, operation)!;
             var replacement = await f.Publish(original.Assignment.ProductId, version, "version " + version,
                 platform: original.Platform, installedRevision: previous.PackageRevision, installAuthorization: auth);
-            Assert.Null(replacement.InstallCleanup);
+
             var job = new DownloadJob(operation, "installed", DownloadStore.Gog, DownloadKind.Update,
                 replacement.PackageRevision, false, false, false, DownloadState.InstallationPending,
                 PayloadReady: true, Platform: "linux", StoreGameId: replacement.Assignment.ProductId,
@@ -300,51 +296,13 @@ public sealed partial class GogArchiveCleanupTests
             }
             var overview = await f.Store.LoadOverviewAsync(f.Settings);
             Assert.True(overview.Receipts.Single(r => r.GenerationId == previous.GenerationId).IsFullyRemoved);
-            Assert.Null(overview.Receipts.Single(r => r.GenerationId == replacement.GenerationId).InstallCleanup);
+
             previous = replacement;
         }
         Assert.Equal(requests, api.RequestPaths.Count);
     }
 
-    [Fact]
-    public async Task AutomaticCleanup_FamilyOnlyCompletesDurablyAppliedComponents()
-    {
-        using var f = new Fixture();
-        var old = new List<GogArchivePackageReceipt>();
-        var next = new List<GogArchivePackageReceipt>();
-        var completions = new List<GogArchiveLibraryCompletion>();
-        foreach (var id in new[] { "11", "12", "13", "14", "15" })
-        {
-            var parent = id == "11" ? null : "11";
-            var predecessor = await f.Publish(id, "1.0", "old " + id, platform: GogInstallPlatform.Linux,
-                parent: parent, installerFileName: id + "-old.sh");
-            old.Add(predecessor);
-            if (id == "13") continue; // unchanged and reused DLC
-            var auth = GogArchiveInstallAuthorization.Capture(f.Settings, Guid.NewGuid())!;
-            var replacement = await f.Publish(id, "2.0", "new " + id, platform: GogInstallPlatform.Linux,
-                parent: parent, installedRevision: predecessor.PackageRevision, installAuthorization: auth,
-                installerFileName: id + "-new.sh");
-            next.Add(replacement);
-            if (id is "14" or "15") continue; // failed and explicitly skipped: no successful component receipt
-            var proof = GogArchiveInstallCompletionTestExtensions.HistoricalCompletion(replacement, auth)!;
-            completions.Add(new(proof, "installed", new(Guid.NewGuid().ToString("N"),
-                replacement.PackageRevision, new string('C', 64)), parent != null, Published: true));
-        }
-        f.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(f.Settings));
-        var path = f.Root.GetPath("downloads.json");
-        using (var queue = new DownloadQueueStore(path))
-        {
-            queue.Load();
-            queue.Save([], pendingArchiveInstalls: completions);
-        }
-        await RunHandoffProcess(f);
-        foreach (var receipt in old)
-            Assert.True(File.Exists(f.PartPath(receipt)));
-        Assert.All(next, receipt => Assert.True(File.Exists(f.PartPath(receipt))));
-        Assert.Empty(Directory.GetDirectories(f.Archive, ".retromind-removal-*"));
-        using var reopened = new DownloadQueueStore(path);
-        Assert.Empty(reopened.Load().PendingArchiveInstalls ?? []);
-    }
+
 
     private static async Task RunHandoffProcess(Fixture fixture)
     {
@@ -362,9 +320,9 @@ public sealed partial class GogArchiveCleanupTests
             reserveCleanup: manager.ReserveRemoval);
         var finished = new TaskCompletionSource<GogArchiveCompletionRun>(TaskCreationOptions.RunContinuationsAsynchronously);
         manager.Start(settings, (_, _) => throw new InvalidOperationException("No download expected."),
-            archiveHandoff: async (selection, jobs, installations, current, prepare) =>
+            archiveHandoff: async (selection, jobs, current, prepare) =>
             {
-                var run = await store.RunCompletionCleanupAsync(selection, jobs, installations, current,
+                var run = await store.RunCompletionCleanupAsync(selection, jobs, current,
                     stagingReceiptReplacing: prepare);
                 finished.TrySetResult(run);
                 return run;

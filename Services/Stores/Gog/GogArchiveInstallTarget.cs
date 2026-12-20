@@ -16,12 +16,11 @@ internal sealed record GogArchiveInstallTarget(string Category, string Path, boo
 {
     internal bool IsValidFor(DownloadJob job, GogPreparedInstallPlan plan) =>
         job is { Kind: DownloadKind.Installation, ArchiveTarget.IsConfirmed: true, Automatic: false, RepairRequested: false,
-            ArchiveInstallConsent: null, ArchiveImportedCleanupConsent: null, PreparedOriginals: null, PreparedDlcs: null,
-            OriginalScope: null, ArchiveInstallApplied: false, InstalledArchiveGeneration: null,
+            ArchiveInstallConsent: null, ArchiveImportedCleanupConsent: null, InstalledArchiveGeneration: null,
             GogArchivePendingAfterInstall: false, GogRecoveryAttempt: 0 } &&
         plan.Decision != GogInstallDecision.Redownload && plan.KeepArchive == null &&
         DownloadQueueStore.IsIdentifier(Category) && Valid(Path) && Valid(Anchor) &&
-        GogArchiveInstallCompletion.IsDigest(AnchorIdentity) && GogArchiveInstallCompletion.IsDigest(EnvironmentBinding) &&
+        GogInstallerFingerprint.IsDigest(AnchorIdentity) && GogInstallerFingerprint.IsDigest(EnvironmentBinding) &&
         plan.Target == StoreInstallationReceipt.Hash(Path) && (!Existing || TargetExists) &&
         (plan.Clean != true || Existing) && Optional(Arguments) && Optional(WorkingDirectory) &&
         (plan.Base.Platform == "linux" ? Runner == null && Prefix == null && WindowsTarget == null :
@@ -30,7 +29,7 @@ internal sealed record GogArchiveInstallTarget(string Category, string Path, boo
             Optional(Prefix) && Valid(WindowsTarget)) &&
         (plan.IsStandaloneDlc
             ? Existing && TargetExists && Optional(ParentLanguage) && ParentLanguage == GogInstallerFingerprint.NormalizeLanguage(ParentLanguage) &&
-                (plan.Base.Platform == "windows" ? GogArchiveInstallCompletion.IsDigest(PrefixIdentity) : PrefixIdentity == null) &&
+                (plan.Base.Platform == "windows" ? GogInstallerFingerprint.IsDigest(PrefixIdentity) : PrefixIdentity == null) &&
                 plan.Base.ArchiveCompatibilityApproval == GogArchiveDlcChoice.StandaloneBinding(plan.Base, plan.Scope!)
             : plan.Base.Parent == null && ParentLanguage == null && PrefixIdentity == null &&
                 plan.Dlcs!.All(part => part.ArchiveCompatibilityApproval == GogArchiveDlcChoice.CompatibilityBinding(plan.Base, part))) &&

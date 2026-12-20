@@ -19,7 +19,7 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
 
 - Store abstraction interfaces
 - GOG provider facade and service skeletons
-- Offline verification, current-selection removal of assigned GOG installer sets, and automatic removal of eligible predecessors after durable archive publication. Historical V2–V5 receipts and interrupted physical operations remain supported.
+- Offline verification, current-selection removal of assigned GOG installer sets, and automatic removal of eligible predecessors after durable archive publication. The current managed receipt format is V6. Interrupted current physical operations remain recoverable.
 - Secret-store abstraction with:
   - Secret Service integration on Linux (via `secret-tool` / libsecret)
   - In-memory session fallback
@@ -205,7 +205,7 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
 - `Services/Stores/Gog/GogArchiveManifestStore.Downloads.cs` and `.Remove.cs` (durable publication and automatic predecessor removal)
 - `Services/Stores/Gog/GogArchiveManifestStore.RemovalPlan.cs` and `.Removal.cs` (current manual selection and retirement)
 - `Services/ArchiveRemoval/ArchiveRemovalExecutor.cs` (common physical removal and recovery)
-- `Services/Stores/Gog/GogArchiveManifestStore.Originals.cs` (historical decision reader, revocation and authority fencing)
+- `Services/Stores/Gog/GogArchiveManifestStore.Suppressions.cs` (durable negative cleanup permissions)
 - `Services/Stores/Gog/Auth/GogAuthService.cs` (interactive sign-in + refresh implemented)
 - `Services/Stores/Gog/Auth/GogOAuthClient.cs` (authorize URL + token/account HTTP flows implemented)
 - `Services/Stores/Gog/Auth/GogOAuthLoopbackListener.cs` (callback listener implemented)
@@ -543,7 +543,7 @@ use **Recheck cleanup status** before retrying.
 The archive can contain a separate hidden original-installer authority snapshot.
 Retromind saves it before changing affected approvals or publishing restored
 metadata when approval history is unavailable. An older copy of the decision file
-cannot override that snapshot or reactivate an affected approval. Individual historical approvals
+cannot override that snapshot or reactivate a negative decision. Durable individual protections
 can be revoked. A damaged decision file must be recovered before removal can safely update the associated
 metadata. A current manual selection provides independent authority for a single confirmed removal.
 
@@ -572,7 +572,7 @@ Completed original removals stay in cleanup history. The import preview omits th
 inactive installer row only when the journal identifies the complete original and all those paths
 are absent from the confirmed archive. A pending or inconsistent journal, or a filename that appears
 again, leaves the finding visible. The preview keeps the stored assignment and journal in place.
-[File grouping](../Services/Stores/Gog/GogArchiveInstallerParts.cs) · [Import history](../Services/Stores/Gog/GogArchiveManifestStore.ImportHistory.cs)
+[File grouping](../Services/Stores/Gog/GogArchiveInstallerParts.cs) · [Import history](../Services/Stores/Gog/GogArchiveManifestStore.Presence.cs)
 
 ### Status, filters and local check results
 
@@ -690,41 +690,23 @@ Retromind resumes when it can confirm the identities recorded in the receipt. An
 at the target stays protected along with the previously available generations.
 
 Manual and automatic cleanup use the individual file records. Cleanup of a flat package keeps its
-game folder and other content in it. The current Retromind version reads legacy package receipts as
-well as the new layout. Use the same current version for any Retromind process accessing an archive
-while publication or recovery is in progress.
+game folder and other content in it. V6 records the physical layout and origin independently. Use the current version for every Retromind process accessing a managed archive.
 
-### Historical removal approvals and revocations
+### Durable automatic removal protections
 
-The archive reads schema 1 of `.retromind-gog-original-decisions-v1.json` with its original SHA-256
-checksum over the canonical `archiveId` and `entries`. Canonical serialization preserves the presence
-of each decision part's `stamp.mode`. An explicit `0000` remains in the checksum and a historically
-absent field stays absent. Mixed documents preserve both forms on authorized writes. Malformed entries,
-invalid checksums, and foreign archive IDs block the approval workflow. Reopening the archive overview
-leaves historical approval data in place.
+The managed archive uses schema 2 of its manifest and schema 6 for all package receipts. A receipt records the package and payload revisions, origin, layout, provider hashes and the actual file observations. A missing file mode remains unknown. A replacement relationship records one exact predecessor and optionally the consent and publication operation for automatic removal.
 
-Historical fingerprints include the archive marker, installer stamps, binding and variant evidence.
-The older format omitted the permission field. Retromind can identify a historical match for display;
-missing rights evidence cannot authorize a legacy removal. Historical decisions can still be read,
-revoked, consumed or fenced during restoration. There is no operation that grants or reconfirms an
-individual historical approval. The optional automatic cleanup setting for future provider-verified
-imports remains available, and individual vetoes remain effective.
+The archive stores individual negative decisions in `.retromind-gog-suppressions.json`. A decision identifies the archive, product and relative installer entry. Revocation prevents automatic removal even when a verified import would otherwise qualify. The manifest remembers when this protection document is required. A missing or invalid document cannot authorize automatic deletion. An explicit current manual removal remains available with its own confirmation.
 
-Revocation changes the decision revision, retains the original metadata for reference and synchronizes
-the authority document before the decision document. It invalidates any queued or recorded removal under
-the old revision. The archive overview distinguishes missing, valid, revoked, historical and stale
-approvals. A damaged decision document blocks removal that would modify the associated metadata.
-**Manage → Reload archive overview** rechecks the recovered document. Metadata backups exclude removal
-decisions. Restoring an affected binding or receipt revokes the associated approval already on the confirmed
-archive. Restore can therefore preserve history and never grants removal rights from a backup.
-[Decision reader and revocation](../Services/Stores/Gog/GogArchiveManifestStore.Originals.cs) · [Historical journals](../Services/Stores/Gog/GogArchiveManifestStore.OriginalCleanup.cs)
+Metadata backup includes the negative protection document. Restore merges saved negative decisions with live decisions and strips executable removal authority from restored package receipts. An old metadata backup cannot create a new automatic removal approval.
+[Suppression store](../Services/Stores/Gog/GogArchiveManifestStore.Suppressions.cs) · [Backup restore](../Services/Stores/Gog/GogArchiveManifestStore.BackupRestore.cs)
 
 Downloads and game or DLC installations share the archive publisher. Each DLC has its own archived
 package and independent installation result. An eligible automatic removal depends on the durable
 newer archive publication and current consent. Actual prepared sources, pending staging handoffs and
 active installers remain protected until their consumers release them. The queue retains real handoff
 and installation evidence across restarts. The central update view queues game and archive updates.
-[Completion handoff](../Services/Stores/Gog/GogArchiveManifestStore.InstallCleanup.cs) · [Cleanup execution](../Services/Stores/Gog/GogArchiveManifestStore.Remove.cs)
+[Completion handoff](../Services/Stores/Gog/GogArchiveManifestStore.Handoff.cs) · [Cleanup execution](../Services/Stores/Gog/GogArchiveManifestStore.Remove.cs)
 
 <a id="manually-remove-a-checked-managed-predecessor"></a>
 
@@ -750,8 +732,7 @@ the old attempt, including a recorded missing part. When a physical operation wa
 **Recheck cleanup status** and the available retry or return action reconcile the saved steps. A known
 surviving file can be returned without overwriting another file. An uncertain unlink result remains
 uncertain. An explicit retry reports a successful removal only after its saved completion and file absence
-are confirmed. Earlier individual approvals and historical content checks remain relevant to the specific
-old operation; they cannot create a new manual removal requirement for a fresh current selection.
+are confirmed. A resumed automatic removal must still satisfy its current publication authority. A fresh manual selection uses the current observed files.
 [Removal plan](../Services/Stores/Gog/GogArchiveManifestStore.RemovalPlan.cs) · [Manual removal](../Services/Stores/Gog/GogArchiveManifestStore.Removal.cs) · [File executor](../Services/ArchiveRemoval/ArchiveRemovalExecutor.cs)
 
 ### Automatic cleanup consent
@@ -766,11 +747,9 @@ is independent of this archive operation.
 confirmation and applies to future provider-verified imports and eligible replacements for this archive. It can remove an imported
 installer only when its saved provider checksums, current file identities, and completed direct
 replacement can be verified. Retromind requires a higher, comparable version in the same installer
-group, platform and language. Older V2 and V3 receipts without historical file permissions can qualify
-when the other recorded metadata matches and the current permissions are checked during removal.
+group, platform and language. Current receipts with unknown recorded file permissions can qualify when the other recorded metadata matches and a full content check succeeds.
 Unknown sets, local-only checksums, shared files, exclusions and revocations stay protected.
-Historical individual approvals retain their limited meaning for existing physical journals; new individual
-approvals are no longer granted. The normal archive and installer-picker downloads share the publication rules.
+Individual negative decisions remain effective. The normal archive and installer-picker downloads share the publication rules.
 
 The explicit confirmation applies to the selected archive path, its marker and its storage identity.
 An application restart keeps valid consent. A different archive path, mismatched identity or restored
@@ -786,9 +765,7 @@ to execute. Re-enabling the imported option creates a new permission for future 
 grants additional permission to an earlier job. Individual revocations remain effective.
 
 Metadata recovery preserves confirmed removal history, including for generations whose empty folders have
-already been removed. Restoring metadata cannot restore revoked permissions. Current Retromind reads V2–V5
-receipts, publishes new V5 receipts, and protects unknown schemas from modification. Use a separate installer folder
-for Retromind 0.2.5.
+already been removed. Restoring metadata cannot restore revoked permissions. Current Retromind reads and writes V6 managed receipts. Unknown managed schemas are protected from modification. The publicly released 0.2.5 archive path, V1 volume marker, flat markers, V1 installer payloads, queue documents and metadata backup format 1 remain usable.
 For a copied archive, an offline SHA-256 check can establish byte equality. Explicit confirmation updates
 identities for complete, unshared sets using those observations and invalidates copied approvals. The operation
 retains the original provider evidence and removal history. A missing marker in an existing archive requires
@@ -802,10 +779,10 @@ removal mechanisms described above supersede the former name-based deletion and 
 
 | Findings | Disposition and regression evidence |
 | --- | --- |
-| GOG-01, GOG-12 | Manual and automatic cleanup share the original-set checks and file-step journal. The test matrix covers missing parts, shared files, damaged replacements, and interruption. [Manual original tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveManualOriginalTests.cs) · [Execution tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) |
+| GOG-01, GOG-12 | Manual and automatic cleanup share the original-set checks and file-step journal. The test matrix covers missing parts, shared files, damaged replacements, and interruption. [Manual original tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCurrentRemovalTests.cs) · [Execution tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) |
 | GOG-02, GOG-05–07 | The ignore list applies through publication. Findings belong to individual sets, incomplete enumeration stays visible, and additional executables appear separately from recognized multipart installers. [Ignore tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveImportIgnoreTests.cs) · [Import audit tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveImportAuditTests.cs) |
-| GOG-03, GOG-14 | Download and installation completion evidence survives restarts, blocked leases and queue-history eviction. End-to-end tests exercise independent base-game and DLC results with controlled HTTP and installer adapters. [Process tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/ViewModels/DesktopGogArchiveCompletionProcessTests.cs) |
-| GOG-04, GOG-08 | Restore preserves completed removal history and protects newer metadata from older writers. Tests cover missing generation folders, recreated files, and V2/V3 compatibility. [Restore tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupRestoreTests.cs) |
+| GOG-03, GOG-14 | Download and installation completion evidence survives restarts, blocked leases and queue-history eviction. End-to-end tests exercise independent base-game and DLC results with controlled HTTP and installer adapters. [Process tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/ViewModels/GogArchiveAutomaticCleanupTests.cs) |
+| GOG-04, GOG-08 | Restore preserves completed removal history and protects newer metadata from older writers. Tests cover missing generation folders, recreated files, and current receipt evidence and unknown-schema protection. [Restore tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupRestoreTests.cs) |
 | GOG-09 | The archive lease coordinates Retromind. An external process can still change a file in the gap between the last check and the name-based deletion. [Execution tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupExecutionTests.cs) |
 | GOG-10 | The download picker keeps installers with unknown completeness visible and reports missing parts when the generation has a full part list. [Local installer presence](#local-installer-presence-in-the-download-picker) |
 | GOG-11, GOG-13 | Obsolete commands were removed. The transient binding index preserves conflict checks. Grouped publication and cleanup notifications reduce repeated overview loads while keeping the latest state. In the 4,000-product SSD fixture, local precheck median time fell by 23% and cumulative allocations fell by 57% with equal results and filesystem accesses. The speedup varied with archive size. [Archive manager tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveManagerTests.cs) · [Index tests](https://github.com/Dark574/Retromind/blob/main/tests/Retromind.Tests/Services/Stores/Gog/GogArchiveInstallerBindingIndexTests.cs) |

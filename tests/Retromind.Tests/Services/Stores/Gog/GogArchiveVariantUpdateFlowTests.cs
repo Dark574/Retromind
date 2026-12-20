@@ -55,8 +55,8 @@ public sealed partial class GogArchiveDownloadTests
             previous = Saved(await Adopt(api, context with { Store = store, Settings = settings }));
             var path = Path.Combine(archive, previous.Assignment.RelativePath, previous.FileName);
             var receipt = JsonNode.Parse(File.ReadAllBytes(path))!;
-            receipt["schemaVersion"] = previousSchema;
-            receipt["files"]![0]!["fileIdentity"]!.AsObject().Remove("mode");
+            receipt["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
+            receipt["files"]![0]!["fileIdentity"]!["mode"] = null;
             File.WriteAllText(path, receipt.ToJsonString());
         }
 
@@ -101,10 +101,10 @@ public sealed partial class GogArchiveDownloadTests
             Assert.Equal(GogArchiveDownloadReason.UpdateVariant, planned.Reason);
         }
         Assert.Equal(previous.GenerationId, Assert.Single(planned.Generations));
-        Assert.True(planned.PublicationBased);
+
         Assert.Equal(settings.GogCleanupConsent, planned.CleanupConsent);
         if (historicalPickerJob)
-            planned = planned with { Reason = GogArchiveDownloadReason.ArchiveOffer, PublicationBased = false, CleanupConsent = null };
+            planned = planned with { Reason = GogArchiveDownloadReason.ArchiveOffer, CleanupConsent = null };
 
         var execution = Execution(settings, planned);
         var result = await downloader.DownloadAsync(execution, product, GogInstallPlatform.Linux, null, null, default);
@@ -115,8 +115,8 @@ public sealed partial class GogArchiveDownloadTests
             Assert.Empty(current.Replaces);
         else
             Assert.Equal(previous.GenerationId, Assert.Single(current.Replaces).GenerationId);
-        Assert.Equal(GogArchivePackageReceipt.ArchiveLifecycleSchema, current.SchemaVersion);
-        Assert.Null(current.InstallCleanup);
+        Assert.Equal(GogArchivePackageReceipt.CurrentSchema, current.SchemaVersion);
+
         Assert.Equal(!historicalPickerJob && previousSchema == 4 ? settings.GogCleanupConsent : null, current.CleanupConsent);
         var currentPath = Path.Combine(archive, current.SourceDirectory, newName);
         var oldPath = Path.Combine(archive, previous.SourceDirectory, oldName);
@@ -135,7 +135,6 @@ public sealed partial class GogArchiveDownloadTests
             var preview = await store.PreviewReviewedCleanupAsync(settings, default);
             var row = Assert.Single(preview.Rows, item => item.Previous.GenerationId == previous.GenerationId);
             Assert.Equal(GogArchiveCleanupReason.NoReplacement, row.Reason);
-            Assert.Null(row.RemovalReplacement);
             Assert.False(previewReads.HasActivity());
             Assert.Empty((await store.LoadOverviewAsync(settings)).Receipts.Single(receipt => receipt.GenerationId == current.GenerationId).Replaces);
         }
@@ -170,7 +169,7 @@ public sealed partial class GogArchiveDownloadTests
         {
             Assert.Empty(replacement.Replaces);
             Assert.Null(replacement.CleanupConsent);
-            Assert.Null(replacement.DownloadCompletion);
+            Assert.Null(replacement.Replacement?.Operation);
         }
         else Assert.Equal(previous.GenerationId, Assert.Single(replacement.Replaces).GenerationId);
         Assert.True(File.Exists(currentPath));
@@ -259,7 +258,6 @@ public sealed partial class GogArchiveDownloadTests
         Assert.Equal(DownloadState.Completed, result.State);
         var overview = await store.PreviewReviewedCleanupAsync(settings, default);
         Assert.Empty(Assert.Single(overview.Overview.Receipts, receipt => receipt.VersionLabel == "2").Replaces);
-        Assert.DoesNotContain(overview.Rows, row => row.RemovalReplacement != null);
     }
 
     [Fact]

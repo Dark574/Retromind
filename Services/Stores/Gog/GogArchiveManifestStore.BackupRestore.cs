@@ -19,13 +19,9 @@ internal sealed partial class GogArchiveManifestStore
     {
         if (binding.Receipt is not { } receipt)
             return file.Bytes;
-        var plain = receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, CleanupConsent: null, Cleanup: null,
-            InstallCleanup: null, OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, PreparedByInstallation: null,
-            DownloadCompletion: null, RemovalHistory: null, Replaces.IsEmpty: true, ImportCleanupConsent: null };
-        if (plain && receipt.SchemaVersion >= GogArchivePackageReceipt.CurrentSchema)
-            return file.Bytes;
-        var updated = plain ? receipt with { SchemaVersion = GogArchivePackageReceipt.CurrentSchema } :
-            WithoutCleanupAuthority(receipt) with { SourceIdentity = null };
+        if (receipt is { Origin: GogArchiveReceiptOrigin.Unspecified, SourceIdentity: null, Replacement: null, Cleanup: null,
+                RemovalHistory: null, ImportCleanupConsent: null }) return file.Bytes;
+        var updated = WithoutCleanupAuthority(receipt) with { SourceIdentity = null };
         var restored = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
         if (restored.Length > MaxReceiptBytes || !ValidateReceipt(updated, receipt.ArchiveId, binding.Directory, binding.Name))
             throw new InvalidDataException("The restored GOG package receipt is invalid or exceeds the archive limit.");
@@ -34,10 +30,8 @@ internal sealed partial class GogArchiveManifestStore
 
     private static GogArchivePackageReceipt WithoutCleanupAuthority(GogArchivePackageReceipt receipt) => receipt with
     {
-        SchemaVersion = Math.Max(receipt.SchemaVersion, GogArchivePackageReceipt.CurrentSchema), Origin = GogArchiveReceiptOrigin.Restored,
-        Predecessors = default, CleanupConsent = null, ImportedCleanupConsent = null, ImportCleanupConsent = null, Cleanup = null, InstallCleanup = null,
-        OriginalPublication = null, PreparedPublications = default, PreparedByInstallation = null,
-        DownloadCompletion = null, RemovalHistory = RestoredRemovalHistory(receipt)
+        SchemaVersion = GogArchivePackageReceipt.CurrentSchema, Origin = GogArchiveReceiptOrigin.Restored,
+        Replacement = null, ImportCleanupConsent = null, Cleanup = null, RemovalHistory = RestoredRemovalHistory(receipt)
     };
 
     private static GogArchiveRemovalHistory? RestoredRemovalHistory(GogArchivePackageReceipt receipt)
@@ -50,25 +44,8 @@ internal sealed partial class GogArchiveManifestStore
                 .Where(entry => receipt.Cleanup?.Workspace?.Progress.Parts.Any(part =>
                     part.Name == entry.file.RelativePath && part.State != RemovalStep.Removed) == true)
                 .Select(entry => entry.index)).Except(parts).Order().ToImmutableArray();
-        var originals = receipt.OriginalPublications().SelectMany(publication => publication.Originals)
-            .Where(link => link.Generation == null && link.Progress != null)
-            .Select(link => new GogArchiveRemovedOriginal(link.Installer, link.FileCount, link.Progress!.Steps
-                .Where(step => step.State == GogArchiveCleanupStepState.Removed)
-                .Select(step => step.OriginalFile!).ToImmutableArray(), UncertainNames(link.Progress)))
-            .Where(original => !original.Files.IsEmpty || !original.UncertainFiles.IsDefaultOrEmpty).ToImmutableArray();
-        return parts.IsEmpty && uncertain.IsEmpty && originals.IsEmpty ? null :
-            new(parts, parts.IsEmpty && uncertain.IsEmpty ? null : receipt.Cleanup!.Replacement,
-                originals, receipt.IsFullyRemoved && IsManagedPublishedGeneration(receipt) && OwnsGenerationDirectory(receipt),
-                uncertain.IsEmpty ? default : uncertain);
-
-        static ImmutableArray<string> UncertainNames(GogArchiveCleanupProgress progress)
-        {
-            var files = progress.Steps.Where(step => MayHaveBeenRemoved(step.State))
-                .Select(step => step.OriginalFile!).Concat(progress.Workspace?.Progress.Parts
-                    .Where(part => part.State != RemovalStep.Removed).Select(part => part.Name) ?? [])
-                .Distinct(StringComparer.Ordinal).ToImmutableArray();
-            return files.IsEmpty ? default : files;
-        }
+        return parts.IsEmpty && uncertain.IsEmpty ? null : new(parts, receipt.Cleanup!.Replacement,
+            receipt.IsFullyRemoved && IsManagedPublishedGeneration(receipt) && OwnsGenerationDirectory(receipt), uncertain.IsEmpty ? default : uncertain);
 
         static bool MayHaveBeenRemoved(GogArchiveCleanupStepState state) =>
             state is GogArchiveCleanupStepState.Pending or GogArchiveCleanupStepState.Uncertain;
@@ -205,6 +182,14 @@ internal sealed partial class GogArchiveManifestStore
                 return matchesRestored || current.AsSpan().SequenceEqual(file.Bytes)
                     ? GogArchiveRestoreState.Identical : GogArchiveRestoreState.Conflict;
             }
+            // A backup may predate a completed retirement. Restoring a missing
+            // receipt for an entirely absent payload would recreate a phantom generation.
+            if (binding.Receipt is { IsFullyRemoved: false } package)
+            {
+                using var source = archive.OpenDirectory(binding.SourceDirectory);
+                if (source == null || !package.ActiveParts().Any(part => source.ObserveFile(part.RelativePath) != null))
+                    return GogArchiveRestoreState.Protected;
+            }
             return assignmentRows[binding.Assignments[0].ProductId].State switch
             {
                 GogArchiveRestoreState.Identical => GogArchiveRestoreState.Missing,
@@ -250,6 +235,7 @@ internal sealed partial class GogArchiveManifestStore
             var latest = ReviewRestore(archive, plan.Backup, ct);
             if (latest.Plan.TargetStatus != plan.TargetStatus || latest.Plan.ManifestStamp != plan.ManifestStamp)
                 return new(GogArchiveRestoreStatus.Stale, results);
+            var suppressionRequired = MergeBackupSuppressions(archive, plan.Backup, latest.Current);
             var now = latest.Plan.Entries.ToDictionary(row => row.Key, StringComparer.Ordinal);
             var missingAssignments = reviewed.Where(row => row.Assignment != null &&
                 now[row.Key].State == GogArchiveRestoreState.Missing && DirectoryStillReviewed(row.Path))
@@ -261,7 +247,7 @@ internal sealed partial class GogArchiveManifestStore
                 now[row.Key].State == GogArchiveRestoreState.Missing &&
                 !entry.Files.Any(name => bound.Contains(new(entry.Directory, name)))).ToArray();
             var manifestStamp = plan.ManifestStamp;
-            if (missingAssignments.Length > 0 || missingIgnores.Length > 0)
+            if (missingAssignments.Length > 0 || missingIgnores.Length > 0 || suppressionRequired && latest.Current?.SuppressionsRequired != true && latest.Current != null)
             {
                 foreach (var row in missingAssignments)
                     committed.Add(row.Assignment!.ProductId, row.Assignment);
@@ -269,9 +255,9 @@ internal sealed partial class GogArchiveManifestStore
                 var ignored = existingIgnores.Concat(missingIgnores.Select(row => row.IgnoredImport!))
                     .OrderBy(item => item.RelativePath, StringComparer.Ordinal).ToImmutableArray();
                 var next = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id, committed.Values
-                    .OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray(), ignored.IsEmpty ? default : ignored);
+                    .OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray(), ignored.IsEmpty ? default : ignored) { SuppressionsRequired = suppressionRequired };
                 var savedIgnores = plan.Backup.Manifest.IgnoredImports;
-                var matchingAll = latest.Current == null && next.Assignments.Length == plan.Backup.Manifest.Assignments.Length &&
+                var matchingAll = latest.Current == null && suppressionRequired == plan.Backup.Manifest.SuppressionsRequired && next.Assignments.Length == plan.Backup.Manifest.Assignments.Length &&
                     ignored.Length == (savedIgnores.IsDefault ? 0 : savedIgnores.Length);
                 var bytes = matchingAll ? plan.Backup.Files.First(file => file.Path == GogArchiveManifest.FileName).Bytes :
                     JsonSerializer.SerializeToUtf8Bytes(next, JsonOptions);
@@ -280,8 +266,7 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     if (bytes.Length > MaxManifestBytes || Validate(archive, next) != GogArchiveManifestStatus.Ready)
                         throw new IOException("The selected archive assignments conflict.");
-                    RevokeOriginals(archive, decision => missingAssignments.Any(row => row.Assignment?.ProductId == decision.Key.ProductId) ||
-                        missingIgnores.Any(row => row.IgnoredImport?.Directory == decision.Key.Installer.Directory));
+
                     Write(archive, GogArchiveManifest.FileName, manifestStamp?.Identity, bytes, () => visible = true, () =>
                     {
                         VerifyManifest();
@@ -345,7 +330,7 @@ internal sealed partial class GogArchiveManifestStore
                         results.Add(new(row.Key, GogArchiveRestoreOutcome.Confirmed));
                         continue;
                     }
-                    RevokeOriginals(archive, decision => decision.Key.ProductId == binding.Receipt?.Assignment.ProductId);
+
                     Write(archive, binding.Name, null, RestoredMetadata(files[row.Key], binding), () => visible = true, () =>
                     {
                         VerifyManifest();

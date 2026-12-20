@@ -81,7 +81,10 @@ internal sealed partial class GogArchiveManifestStore
                 return Result(GogArchiveRestoreStatus.Stale, GogArchiveRestoreOutcome.Skipped);
 
             var original = ReadStableMetadata(archive.Directory, GogArchiveManifest.FileName, MaxManifestBytes, damaged);
-            var replacement = reviewed.Backup.Files.First(file => file.Path == GogArchiveManifest.FileName).Bytes;
+            var suppressionRequired = MergeBackupSuppressions(archive, reviewed.Backup, null);
+            var replacement = suppressionRequired == reviewed.Backup.Manifest.SuppressionsRequired
+                ? reviewed.Backup.Files.First(file => file.Path == GogArchiveManifest.FileName).Bytes
+                : System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(reviewed.Backup.Manifest with { SuppressionsRequired = suppressionRequired }, JsonOptions);
             var preserved = GogArchiveManifest.FileName + ".corrupt-" + Guid.NewGuid().ToString("N");
             Write(archive, preserved, null, original, () => quarantine = preserved, VerifyTarget, archive.Directory);
             var preservedStamp = archive.Directory.ObserveFile(preserved);
@@ -89,7 +92,6 @@ internal sealed partial class GogArchiveManifestStore
                 .AsSpan().SequenceEqual(original))
                 throw new IOException("The damaged manifest quarantine could not be verified.");
 
-            RevokeOriginals(archive);
             Write(archive, GogArchiveManifest.FileName, damaged.Identity, replacement, () => published = true, () =>
             {
                 VerifyTarget();

@@ -181,7 +181,7 @@ internal sealed partial class DesktopGogWorkflow
             KeepGogInstallers = installRequest.KeepOfflineInstallers
         };
         var directPlan = fromQueue ? null :
-            GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid(), publicationBased: true);
+            GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid());
         var archiveAuthorization = fromQueue ? queuedArchiveAuthorization : directPlan;
         if (operation == GogInstallOperation.Reinstall &&
             installRequest.CleanInstall &&

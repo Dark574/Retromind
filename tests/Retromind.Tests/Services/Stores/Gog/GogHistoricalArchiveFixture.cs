@@ -11,7 +11,7 @@ internal static class GogHistoricalArchiveFixture
     // Construct the legacy on-disk layout in an isolated test archive.
     internal static GogArchivePackageReceipt UseVersionsDirectory(string root, GogArchivePackageReceipt receipt)
     {
-        if (receipt.Layout == GogArchivePublicationLayout.Unspecified)
+        if (receipt.Layout == GogArchivePublicationLayout.InPlace)
             return receipt;
         Assert.True(receipt.Assignment.HasDirectoryScope);
         var name = PrefixPathHelper.SanitizePrefixFolderName(GogInstallerFingerprint.NormalizeVersion(receipt.VersionLabel));
@@ -26,7 +26,7 @@ internal static class GogHistoricalArchiveFixture
             SchemaVersion = GogArchivePackageReceipt.CurrentSchema,
             SourceDirectory = relative,
             SourceIdentity = directory.Identity,
-            Layout = GogArchivePublicationLayout.Unspecified,
+            Layout = GogArchivePublicationLayout.SeparateDirectory,
             Files = receipt.Files.Select(part => part with
                 { RecordedFileIdentity = new(directory.ObserveFile(part.RelativePath)!.Value, HasMode: true) }).ToImmutableArray()
         };

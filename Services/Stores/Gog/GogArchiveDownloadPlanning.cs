@@ -51,8 +51,7 @@ internal static class GogArchiveDownloadPlanning
             var job = new GogArchiveDownload(target, account, product, parent, path, offer.Platform, offer.Language,
                 group, revision, plan.GenerationIds, reason,
                 reason == GogArchiveDownloadReason.UpdateVariant ? settings.CleanupConsentFor(plan.ArchiveId) : null,
-                ImportedCleanupConsent: reason == GogArchiveDownloadReason.UpdateVariant ? settings.ConfirmedGogImportedCleanupConsent : null,
-                PublicationBased: true);
+                ImportedCleanupConsent: reason == GogArchiveDownloadReason.UpdateVariant ? settings.ConfirmedGogImportedCleanupConsent : null);
             if (job.IsValid)
                 result.Add(new(job, directory.Kind == GogArchiveDirectoryPlanKind.New));
         }

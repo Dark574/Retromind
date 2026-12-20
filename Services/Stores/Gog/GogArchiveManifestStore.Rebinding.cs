@@ -86,15 +86,12 @@ internal sealed partial class GogArchiveManifestStore
                         if (!revoked)
                         {
                             // Revocation must reach disk before a receipt can carry the copied files' new identities.
-                            RevokeOriginals(archive, restoring: false);
                             revoked = true;
                         }
-                        var metadata = receipt is { Replaces.IsEmpty: true, CleanupConsent: null, Cleanup: null, InstallCleanup: null,
-                            OriginalPublication: null, PreparedPublications.IsDefaultOrEmpty: true, PreparedByInstallation: null,
-                            DownloadCompletion: null } ? receipt : WithoutCleanupAuthority(receipt);
+                        var metadata = receipt is { Replacement: null, Cleanup: null, ImportCleanupConsent: null } ? receipt : WithoutCleanupAuthority(receipt);
                         var replacement = metadata with
                         {
-                            SchemaVersion = Math.Max(receipt.SchemaVersion, GogArchivePackageReceipt.CurrentSchema),
+                            SchemaVersion = GogArchivePackageReceipt.CurrentSchema,
                             Origin = metadata.RemovalHistory == null ? receipt.Origin : metadata.Origin,
                             SourceIdentity = candidate.Source,
                             Files = receipt.Files.Select((part, index) => part with { FileIdentity = candidate.Files[index] }).ToImmutableArray()

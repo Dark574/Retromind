@@ -90,7 +90,7 @@ internal sealed partial class GogArchiveManifestStore
                 return new(GogArchiveManifestWriteStatus.Stale, current);
 
             var document = new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id,
-                chosen.OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray());
+                chosen.OrderBy(item => item.ProductId, StringComparer.Ordinal).ToImmutableArray()) { SuppressionsRequired = archive.Directory.ObserveFile(SuppressionsFile) != null };
             if (Validate(archive, document) != GogArchiveManifestStatus.Ready)
                 return new(GogArchiveManifestWriteStatus.InvalidAssignment);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
@@ -98,7 +98,7 @@ internal sealed partial class GogArchiveManifestStore
                 return new(GogArchiveManifestWriteStatus.InvalidAssignment);
             var evidence = chosen.Select(item => verified.Receipts.First(receipt => receipt.Assignment == item)).ToArray();
             archive.Directory.Flush();
-            RevokeOriginals(archive);
+
             Write(archive, GogArchiveManifest.FileName, current.PrimaryIdentity, bytes, () => published = true, () =>
             {
                 ct.ThrowIfCancellationRequested();

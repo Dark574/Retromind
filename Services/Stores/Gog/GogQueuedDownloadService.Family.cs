@@ -85,12 +85,11 @@ public sealed partial class GogQueuedDownloadService
                 // A DLC preparation uses the parent's queue identity and never creates another entry.
                 var variant = job with { StoreGameId = component.Product, Platform = component.Platform,
                     Revision = component.Revision, PayloadRevision = component.Payload, GogPlan = null,
-                    GogRecoveryAttempt = component.Staging?.Attempt ?? 0, ArchiveInstallConsent = job.PublicationBased ? job.ArchiveInstallConsent : null,
-                    OriginalScope = null, PreparedOriginals = null, PreparedDlcs = null, ArchiveImportedCleanupConsent = job.PublicationBased ? job.ArchiveImportedCleanupConsent : null };
+                    GogRecoveryAttempt = component.Staging?.Attempt ?? 0, ArchiveInstallConsent = job.ArchiveInstallConsent, ArchiveImportedCleanupConsent = job.ArchiveImportedCleanupConsent };
                 var result = await DownloadAsync(request with
                 {
                     Job = variant,
-                    Settings = job.PublicationBased ? request.Settings : request.Settings with { KeepGogInstallers = false },
+                    Settings = request.Settings,
                     Progress = progress => request.Progress(progress with { GogComponent = component.Title ?? component.Product })
                 }, component.Product, platform, installPath, null, ct, title, resolvedPackage: package).ConfigureAwait(false);
                 if (result.GogPlan?.Base is not { } prepared)

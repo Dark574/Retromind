@@ -137,8 +137,8 @@ public sealed class GogArchiveManifestTests(ITestOutputHelper output)
             File.Copy(Primary(root), Backup(root));
         var text = scenario switch
         {
-            "new-schema" => valid.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2", StringComparison.Ordinal),
-            "duplicate-key" => valid.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 1, \"schemaVersion\": 1", StringComparison.Ordinal),
+            "new-schema" => valid.Replace("\"schemaVersion\": 2", "\"schemaVersion\": 99", StringComparison.Ordinal),
+            "duplicate-key" => valid.Replace("\"schemaVersion\": 2", "\"schemaVersion\": 2, \"schemaVersion\": 2", StringComparison.Ordinal),
             "duplicate-id" => valid.Replace("\"assignments\": [", "\"assignments\": [ {\"productId\":\"123\",\"relativePath\":\"Game\"}, ",
                 StringComparison.Ordinal),
             "conflicting-directory" => valid.Replace("\"assignments\": [", "\"assignments\": [ {\"productId\":\"456\",\"relativePath\":\"Game\"}, ",

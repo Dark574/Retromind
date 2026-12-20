@@ -35,16 +35,12 @@ internal sealed partial class GogArchiveManifestStore
     {
         GogArchivePublicationLayout.Flat => receipt.SourceDirectory == receipt.Assignment.RelativePath,
         GogArchivePublicationLayout.SeparateDirectory => receipt.SourceDirectory != receipt.Assignment.RelativePath &&
-            ParentOf(receipt.SourceDirectory) == receipt.Assignment.RelativePath,
-        _ => IsLegacyGenerationPath(receipt)
+            ContainsDirectory(receipt.Assignment.RelativePath, receipt.SourceDirectory),
+        _ => false
     };
 
-    private static bool IsLegacyGenerationPath(GogArchivePackageReceipt receipt) =>
-        receipt.SourceDirectory == FromDirectory(FromDirectory(receipt.Assignment.RelativePath, VersionsDirectoryName),
-            PublishedGenerationName(receipt.Assignment.ProductId, receipt.Platform, receipt.VersionLabel, receipt.PayloadRevision));
-
     private static bool OwnsGenerationDirectory(GogArchivePackageReceipt receipt) =>
-        receipt.Layout != GogArchivePublicationLayout.Flat && IsPublishedGenerationPath(receipt);
+        receipt.Layout == GogArchivePublicationLayout.SeparateDirectory && IsPublishedGenerationPath(receipt);
 
     private static bool CanHaveRemovedGenerationDirectory(GogArchivePackageReceipt receipt) =>
         receipt.IsFullyRemoved && (IsManagedPublishedGeneration(receipt) && OwnsGenerationDirectory(receipt) ||
@@ -134,7 +130,7 @@ internal sealed partial class GogArchiveManifestStore
         // retired the predecessor before the independent archive order starts.
         // The normal publication/reuse path still verifies that package; a stale
         // baseline cannot supply new deletion authority.
-        if (order.PublicationBased && variant.Count(receipt => !receipt.HasRemoval &&
+        if (variant.Count(receipt => !receipt.HasRemoval &&
             receipt.GroupId == order.GroupId && receipt.PackageRevision == order.ProviderRevision) == 1) return;
         throw new GogArchiveOfferChanged();
     }
@@ -371,11 +367,10 @@ internal sealed partial class GogArchiveManifestStore
         GogArchivePackageReceipt MakeReceipt(IReadOnlyCollection<GogArchiveReceiptPart> parts,
             LinuxFileSystemHelper.EntryIdentity identity, GogArchivePendingPublication? pending)
         {
-            var receipt = new GogArchivePackageReceipt(GogArchivePackageReceipt.ArchiveLifecycleSchema, archive.Id, string.Empty,
+            var receipt = new GogArchivePackageReceipt(GogArchivePackageReceipt.CurrentSchema, archive.Id, string.Empty,
                 assignment, source, package.Platform, provider ? GogInstallerFingerprint.NormalizeLanguage(package.Language) : package.Language,
                 package.GroupId, package.Version, revision, payload.Revision, [.. parts],
                 provider ? GogArchiveReceiptEvidence.Provider : GogArchiveReceiptEvidence.LocalDownload, DateTimeOffset.UtcNow,
-                provider ? GogArchiveManagement.Confirmed : GogArchiveManagement.HistoricalRestricted,
                 Origin: GogArchiveReceiptOrigin.Downloaded, SourceIdentity: identity, Layout: layout, Pending: pending);
             return receipt with { GenerationId = receipt.ComputeGenerationId() };
         }
@@ -609,9 +604,9 @@ internal sealed partial class GogArchiveManifestStore
                     previous.Files.Select(part => part.RelativePath)))
                 return published;
 
-            var linked = published with { Predecessors = [GogArchivePredecessor.From(previous)] };
-            var captured = order != null ? order.WithoutHistoricalAuthorization().CleanupConsent :
-                installAuthorization is { PublicationBased: true } && installAuthorization.Matches(destination.Settings, archive.Id)
+            var linked = published with { Replacement = new(GogArchivePredecessor.From(previous)) };
+            var captured = order != null ? order.CleanupConsent :
+                installAuthorization != null && installAuthorization.Matches(destination.Settings, archive.Id)
                     ? installAuthorization.Consent : null;
             if (captured == null || captured != destination.Settings.CleanupConsentFor(archive.Id))
                 return linked;
@@ -622,10 +617,8 @@ internal sealed partial class GogArchiveManifestStore
                 return linked;
             return linked with
             {
-                CleanupConsent = captured,
-                ImportedCleanupConsent = approvedImport,
-                DownloadCompletion = new(Guid.ParseExact(published.Pending!.DirectoryName.AsSpan(".incoming-".Length), "N"),
-                    [previous.GenerationId])
+                Replacement = linked.Replacement! with { Consent = captured, ImportedConsent = approvedImport,
+                    Operation = Guid.ParseExact(published.Pending!.DirectoryName.AsSpan(".incoming-".Length), "N") }
             };
         }
 

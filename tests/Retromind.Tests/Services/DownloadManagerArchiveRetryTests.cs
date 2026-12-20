@@ -45,7 +45,7 @@ public sealed partial class DownloadManagerTests
         var archive = Assert.Single(jobs, job => job.ArchiveDownload != null).ArchiveDownload!;
         Assert.Equal(enabledAtEnqueue ? current.GogCleanupConsent : null, game.ArchiveInstallConsent);
         Assert.Equal(current.GogCleanupConsent, archive.CleanupConsent);
-        Assert.Null(archive.CleanupInstallation);
+
     }
 
     [Fact]
@@ -69,16 +69,16 @@ public sealed partial class DownloadManagerTests
             manager.CompleteInstalledUpdate(installation, librarySaved: false);
             var pending = Assert.Single(manager.Snapshot()).Job;
             Assert.Equal(DownloadReason.SavePending, pending.Reason);
-            Assert.False(pending.HasArchiveInstallCompletion);
+            Assert.False(pending.CanRetryGogArchive);
             manager.SetPublishedInstallations([installation with { Receipt = null }]);
-            Assert.False(Assert.Single(manager.Snapshot()).Job.HasArchiveInstallCompletion);
+            Assert.False(Assert.Single(manager.Snapshot()).Job.CanRetryGogArchive);
             manager.SetPublishedInstallations([installation]);
-            Assert.False(Assert.Single(manager.Snapshot()).Job.HasArchiveInstallCompletion);
+            Assert.False(Assert.Single(manager.Snapshot()).Job.CanRetryGogArchive);
             Assert.False(Assert.Single(manager.Snapshot()).Job.HasUnconfirmedGogInstallation);
         }
         finally { await manager.StopAsync(); manager.Release(); }
         using var saved = new DownloadQueueStore(path);
-        Assert.False(Assert.Single(saved.Load().Jobs).HasArchiveInstallCompletion);
+        Assert.False(Assert.Single(saved.Load().Jobs).CanRetryGogArchive);
     }
 
     [Theory]
@@ -105,18 +105,18 @@ public sealed partial class DownloadManagerTests
             });
             Assert.Contains("Offline", Assert.Single(prompts));
             Assert.Contains(failed.ItemId, prompts[0]);
-            var expected = accept ? failed.WithoutHistoricalAuthorization() with
+            var expected = accept ? failed with
             {
                 ArchiveTarget = GogArchiveTarget.Capture(current), State = DownloadState.Queued, Reason = DownloadReason.None,
                 ArchiveInstallConsent = null
-            } : failed.WithoutHistoricalAuthorization();
+            } : failed;
             Assert.Equal(expected, Assert.Single(manager.Snapshot()).Job);
         }
         finally { await manager.StopAsync(); manager.Release(); }
         using var store = new DownloadQueueStore(path);
         var loaded = Assert.Single(store.Load().Jobs);
         Assert.Equal(accept ? GogArchiveTarget.Capture(current) : failed.ArchiveTarget, loaded.ArchiveTarget);
-        Assert.Null(loaded.ArchiveInstallConsent);
+        Assert.Equal(accept ? null : failed.ArchiveInstallConsent, loaded.ArchiveInstallConsent);
         Assert.Equal(accept ? DownloadState.Queued : DownloadState.Failed, loaded.State);
         Assert.Equal(failed.PayloadRevision, loaded.PayloadRevision);
         Assert.Equal(failed.InstallRequested, loaded.InstallRequested);
@@ -139,7 +139,7 @@ public sealed partial class DownloadManagerTests
                 manager.UpdateSettings(later);
                 return Task.FromResult(true);
             });
-            Assert.Equal(failed.WithoutHistoricalAuthorization(), Assert.Single(manager.Snapshot()).Job);
+            Assert.Equal(failed, Assert.Single(manager.Snapshot()).Job);
             Assert.Equal(GogArchiveTarget.Capture(later), manager.CurrentGogArchiveTarget);
         }
         finally { await manager.StopAsync(); manager.Release(); }
