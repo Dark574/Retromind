@@ -274,6 +274,8 @@ public sealed partial class GogArchiveCleanupTests(ITestOutputHelper output)
             Assert.Null(candidate.Previous);
             Assert.Equal([oldPart, oldName], candidate.Files.Select(file => file.Name));
             Assert.Equal(new FileInfo(original).Length + new FileInfo(part).Length, candidate.Bytes);
+            preview = await SeedHistoricalReviewAsync(fixture, keep, preview, candidate);
+            candidate = Assert.Single(preview.ManualRows);
             await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
             Assert.True(File.Exists(original));
             if (scenario == "changed replacement")

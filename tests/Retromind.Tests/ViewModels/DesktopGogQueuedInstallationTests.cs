@@ -1,3 +1,4 @@
+using Retromind.Tests.Services.Stores.Gog;
 using System.Collections.ObjectModel;
 using System.Net;
 using System.Security.Cryptography;
@@ -164,7 +165,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await store.SaveAsync(settings.Downloads, overview.Manifest, binding)).Status);
         var volume = GogArchiveVolume.Validate(settings.Downloads);
         var original = Assert.Single(await store.ReadOriginalsAsync(settings.Downloads), s => s.Key.Installer.FileName == filename);
-        await store.SaveOriginalsAsync(settings.Downloads, [new(original, GogOriginalDecisionKind.Approved,
+        await store.SeedHistoricalOriginalsAsync(settings.Downloads, [new(original, GogOriginalDecisionKind.Approved,
             new(GogInstallPlatform.Linux, "en", "linux-english"))]);
         var downloads = transport.Downloads;
         await using var desktop = await DesktopSession.StartAsync(temp, settings, http, accept);

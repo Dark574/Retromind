@@ -325,10 +325,9 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         var original = await f.AdoptInPlace(explicitBinding: true);
         var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
         if (revoked)
-            await f.Store.SaveOriginalsAsync(f.Settings,
-                [new(Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings)), GogOriginalDecisionKind.Revoked)]);
+            await f.Store.RevokeOriginalAsync(f.Settings, Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings)));
         var path = Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile);
         var before = File.ReadAllBytes(path);
         using var opens = new GogArchiveManifestTests.OpenMonitor([f.PartPath(original)]);

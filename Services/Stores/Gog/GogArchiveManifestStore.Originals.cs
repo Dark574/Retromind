@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -26,13 +25,13 @@ internal sealed partial class GogArchiveManifestStore
     private sealed class OriginalCleanupInterruption { internal volatile bool Requested; }
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OriginalCleanupInterruption> ActiveOriginalCleanup = new();
 
-    private async Task<FileStream> AcquireDecisionLeaseAsync(Archive archive, bool withdrawing, CancellationToken ct)
+    private async Task<FileStream> AcquireDecisionLeaseAsync(Archive archive, CancellationToken ct)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
             if (archive.TryExistingLease(true, out var exists) is { } lease) return lease;
-            if (!exists || !withdrawing || clock.Elapsed >= TimeSpan.FromSeconds(5)) throw new IOException("Archive busy.");
+            if (!exists || clock.Elapsed >= TimeSpan.FromSeconds(5)) throw new IOException("Archive busy.");
             if (ActiveOriginalCleanup.TryGetValue(archive.Id, out var run))
             {
                 run.Requested = true;
@@ -266,25 +265,6 @@ internal sealed partial class GogArchiveManifestStore
         var receipt = FindReceipt(archive, after.RelativePath, GogArchivePackageReceipt.Prefix + generation + ".json");
         return receipt == null || receipt.Files.Any(p => names.Contains(p.RelativePath));
     }
-
-    internal Task<IReadOnlyList<GogOriginalSet>> ReadOriginalsAsync(DownloadSettings selection,
-        CancellationToken ct = default) => Task.Run<IReadOnlyList<GogOriginalSet>>(() =>
-    {
-        using var archive = Open(selection);
-        var manifest = Read(archive);
-        if (manifest.Status == GogArchiveManifestStatus.Missing)
-            return [];
-        using var lease = archive.TryExistingLease(false, out _) ?? throw new IOException("Archive unavailable.");
-        var decisions = ReadDecisions(archive, out var stamp);
-        var overview = ReadOverview(archive, ct);
-        if (overview.Manifest.Status != GogArchiveManifestStatus.Ready)
-            throw new IOException("Archive unavailable.");
-        var sets = OriginalSets(archive, selection, overview, decisions, ct);
-        archive.VerifyLease();
-        if (archive.Directory.ObserveFile(OriginalsFile) != stamp)
-            throw new IOException("Original installer decisions changed.");
-        return sets;
-    }, ct);
 
     private static List<GogOriginalSet> OriginalSets(Archive archive, DownloadSettings selection, GogArchiveOverview overview,
         Dictionary<GogOriginalKey, GogOriginalDecision> decisions, CancellationToken ct, IReadOnlySet<string>? products = null)
@@ -526,104 +506,30 @@ internal sealed partial class GogArchiveManifestStore
         return new(receipt.Platform, language is [var knownLanguage] ? knownLanguage : null, group is [var knownGroup] ? knownGroup : null);
     }
 
-    internal Task SaveOriginalsAsync(DownloadSettings selection, IReadOnlyList<GogOriginalSelection> choices,
-        IProgress<long>? bytesRead = null, CancellationToken ct = default, IProgress<int>? setsSaved = null) => Task.Run(async () =>
+    internal Task RevokeOriginalAsync(DownloadSettings selection, GogOriginalSet selected,
+        CancellationToken ct = default) => Task.Run(async () =>
     {
         using var archive = Open(selection);
-        var withdrawing = choices.Any(c => c.Kind != GogOriginalDecisionKind.Approved &&
-            (c.Set.Decision?.Kind == GogOriginalDecisionKind.Approved || selection.ConfirmedGogImportedCleanupConsent != null));
-        using var lease = await AcquireDecisionLeaseAsync(archive, withdrawing, ct).ConfigureAwait(false);
+        using var lease = await AcquireDecisionLeaseAsync(archive, ct).ConfigureAwait(false);
         var overview = ReadOverview(archive, ct);
         if (overview.Manifest.Status != GogArchiveManifestStatus.Ready)
             throw new IOException("Archive unavailable.");
         var decisions = ReadDecisions(archive, out var stamp);
-        var current = OriginalSets(archive, selection, overview, decisions, ct).ToDictionary(s => s.Key);
-        var deferWrite = choices.All(c => c.Kind != GogOriginalDecisionKind.Approved);
-        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
-        long total = 0;
-        var saved = 0;
-        var lastCheck = System.Diagnostics.Stopwatch.StartNew();
-        try
-        {
-            foreach (var choice in choices)
-            {
-                ct.ThrowIfCancellationRequested();
-                var selected = choice.Set;
-                if (!current.TryGetValue(selected.Key, out var set) || choice.Kind != GogOriginalDecisionKind.Revoked && set.Fingerprint != selected.Fingerprint ||
-                    !SameDecision(decisions.GetValueOrDefault(set.Key), selected.Decision) ||
-                    !Enum.IsDefined(choice.Kind) || choice.Kind == GogOriginalDecisionKind.Consumed)
-                    throw new IOException("The reviewed installer set changed.");
-                var approve = choice.Kind == GogOriginalDecisionKind.Approved;
-                if (approve && (set.Protected || choice.Variant?.IsValid != true || !choice.Variant.Respects(set.ApprovalVariant)))
-                    throw new IOException("The installer or variant cannot be approved.");
-                using var dir = approve ? archive.OpenDirectory(set.Key.Installer.Directory) : null;
-                var local = set.Current && set.Decision is { HasRecordedModes: true, AuthorityProtected: false } existing
-                    ? existing.LocalParts : [];
-                if (approve && set.Generation == null && local.IsEmpty)
-                {
-                    var hashed = ImmutableArray.CreateBuilder<GogOriginalDecisionPart>();
-                    foreach (var part in set.Parts)
-                    {
-                        using var stream = dir!.OpenRegularFile(part.Name, FileMode.Open, FileAccess.Read, part.Stamp.Identity, out _);
-                        var digest = await ReadFileDigestsAsync(stream, part.Stamp.Size, buffer, count =>
-                        {
-                            total += count;
-                            ct.ThrowIfCancellationRequested();
-                            if (lastCheck.ElapsedMilliseconds >= 150)
-                            {
-                                bytesRead?.Report(total);
-                                archive.VerifyLease();
-                                lastCheck.Restart();
-                            }
-                        }, ct, includeMd5: false).ConfigureAwait(false);
-                        bytesRead?.Report(total);
-                        ct.ThrowIfCancellationRequested();
-                        if (digest == null || dir.ObserveOpenedFile(stream) != part.Stamp)
-                            throw new IOException("The selected file changed.");
-                        hashed.Add(GogOriginalDecisionPart.FromCurrent(part with { Sha256 = digest.Value.Sha256 }));
-                    }
-                    local = hashed.ToImmutable();
-                }
-                var revision = Guid.NewGuid();
-                var next = !approve && set.Decision is { } recorded
-                    ? recorded with { Revision = revision, Kind = choice.Kind, Variant = null, DirectPlans = default }
-                    : new GogOriginalDecision(set.Key, revision, choice.Kind, set.Fingerprint, set.Generation, approve ? choice.Variant : null, local);
-                decisions[set.Key] = next;
-                if (deferWrite) continue;
-                WriteDecisions(archive, decisions, stamp, () =>
-                {
-                    VerifyManifest();
-                    if (approve && (dir == null || archive.FindDirectory(set.Key.Installer.Directory) != dir.Identity ||
-                        set.Parts.Any(p => dir.ObserveFile(p.Name) != p.Stamp) ||
-                        !SameOriginalParts(dir, set) ||
-                        !MatchesOriginalReceiptIndex(archive, overview)))
-                        throw new IOException("The approved files changed.");
-                }, establishAuthority: withdrawing);
-                stamp = archive.Directory.ObserveFile(OriginalsFile);
-                setsSaved?.Report(++saved);
-            }
-            if (deferWrite && choices.Count != 0)
-            {
-                WriteDecisions(archive, decisions, stamp, VerifyManifest, establishAuthority: withdrawing);
-                setsSaved?.Report(choices.Count);
-            }
-        }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
-
-        void VerifyManifest()
+        var set = OriginalSets(archive, selection, overview, decisions, ct,
+            new HashSet<string>(StringComparer.Ordinal) { selected.Key.ProductId }).SingleOrDefault(s => s.Key == selected.Key);
+        if (set == null || !SameDecision(decisions.GetValueOrDefault(set.Key), selected.Decision) ||
+            set.Decision?.Kind == GogOriginalDecisionKind.Consumed)
+            throw new IOException("The reviewed installer set changed.");
+        decisions[set.Key] = set.Decision is { } recorded
+            ? Withdraw(recorded)
+            : new(set.Key, Guid.NewGuid(), GogOriginalDecisionKind.Revoked, set.Fingerprint, set.Generation, null, []);
+        WriteDecisions(archive, decisions, stamp, () =>
         {
             ct.ThrowIfCancellationRequested();
             if (!IsSameArchive(archive, overview.Manifest) || archive.Directory.ObserveFile(GogArchiveManifest.FileName) != overview.ManifestStamp)
                 throw new IOException("The archive binding changed.");
-        }
+        }, establishAuthority: true);
     }, ct);
-
-    private static bool SameOriginalParts(LinuxFileSystemHelper.DirectoryHandle dir, GogOriginalSet set)
-    {
-        var names = ReadExplicitInstallerFiles(dir, set.Key.Installer);
-        return names.Count > 0 && (set.Generation != null || names.Count == set.Parts.Length) &&
-            names.All(name => set.Parts.Any(part => part.Name == name));
-    }
 
     private static bool MatchesOriginalReceiptIndex(Archive archive, GogArchiveOverview overview)
     {

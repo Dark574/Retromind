@@ -38,6 +38,8 @@ public sealed partial class GogArchiveCleanupTests
         {
             var (entry, part, target, _) = await PrepareManualOriginal(fixture, "setup_original_unknown");
             replacement = journal = target;
+            var preview = await fixture.Store.PreviewReviewedCleanupAsync(selection, default);
+            await SeedHistoricalReviewAsync(fixture, selection, preview, Assert.Single(preview.ManualRows));
             jobs = [];
             originals = [entry, part];
         }

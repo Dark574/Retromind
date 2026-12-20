@@ -278,7 +278,7 @@ public sealed partial class GogArchiveCleanupTests
         if (revoke)
         {
             var set = Assert.Single(await f.Store.ReadOriginalsAsync(enabled));
-            await f.Store.SaveOriginalsAsync(enabled, [new(set, GogOriginalDecisionKind.Revoked)]);
+            await f.Store.RevokeOriginalAsync(enabled, set);
         }
         using var publisher = new Fixture(root: root.Root, confirmed: enabled, enableCleanup: false);
         var next = await publisher.Publish("11", "1.2.3", "new", platform: GogInstallPlatform.Linux,

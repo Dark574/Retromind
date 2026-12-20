@@ -220,7 +220,6 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("revoked")]
     [InlineData("revoked before start")]
     [InlineData("revoked during installation")]
-    [InlineData("changed group")]
     [InlineData("lost payload")]
     [InlineData("save pending")]
     [InlineData("unavailable approvals")]
@@ -230,7 +229,7 @@ public sealed partial class GogArchiveCleanupTests
         var parent = scenario == "dlc" ? "22" : null;
         var scope = await ApproveParts(f, parent: parent);
         var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
+        await f.Store.RevokeOriginalAsync(f.Settings, set);
         var replacement = await f.Publish("11", "replacement", "current bytes", parent: parent);
         var path = f.Root.GetPath("queue", "downloads.json");
         // An already prepared job may capture a separate original approval under its existing consent.
@@ -245,7 +244,7 @@ public sealed partial class GogArchiveCleanupTests
         }
         set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
         if (scenario != "revoked before start")
-            await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, OriginalVariant)]);
+            await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, OriginalVariant)]);
         DownloadJob captured;
         var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -268,13 +267,12 @@ public sealed partial class GogArchiveCleanupTests
         if (scenario == "revoked")
         {
             set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-            await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
+            await f.Store.RevokeOriginalAsync(f.Settings, set);
         }
         var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var original = f.Root.GetPath("Archive/Game/" + OriginalExe);
         var installed = new InstalledGameVersion(job.ItemId, job.Store, "11", replacement.PackageRevision, "windows",
-            Receipt: new(Guid.NewGuid().ToString("N"), replacement.PackageRevision, new string('A', 64)),
-            PreparedOriginalOperation: captured.PreparedOriginals?.Scope.Operation);
+            Receipt: new(Guid.NewGuid().ToString("N"), replacement.PackageRevision, new string('A', 64)));
         manager.Start(f.Settings, async (work, _) =>
         {
             Assert.Equal(captured.PreparedOriginals?.Scope.Operation, work.Job.PreparedOriginals?.Scope.Operation);
@@ -283,14 +281,13 @@ public sealed partial class GogArchiveCleanupTests
             if (scenario == "revoked during installation")
             {
                 var current = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-                await f.Store.SaveOriginalsAsync(f.Settings, [new(current, GogOriginalDecisionKind.Revoked)]);
+                await f.Store.RevokeOriginalAsync(f.Settings, current);
             }
             var outcome = scenario switch
             {
                 "declined" => new DownloadOutcome(DownloadState.InstallationPending, PayloadReady: true),
                 "failed" => new DownloadOutcome(DownloadState.RepairRequired, DownloadReason.InstallInterrupted),
                 "lost payload" => new DownloadOutcome(DownloadState.Queued, RedownloadRequired: true),
-                "changed group" => new DownloadOutcome(DownloadState.Completed, Installation: installed with { PreparedOriginalOperation = null }),
                 _ => new DownloadOutcome(DownloadState.Completed, scenario == "save pending" ? DownloadReason.SavePending :
                     DownloadReason.None, PayloadReady: true, Installation: installed)
             };
@@ -344,7 +341,7 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         await ApproveParts(f, twice: true);
         var later = (await f.Store.ReadOriginalsAsync(f.Settings)).Single(s => s.Key.Installer.FileName != OriginalExe);
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(later, GogOriginalDecisionKind.Revoked)]);
+        await f.Store.RevokeOriginalAsync(f.Settings, later);
         var plan = HistoricalScope(f.Settings, Guid.NewGuid(), ["11"])!;
         Assert.Single(plan.Claims);
         var order = plan with { Operation = Guid.NewGuid() };
@@ -352,12 +349,11 @@ public sealed partial class GogArchiveCleanupTests
         var archiveJob = ArchiveProof(f, receipt, order);
         var installJob = Installed(f, receipt, plan, "11") with { PayloadReady = true, PayloadRevision = receipt.PayloadRevision };
         later = (await f.Store.ReadOriginalsAsync(f.Settings)).Single(s => s.Key == later.Key);
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(later, GogOriginalDecisionKind.Approved, OriginalVariant)]);
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(later, GogOriginalDecisionKind.Approved, OriginalVariant)]);
         var prepared = HistoricalPrepared(f.Settings, installJob with { State = DownloadState.InstallationPending }, []).Base!;
         Assert.Equal(2, prepared.Scope.Claims.Length);
-        installJob = installJob with { PreparedOriginals = prepared.Confirm(new(installJob.ItemId, installJob.Store, "11",
-            receipt.PackageRevision, "windows", Receipt: new(Guid.NewGuid().ToString("N"), receipt.PackageRevision, new string('A', 64)),
-            PreparedOriginalOperation: prepared.Scope.Operation)) };
+        installJob = installJob with { PreparedOriginals = prepared with
+        { Applied = new(Guid.NewGuid().ToString("N"), receipt.PackageRevision, new string('A', 64)) } };
         Assert.True(DownloadQueueStore.IsValid(installJob));
         var reads = new List<string>();
         var store = new GogArchiveManifestStore((eventId, file) =>
@@ -430,10 +426,10 @@ public sealed partial class GogArchiveCleanupTests
         string? confirmation = null;
         using var model = new Retromind.ViewModels.GogArchiveInventoryViewModel(api.Inventory, () => f.Settings,
             () => Task.FromResult<string?>(null), prompt => { confirmation = prompt; return Task.FromResult(true); }, f.Store,
-            runCleanup: (settings, target, approvals, ct) =>
+            runCleanup: (settings, target, ct) =>
             {
                 retry = target;
-                return f.Store.RunCleanupAsync(settings, [ArchiveProof(f, receipt, scope)], () => true, target, approvals, ct);
+                return f.Store.RunCleanupAsync(settings, [ArchiveProof(f, receipt, scope)], () => true, target, ct);
             });
         using (var monitor = new GogArchiveManifestTests.OpenMonitor([baseFile, old, other, f.PartPath(receipt)]))
         {

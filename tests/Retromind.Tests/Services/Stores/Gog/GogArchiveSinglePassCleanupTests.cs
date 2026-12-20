@@ -116,7 +116,7 @@ public sealed partial class GogArchiveCleanupTests
         if (scenario == "revoked")
         {
             var original = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings), set => set.Generation == old.GenerationId);
-            await fixture.Store.SaveOriginalsAsync(fixture.Settings, [new(original, GogOriginalDecisionKind.Revoked)]);
+            await fixture.Store.RevokeOriginalAsync(fixture.Settings, original);
         }
         using var cancel = new CancellationTokenSource();
         using var reads = new GogArchiveManifestTests.OpenMonitor(PartPaths(fixture, old));

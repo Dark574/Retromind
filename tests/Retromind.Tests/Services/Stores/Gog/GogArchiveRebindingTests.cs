@@ -21,7 +21,7 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         var oldApproval = await ApproveParts(f, twice: true);
         var before = (await f.Store.ReadOriginalsAsync(f.Settings)).Last();
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(before, GogOriginalDecisionKind.Revoked)]);
+        await f.Store.RevokeOriginalAsync(f.Settings, before);
         var revokedRevision = (await f.Store.ReadOriginalsAsync(f.Settings)).Single(set => set.Key == before.Key).Decision!.Revision;
         var previous = await f.Publish("11", "1", "previous");
         var current = await f.Publish("11", "2", "current", [previous]);

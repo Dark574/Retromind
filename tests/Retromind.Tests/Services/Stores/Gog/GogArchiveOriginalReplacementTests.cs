@@ -28,7 +28,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, saved.Status);
         var sets = await fixture.Store.ReadOriginalsAsync(fixture.Settings);
         Assert.All(sets, set => Assert.False(set.Protected));
-        await fixture.Store.SaveOriginalsAsync(fixture.Settings, sets.Select(s =>
+        await fixture.Store.SeedHistoricalOriginalsAsync(fixture.Settings, sets.Select(s =>
             new GogOriginalSelection(s, GogOriginalDecisionKind.Approved, OriginalVariant)).ToArray());
         var scope = HistoricalScope(fixture.Settings, Guid.NewGuid(), [parent ?? id]);
         Assert.Equal(names.Length, scope!.Claims.Length);
@@ -319,7 +319,7 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         var old = await f.AdoptInPlace();
         var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
         var scope = HistoricalScope(f.Settings, Guid.NewGuid(), ["11"])!;
         var next = await f.Publish("11", "current", "new", [old], GogInstallPlatform.Linux, originalOrder: scope);
         next = await SeedHistoricalOriginalIntentAsync(f, next, old);
@@ -343,7 +343,7 @@ public sealed partial class GogArchiveCleanupTests
         {
             previous = await f.AdoptInPlace();
             var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-            await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
+            await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
             scope = Assert.IsType<GogOriginalScope>(HistoricalScope(f.Settings, Guid.NewGuid(), ["11"]));
         }
         else
@@ -439,7 +439,7 @@ public sealed partial class GogArchiveCleanupTests
         if (scenario == "revoked")
         {
             var set = Assert.Single(await f.Store.ReadOriginalsAsync(settings), s => s.Decision != null);
-            await f.Store.SaveOriginalsAsync(settings, [new(set, GogOriginalDecisionKind.Revoked)]);
+            await f.Store.RevokeOriginalAsync(settings, set);
         }
         var proof = next.OriginalPublication == null ? Completion(settings, next) : ArchiveProof(f, next, scope);
         var before = f.PayloadSnapshot();
@@ -470,8 +470,11 @@ public sealed partial class GogArchiveCleanupTests
         if (revoke)
         {
             var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), s => s.Decision != null);
-            await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
+            await f.Store.RevokeOriginalAsync(f.Settings, set);
         }
+        var retry = scope.Claims[0].Revision.ToString("N");
+        var result = await f.Store.RunCleanupAsync(f.Settings, [], () => true, retry: retry);
+        Assert.Equal(revoke ? GogArchiveCleanupRun.Protected : GogArchiveCleanupRun.Finished, result);
         await f.Store.RunCleanupAsync(f.Settings, [], () => true);
         Assert.Equal(revoke, await CleanupPartRetained(f, original));
         Assert.Equal("replacement", File.ReadAllText(f.PartPath(next)));
@@ -486,9 +489,9 @@ public sealed partial class GogArchiveCleanupTests
         var proof = ArchiveProof(f, next, scope);
         var backup = (await f.Store.CaptureBackupAsync(f.Settings, () => DateTimeOffset.UtcNow, default)).Data!;
         var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), s => s.Decision != null);
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
+        await f.Store.RevokeOriginalAsync(f.Settings, set);
         set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), s => s.Decision != null);
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, OriginalVariant)]);
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, OriginalVariant)]);
         Assert.NotEqual(scope.Claims[0].Revision, HistoricalScope(f.Settings, Guid.NewGuid(), ["11"])!.Claims[0].Revision);
         var original = f.Root.GetPath("Archive/Game/" + OriginalExe);
         await f.Store.RunCleanupAsync(f.Settings, [proof], () => true);
@@ -545,7 +548,7 @@ public sealed partial class GogArchiveCleanupTests
         });
         var cleanup = store.RunCleanupAsync(f.Settings, [proof], () => true);
         await firstRemoved.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await store.SaveOriginalsAsync(f.Settings, [new(original, GogOriginalDecisionKind.Revoked)]);
+        await store.RevokeOriginalAsync(f.Settings, original);
         Assert.Equal(GogArchiveCleanupRun.Protected, await cleanup);
         Assert.True(await CleanupPartRetained(f, f.Root.GetPath("Archive/Game/" + OriginalExe)));
         Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));

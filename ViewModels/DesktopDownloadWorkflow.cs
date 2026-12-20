@@ -106,10 +106,9 @@ internal sealed partial class DesktopDownloadWorkflow(
         StartChecks();
     }
 
-    private Task<GogArchiveCleanupRun> RunReviewedCleanupAsync(DownloadSettings selection, string? retry,
-        IReadOnlyList<GogArchiveCleanupApproval>? approvals, CancellationToken ct) =>
+    private Task<GogArchiveCleanupRun> RunReviewedCleanupAsync(DownloadSettings selection, string? retry, CancellationToken ct) =>
         _cleanupArchive.RunCleanupAsync(selection, manager.Snapshot().Select(row => row.Job).ToArray(),
-            () => manager.CanRunArchiveCleanup(selection), retry, approvals, ct);
+            () => manager.CanRunArchiveCleanup(selection), retry, ct);
 
     internal void SettingsChanged()
     {

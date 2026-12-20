@@ -21,7 +21,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Install patches, expansions and other additional software from the library context menu or the local game archive using an existing game's runner and installation folder. Review the installer outcome in the Download Manager while keeping the game's original launch configuration.
 - Browse local Linux and Windows installers alongside GOG and itch.io in **Game archive**. Edit package details and assignments, check individual installers, and install the selected main-game version offline. The Download Manager can finish saving a library entry after an interruption.
 - Install a selected GOG game version with local add-ons from **Game archive**, even while signed out. Select all available add-ons at once and confirm any versions whose compatibility is unknown together. The library records the installed archive version, and the Download Manager can resume unfinished installations.
-- Opt in to automatic removal of imported GOG installers verified against GOG after a future update has completed and the newer installer has been verified. The Game archive settings separate this permission from ordinary automatic cleanup.
+- Opt in to automatic removal of future provider-verified GOG imports after a newer verified installer is durably published. The Game archive settings separate this permission from ordinary automatic cleanup.
 - Install local Linux and Windows games from **Add media**, choose and test the installed start file, and run local add-ons in an existing game's setup. Direct file use can also copy an explicitly selected set of files and folders into the library.
 - Check local GOG installer metadata from the archive overview. See whether the check is incomplete or out of date, filter local findings separately from GOG offers, and review or verify the affected installer set.
 - Browse the GOG installer archive in compact rows with separate GOG and local status. Review the selected installer, open its folder, and find its checks and cleanup actions next to collapsible details.
@@ -37,11 +37,11 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Pause Download Manager transfers while playing any tracked title or only titles selected in the media editor. Transfers resume when the last eligible game exits and the queue can run.
 - Continue using a copied GOG archive by checking its installers offline and confirming updated file identities for matching sets. This invalidates copied removal approvals. After changing the archive path, automatic cleanup stays off until you enable it again.
 - Set the GOG update check interval in Download Manager settings, from every three hours to every seven days.
-- Approve or revoke automatic removal for individual GOG installer sets in their archive details. Approve a base-game installer together with its eligible DLC installers in one step.
+- Review historical individual GOG removal permissions and revoke an imported installer’s permission in its archive details.
 - Change or remove existing folder assignments from the archive overview. Create assignments through the import assistant and restore the previous manifest from archive recovery.
 - Review detected executables in the GOG import assistant and ignore individual files or installer sets. Show and restore ignored entries for each archive.
 - Check an installer generation from its archive details or start a full archive check directly from the Manage menu. The offline checks use recorded SHA-256 values, including for historical generations, and report missing, damaged, changed, and unreadable files.
-- Keep all GOG installer versions by default. Enable automatic cleanup explicitly to permanently remove eligible superseded installers after a verified archive replacement or a successful game or DLC installation. Review confirmed removals, skipped files and interrupted cleanup in the archive overview.
+- Keep all GOG installer versions by default. Enable automatic cleanup explicitly to permanently remove eligible superseded installers after their verified replacements are saved in the archive. Review confirmed removals, skipped files and interrupted cleanup in the archive overview.
 - Find and queue updates for installed games and archived GOG installers together in Update Management from the Download Manager. Use the archive overview to review local findings, expand DLC groups, import existing sets or access archive maintenance.
 - Check the confirmed GOG installer archive with the library check. Review missing or possibly changed installers and new candidates in the report or archive overview.
 - Keep preparing GOG game installations while importing an existing archive. Unassigned folders require an explicit archive target, and unrelated downloads can finish while installer verification continues.
@@ -69,8 +69,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Check the local GOG installer archive when you manually search for updates. The local and GOG offer results are shown separately in the Download Manager and saved for the archive overview.
 - Keep GOG archive check results across restarts and remounts of the same archive. See when the last GOG comparison, local scan, or content check ran and distinguish historical, outdated, and unchecked results.
 - See which phase of the Download Manager’s update search is running, how many games or archive products have been checked, and how long the search has been waiting for progress.
-- Check, manually remove, and retry removal of superseded GOG archive installers, including imported sets whose receipts lack historical file permissions. Retromind verifies both versions, keeps the replacement and original folder structure, and shows whether removal was confirmed, blocked, or completed.
-- GOG archive updates can check the matching predecessor's files and show a dated file-permission observation in its installer details.
+- Review interrupted GOG installer removals, including historical sets whose receipts lack file permissions. The archive displays whether a removal was confirmed, blocked, or completed.
 - Show confirmed and uncertain GOG installer removals after an interruption. Keep unfinished installer sets and their verified replacements protected, and prevent archive recovery from reactivating old removal approvals.
 - Keep verified GOG downloads in staging until the installer archive is durably saved. Retry archiving a completed installation directly from the Download Manager, including compatible packages archived by older Retromind builds, without reinstalling or downloading the installer again.
 - Check and queue direct external HTTPS archives from the itch.io package picker. The browser and local archive options are still available for downloads that require interaction.
@@ -80,7 +79,6 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Optionally hide base games with complete local installer sets in the GOG download picker. See known missing parts and keep installers with unknown completeness available for selection.
 - Keep customized column widths when reopening the GOG archive overview or import assistant.
 - See which GOG archive recovery options are available, with dates for the previous archive state and the latest complete backup.
-- Approve explicitly assigned GOG originals even when their version, language or installer group is unknown. A verified replacement must match the product, platform and any documented variant details.
 - Review cleanup candidates, installer history and automatic removal approvals directly in the GOG archive overview.
 - Prepared GOG updates reuse verified archived installers. Historical installer approvals and interrupted removals remain available for review.
 - GOG archive import preserves sequel, edition and DLC names when reading installer filenames, and keeps competing products visible in the picker. The archive overview shows fuller installer version labels when a GOG receipt lacks a version.
@@ -101,7 +99,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ### Fixed
 - Removing an intermediate GOG installer version keeps earlier completed originals retired. If an old missing original registration remains, review and remove that individual registration from its local finding.
 - Release completed GOG installer registrations and obsolete archive bindings when no longer needed, while retaining unfinished removals and individual approval decisions.
-- Remove older GOG installers after an abandoned update or a failed cleanup when their files can still be verified. Separately installed DLCs can settle unused archive operations, while interrupted removals and pending installations remain protected.
+- Remove an older GOG installer after an abandoned update or an unsuccessful preflight check, including when a previously observed installer part is missing. Actual interrupted removals and installers needed by pending installations remain protected. A failed retry reports that the removal is still protected.
 - Completed GOG archive transfers can finish after automatic cleanup approval changes or is disabled. Superseded installers remain protected until a valid removal authorization exists.
 - Automatic GOG archive cleanup preserves the entire remaining installer set if any part fails verification, and safely resumes or returns protected files after an interruption.
 - Opening a selected GOG archive installer waits for the removal preview to release the archive, avoiding a misleading busy error.
@@ -139,15 +137,12 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Preserve confirmed GOG installer removals when restoring archive metadata, even if the empty version folder was removed. Files added later at the same path remain visible and protected.
 - Resume GOG archive cleanup after a restart or temporary archive interruption, even if the successful download was removed from the queue history. Each DLC keeps its own installation result.
 - Keep ignored GOG installer sets out of resumed verification and prevent a new package receipt if the set is ignored before it is saved.
-- Manually remove explicitly assigned GOG originals with a fully verified matching replacement, even when the original version is unknown or the replacement is a separate byte-identical copy. Interrupted removals keep their recorded progress and leave uncertain files protected.
-- Remove approved GOG originals manually when a verified replacement is already archived. The archive overview hides fully removed installers and keeps unfinished cleanup visible.
-- Starting a prepared GOG update also picks up original installer approvals for DLCs that will be reinstalled. Each DLC must finish installing before its original can be removed.
-- Review original installers with unusual GOG version suffixes, see why protected sets cannot be approved, and choose from readable installer variant labels.
+- Review original installers with unusual GOG version suffixes and readable installer variant labels, and see why individual sets are protected.
 - In the Download Manager, actions for the selected game and for all downloads occupy separate rows that wrap independently. The GOG archive overview and import assistant keep their actions on one row when they fit.
 - Allow eligible GOG installers to be cleaned up when the filesystem reuses an inode from a fully recorded removal. Cleanup details in an open archive overview refresh after archiving.
 - Open GOG archive folders in the Linux desktop file manager from the AppImage and show when the folder or the file manager is unavailable.
 - Remove empty managed version folders after successful GOG installer cleanup and retain the corresponding package receipts and cleanup history.
-- Review superseded GOG installers after regular game and DLC updates. Archive cleanup focuses on candidates and lets you approve individual imported sets after the replacement is verified. Newly verified downloads show when GOG was checked.
+- Review superseded GOG installers after regular game and DLC updates. Newly verified downloads show when GOG was checked.
 - GOG game and DLC installation dialogs follow the global automatic archiving setting. When it is disabled, you can archive installers for one installation. Prepared GOG downloads show when the installer is already in the archive.
 - Retry regular GOG game downloads and updates with the current archive after confirming the change. Reuse download data that passes verification and replan archive orders for a different archive.
 - Prevent a Linux startup crash when the desktop and Retromind load different HarfBuzz versions.

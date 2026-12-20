@@ -78,7 +78,7 @@ public sealed partial class GogArchiveCleanupTests
                 break;
             case "revoke":
                 var set = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings), set => set.Generation == old.GenerationId);
-                await fixture.Store.SaveOriginalsAsync(fixture.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
+                await fixture.Store.RevokeOriginalAsync(fixture.Settings, set);
                 receiptBefore = File.ReadAllText(ReceiptPath(fixture, old));
                 var fresh = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
                 var blocked = await fixture.Store.CheckCleanupAsync(fixture.Settings, fresh, Find(fresh, old));

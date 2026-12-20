@@ -69,10 +69,14 @@ public sealed partial class LocalArchiveStoreTests
                 destination, LaunchCommandLineHelper.QuoteIfNeeded(destination), null), _ => { }, default, verified);
         }
         Assert.True(File.Exists(Path.Combine(destination, "play.sh")));
+        var otherProvider = root.CreateFile("Spielearchiv/GOG/Strategy/setup.sh", "other provider");
+        var thirdProvider = root.CreateFile("Spielearchiv/itch.io/Strategy/setup.sh", "third provider");
         await using var q = new RemovalQueue(root.RootPath, settings);
         await Remove(store, q, added);
         Assert.False(File.Exists(file));
         Assert.Empty((await store.BrowseAsync())!.Products);
+        Assert.Equal("other provider", File.ReadAllText(otherProvider));
+        Assert.Equal("third provider", File.ReadAllText(thirdProvider));
     }
 
     [Fact]

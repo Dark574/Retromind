@@ -244,7 +244,7 @@ public sealed partial class GogArchiveCleanupTests
         using var fixture = new Fixture();
         var original = await fixture.AdoptInPlace(version: "0.9");
         var originalSet = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings));
-        await fixture.Store.SaveOriginalsAsync(fixture.Settings,
+        await fixture.Store.SeedHistoricalOriginalsAsync(fixture.Settings,
             [new(originalSet, GogOriginalDecisionKind.Approved, originalSet.ProvenVariant)]);
         Assert.True(Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings)).Approved);
         var replacement = await fixture.Publish("11", "1", "new", [original], platform: GogInstallPlatform.Linux);
@@ -256,11 +256,12 @@ public sealed partial class GogArchiveCleanupTests
             receipt => receipt.GenerationId == original.GenerationId);
         Assert.Null(waiting.Cleanup);
         Assert.True(File.Exists(fixture.PartPath(original)));
-        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true,
-            approvals: [new(original.GenerationId, replacement.GenerationId, Guid.NewGuid())]);
+        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
         Assert.True(File.Exists(fixture.PartPath(original)));
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
         var row = Assert.Single(preview.ManualRows, row => row.Previous?.GenerationId == original.GenerationId);
+        preview = await SeedHistoricalReviewAsync(fixture, fixture.Settings, preview, row);
+        row = Assert.Single(preview.ManualRows, row => row.Previous?.GenerationId == original.GenerationId);
         Assert.Equal(GogArchiveCleanupRun.Finished, (await fixture.Store.RemoveReviewedInstallerAsync(fixture.Settings,
             preview, row, () => true, default)).Status);
         Assert.False(File.Exists(fixture.PartPath(original)));
@@ -651,8 +652,7 @@ public sealed partial class GogArchiveCleanupTests
         var draft = await fixture.Store.PreviewBackupRestoreAsync(fixture.Settings, capture.Data!, default);
         Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single((await fixture.Store.RestoreBackupAsync(fixture.Settings,
             draft, [Assert.Single(draft.Entries, entry => entry.CanSelect).Key], default)).Entries).Outcome);
-        await fixture.Store.RunCleanupAsync(fixture.Settings, [completion], () => true,
-            approvals: [new(original.GenerationId, next.GenerationId, completion.Id)]);
+        await fixture.Store.RunCleanupAsync(fixture.Settings, [completion], () => true);
         var restored = Assert.Single((await fixture.Store.LoadOverviewAsync(fixture.Settings)).Receipts,
             receipt => receipt.GenerationId == original.GenerationId);
         Assert.Equal(GogArchiveReceiptOrigin.Restored, restored.Origin);

@@ -109,6 +109,31 @@ public sealed partial class GogArchiveCleanupTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task AbandonedOperation_MissingPreflightPartCanBeRemovedByCurrentSelection(bool missingEntryPoint)
+    {
+        using var f = new Fixture();
+        var previous = await f.Publish("11", "1", "previous", legacyLayout: true);
+        var next = await f.Publish("11", "2", "next", [previous]);
+        var missingIndex = missingEntryPoint ? 0 : 1;
+        File.Delete(Path.Combine(f.Archive, previous.SourceDirectory, previous.Files[missingIndex].RelativePath));
+        var cleanup = new GogArchiveCleanupProgress(Guid.NewGuid(), next.GenerationId,
+            f.Settings.GogCleanupConsent!.Value, false,
+            [new(missingIndex, GogArchiveCleanupStepState.Missing)]);
+        EditReceipt(f, previous, json => json["cleanup"] = JsonSerializer.SerializeToNode(cleanup, JsonOptionsForAbandonment));
+        var overview = await ReadRemovalOverview(f);
+        var plan = Plan(f, overview, previous);
+        Assert.True(plan.CanPlan, plan.Block.ToString());
+        Assert.True(plan.SupersedesCleanup);
+        Assert.Single(plan.Files, file => file.State == ArchiveFileState.Missing);
+        Assert.Equal(None, await Delete(f, previous));
+        Assert.All(PartPaths(f, previous), path => Assert.False(File.Exists(path)));
+        Assert.All(PartPaths(f, next), path => Assert.True(File.Exists(path)));
+        Assert.DoesNotContain((await ReadRemovalOverview(f)).Receipts, r => r.GenerationId == previous.GenerationId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task AbandonedOperation_DurableNeutralHandoffDoesNotInventEarlierSuccess(bool separateInstall)
     {
         using var f = new Fixture();

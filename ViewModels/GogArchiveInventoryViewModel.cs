@@ -20,7 +20,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
 
     internal GogArchiveInventoryViewModel(GogArchiveInventory inventory, Func<DownloadSettings> settings,
         Func<Task<string?>> chooseFolder, Func<string, Task<bool>> confirm, GogArchiveManifestStore? manifestStore = null,
-        Func<DownloadSettings, string?, IReadOnlyList<GogArchiveCleanupApproval>?, CancellationToken,
+        Func<DownloadSettings, string?, CancellationToken,
             Task<GogArchiveCleanupRun>>? runCleanup = null,
         Action<string?, GogArchiveOfferSnapshot?>? downloadInstaller = null,
         Func<string, CancellationToken, Task<bool>>? openFolder = null,

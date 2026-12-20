@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -50,7 +49,7 @@ public sealed partial class GogArchiveInventoryViewModel
             if (!await _confirm(prompt) || _disposed || ct.IsCancellationRequested || settings != ConfirmedSelectionFor(Root)) return;
             refresh = true;
             ApprovalMessage = GogArchiveStrings.OriginalSaving;
-            await _manifestStore.SaveOriginalsAsync(settings, [new(set, GogOriginalDecisionKind.Revoked)], ct: ct);
+            await _manifestStore.RevokeOriginalAsync(settings, set, ct);
             ApprovalMessage = GogArchiveStrings.OriginalSaved;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -88,22 +87,12 @@ public sealed partial class GogArchiveInventoryViewModel
 
         internal string DecisionStatus => Set.ApprovalStatus switch
         {
-            GogOriginalApprovalStatus.Missing => GogArchiveStrings.Get("Original.NoAuthority", "No deletion approval has been granted."),
+            GogOriginalApprovalStatus.Missing => GogArchiveStrings.Get("Original.NoAuthority", "No individual automatic removal approval has been granted."),
             GogOriginalApprovalStatus.Valid => GogArchiveStrings.Get("Original.Approved", "Historical approval"),
             GogOriginalApprovalStatus.ReconfirmationRequired => GogArchiveStrings.OriginalReconfirmationRequired,
             GogOriginalApprovalStatus.NotApplicable => GogArchiveStrings.OriginalChanged,
             _ => GogArchiveStrings.Get("Original." + Set.ApprovalStatus, Set.ApprovalStatus.ToString())
         };
-
-        public string Status => !Set.Protected ? DecisionStatus :
-            string.Join(" · ", new[] { DecisionStatus, GogArchiveStrings.OriginalProtected }
-                .Concat(DescribeProtection(Set.ProtectionReasons, Set.Key.Installer.FileName)));
-
-        internal static string LanguageLabel(string language)
-        {
-            try { return CultureInfo.GetCultureInfo(language).DisplayName; }
-            catch (CultureNotFoundException) { return language; }
-        }
     }
 
     private static bool IsReceiptDifference(GogOriginalProtection kind) =>

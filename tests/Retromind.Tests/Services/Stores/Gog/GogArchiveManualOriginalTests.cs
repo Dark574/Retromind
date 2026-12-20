@@ -1,3 +1,6 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using Retromind.Models;
 using System.Diagnostics;
 using System.Text.Json;
 using Retromind.Helpers;
@@ -29,6 +32,8 @@ public sealed partial class GogArchiveCleanupTests
         var settings = fixture.Settings.ProtectExistingInstallers();
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
         var candidate = Assert.Single(preview.ManualRows);
+        preview = await SeedHistoricalReviewAsync(fixture, settings, preview, candidate);
+        candidate = Assert.Single(preview.ManualRows);
         var originalBytes = File.ReadAllBytes(original);
         using var interrupted = new CancellationTokenSource();
         var store = new GogArchiveManifestStore((phase, path) =>
@@ -66,6 +71,8 @@ public sealed partial class GogArchiveCleanupTests
         var (original, part, replacement, reference) = await PrepareManualOriginal(fixture, "setup_original_unknown");
         var settings = fixture.Settings.ProtectExistingInstallers();
         var originals = new[] { original, part }.ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes);
+        var originalPreview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
+        await SeedHistoricalReviewAsync(fixture, settings, originalPreview, Assert.Single(originalPreview.ManualRows));
         fixture.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(settings));
         var process = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
@@ -111,6 +118,14 @@ public sealed partial class GogArchiveCleanupTests
         var settings = fixture.Settings.ProtectExistingInstallers();
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
         var row = Assert.Single(preview.ManualRows);
+        var receiptBefore = File.ReadAllBytes(ReceiptPath(fixture, replacement));
+        Assert.Equal(GogArchiveCleanupRun.Protected, (await fixture.Store.RemoveReviewedInstallerAsync(settings, preview, row,
+            () => true, default)).Status);
+        Assert.Equal(receiptBefore, File.ReadAllBytes(ReceiptPath(fixture, replacement)));
+        Assert.True(File.Exists(original));
+        Assert.True(File.Exists(part));
+        preview = await SeedHistoricalReviewAsync(fixture, settings, preview, row);
+        row = Assert.Single(preview.ManualRows);
         Assert.False(File.Exists(Path.Combine(fixture.Archive, GogArchiveManifestStore.OriginalsFile)));
 
         var checkedParts = new List<string>();
@@ -150,6 +165,8 @@ public sealed partial class GogArchiveCleanupTests
         var originalBytes = File.ReadAllBytes(original);
         var settings = fixture.Settings.ProtectExistingInstallers();
         var root = fixture.Root.RootPath;
+        var originalPreview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
+        await SeedHistoricalReviewAsync(fixture, settings, originalPreview, Assert.Single(originalPreview.ManualRows));
         fixture.Root.CreateFile("cleanup-test-selection.json", JsonSerializer.Serialize(settings));
         var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
@@ -223,6 +240,8 @@ public sealed partial class GogArchiveCleanupTests
         var settings = fixture.Settings.ProtectExistingInstallers();
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
         var row = Assert.Single(preview.ManualRows);
+        preview = await SeedHistoricalReviewAsync(fixture, settings, preview, row);
+        row = Assert.Single(preview.ManualRows);
         string? extra = null;
         switch (scenario)
         {
@@ -246,7 +265,7 @@ public sealed partial class GogArchiveCleanupTests
                 using (var dir = new LinuxFileSystemHelper.DirectoryHandle(Path.GetDirectoryName(path)!,
                            LinuxFileSystemHelper.ReadEntryIdentity(Path.GetDirectoryName(path)!)!.Value))
                     await WriteMetadata(Path.Combine(fixture.Archive, reference.Directory, replacement.FileName),
-                        replacement with { Files = replacement.Files.SetItem(0, replacement.Files[0] with
+                        row.Replacement with { Files = replacement.Files.SetItem(0, replacement.Files[0] with
                             { FileIdentity = dir.ObserveFile(Path.GetFileName(path))!.Value }) });
                 preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
                 row = Assert.Single(preview.ManualRows);
@@ -279,6 +298,8 @@ public sealed partial class GogArchiveCleanupTests
         var settings = fixture.Settings;
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
         var candidate = Assert.Single(preview.ManualRows);
+        preview = await SeedHistoricalReviewAsync(fixture, settings, preview, candidate);
+        candidate = Assert.Single(preview.ManualRows);
         using var cancelled = new CancellationTokenSource();
         var store = new GogArchiveManifestStore((checkpoint, path) =>
         {
@@ -331,7 +352,7 @@ public sealed partial class GogArchiveCleanupTests
             await fixture.Store.LoadAsync(fixture.Settings), new(product, folder + " (1994)", folder,
                 InstallerSets: [new(folder, file)]))).Status);
         var set = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings));
-        await fixture.Store.SaveOriginalsAsync(fixture.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ApprovalVariant)]);
+        await fixture.Store.SeedHistoricalOriginalsAsync(fixture.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ApprovalVariant)]);
         var scope = HistoricalScope(fixture.Settings, Guid.NewGuid(), [product]);
         Assert.NotNull(scope);
         var replacement = await fixture.Publish(product, "gog-2", payload, platform: GogInstallPlatform.Linux,
@@ -362,6 +383,8 @@ public sealed partial class GogArchiveCleanupTests
         }
 
         var row = Assert.Single(preview.ManualRows);
+        preview = await SeedHistoricalReviewAsync(fixture, settings, preview, row);
+        row = Assert.Single(preview.ManualRows);
         Assert.Equal(replacement.GenerationId, row.Replacement.GenerationId);
         Assert.Equal(set.Key.Installer, row.Installer);
         Assert.Equal(GogArchiveCleanupRun.Finished, (await fixture.Store.RemoveReviewedInstallerAsync(settings, preview, row,
@@ -371,6 +394,27 @@ public sealed partial class GogArchiveCleanupTests
         var after = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
         Assert.Equal("Cleaned", Assert.Single(after.Originals).State);
         Assert.DoesNotContain(set.Key.Installer, Assert.Single(after.Overview.Manifest.Assignments).BoundInstallers);
+    }
+
+    // Model the durable review published by an older application before it created
+    // its physical workspace. The current executor may only resume this saved review.
+    private static async Task<GogArchiveCleanupPreview> SeedHistoricalReviewAsync(Fixture fixture, DownloadSettings settings,
+        GogArchiveCleanupPreview preview, GogArchiveManualCleanupRow candidate)
+    {
+        var set = Assert.Single(preview.OriginalSets, set => set.Key == new GogOriginalKey(candidate.Assignment.ProductId, candidate.Installer));
+        var operation = Guid.NewGuid();
+        var link = set.Approved
+            ? new GogOriginalReplacement(set.Decision!.Revision, set.Key.Installer, set.Generation,
+                candidate.Previous?.Files.Length ?? set.Decision.LocalParts.Length)
+            : new GogOriginalReplacement(operation, set.Key.Installer, null, set.Parts.Length, Reviewed:
+                new(set.Fingerprint, preview.Overview.ManifestStamp!.Value, set.Decision?.Revision,
+                    set.Parts.Select(part => part with { Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(
+                        Path.Combine(fixture.Archive, set.Key.Installer.Directory, part.Name)))) }).ToImmutableArray()));
+        var review = new GogOriginalPublication(operation, GogOriginalCompletion.ReviewedRemoval, [link], PreparedConsent: operation);
+        var prior = candidate.Replacement.PreparedPublications.IsDefault ? [] : candidate.Replacement.PreparedPublications;
+        EditReceipt(fixture, candidate.Replacement, json => json["preparedPublications"] =
+            JsonSerializer.SerializeToNode(prior.Add(review), JsonOptionsForAbandonment));
+        return await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
     }
 
     private static async Task<(string Original, string Part, GogArchivePackageReceipt Replacement,

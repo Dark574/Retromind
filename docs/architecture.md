@@ -1602,7 +1602,9 @@ using their own current handles, package receipts and approval documents.
   and original journal paths remain as compatibility paths. They retain their original consent rules
   and content verification, and now use the same checked-set executor and workspace reconciliation.
   An older single-file intent is interpreted conservatively. A fresh explicit review is required
-  before resuming the remaining parts of a historical manual operation. The scheduler reserves the selected queue source under the archive lease
+  before resuming the remaining parts of a historical manual operation. An explicit retry of a known
+  generation or historical decision revision requires a recorded completion and confirmed absence
+  before reporting success. The scheduler reserves the selected queue source under the archive lease
   without waiting. The schema-5 path uses the same current usage checks as manual removal, including
   external local sources. Administrative completion acknowledgements do not keep an otherwise unused
   installer on disk. A direct replacement remains protected while it supplies evidence for an eligible
@@ -1722,8 +1724,10 @@ using their own current handles, package receipts and approval documents.
   physical operation keeps its exact consent, journal and dependencies until it can safely
   complete or return the remaining files. Administrative installation operations cannot
   reserve installer files. The E7d manual plan may explicitly supersede an earlier preflight-only
-  GOG cleanup after confirming that no unresolved physical operation exists. The manual plan
-  uses the presently observed files even when their earlier content, mode or identity differs.
+  GOG cleanup after confirming that no unresolved physical operation exists. Missing preflight
+  parts without a workspace or a physical intent count as present-day missing files in the new
+  selection. The manual plan uses the presently observed files even when their earlier content,
+  mode or identity differs.
   The existing manifest removal journal covers the resulting relationship changes and receipt
   retirement.
   The optional imported-installer consent is captured on future provider-verified imports in the
@@ -1732,7 +1736,10 @@ using their own current handles, package receipts and approval documents.
   of its own product and variant can use this permission. Individual protected, revoked and consumed
   decisions remain binding and cannot be extended by a new publication. The overview permits
   revoking the individual grant, including a provider-verified import covered by the global option.
-  The former individual and family approval dialogs are retired.
+  The former individual and family approval dialogs and their approval writer are retired.
+  The only explicit individual decision written by the application is a revocation. Historical
+  documents remain readable and are fenced by the durable authority document. Historical
+  offer comparisons no longer propose or write new pair relationships for manual removal.
   Unverified or unregistered originals remain available for explicit manual selection. Expanded cleanup
   uses the existing checked removal journal, which binds pending file stamps and the imported consent
   for recovery. Turning the option off or re-enabling it invalidates earlier expanded permissions.

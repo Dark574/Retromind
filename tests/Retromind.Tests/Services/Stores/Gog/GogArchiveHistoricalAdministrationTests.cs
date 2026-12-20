@@ -22,7 +22,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal("Cleanup.Reason.NoCurrentConsent", original.Reason);
         using var monitor = new GogArchiveManifestTests.OpenMonitor([fixture.Root.GetPath("Archive/Game/" + OriginalExe),
             fixture.Root.GetPath("Archive/Game/" + OriginalBin), fixture.PartPath(replacement)]);
-        Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(fixture.Settings,
+        Assert.Equal(GogArchiveCleanupRun.Protected, await fixture.Store.RunCleanupAsync(fixture.Settings,
             [ArchiveProof(fixture, replacement, scope)], () => true, scope.Claims.Single().Revision.ToString("N")));
         Assert.True(File.Exists(fixture.Root.GetPath("Archive/Game/" + OriginalExe)));
         Assert.True(File.Exists(fixture.Root.GetPath("Archive/Game/" + OriginalBin)));

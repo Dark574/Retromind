@@ -21,7 +21,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private string? _manualCleanupOutcome;
     private GogArchiveCleanupRun? _lastAutomaticCleanupFailure;
     private Func<string, IReadOnlyList<string>, Task<bool>> _confirmRemoval = null!;
-    private Func<DownloadSettings, string?, IReadOnlyList<GogArchiveCleanupApproval>?, CancellationToken,
+    private Func<DownloadSettings, string?, CancellationToken,
         Task<GogArchiveCleanupRun>>? _runCleanup;
 
     public IAsyncRelayCommand CheckCleanup { get; private set; } = null!;
@@ -94,8 +94,8 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool CanEditCleanup() => !_disposed && IsArchiveHome && !IsTargetLocked &&
         _cleanupPreview?.Overview.Manifest.Status == GogArchiveManifestStatus.Ready && ConfirmedSelectionFor(Root) != null;
 
-    private void ConfigureCleanup(Func<DownloadSettings, string?, IReadOnlyList<GogArchiveCleanupApproval>?,
-        CancellationToken, Task<GogArchiveCleanupRun>>? runCleanup, Func<string, IReadOnlyList<string>, Task<bool>> confirmRemoval)
+    private void ConfigureCleanup(Func<DownloadSettings, string?, CancellationToken,
+        Task<GogArchiveCleanupRun>>? runCleanup, Func<string, IReadOnlyList<string>, Task<bool>> confirmRemoval)
     {
         _runCleanup = runCleanup;
         _confirmRemoval = confirmRemoval;
@@ -159,7 +159,7 @@ public sealed partial class GogArchiveInventoryViewModel
             else if (_runCleanup != null && retry != null)
             {
                 refresh = true;
-                var result = await _runCleanup(settings, retry, null, ct);
+                var result = await _runCleanup(settings, retry, ct);
                 if (Current())
                 {
                     var outcome = result == GogArchiveCleanupRun.Protected ? ManualSafetyCheckFailed : DescribeCleanupRun(result);

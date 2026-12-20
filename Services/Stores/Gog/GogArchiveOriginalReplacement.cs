@@ -3,7 +3,6 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Text.Json.Serialization;
 using Retromind.Helpers;
-using Retromind.Models;
 using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
@@ -20,12 +19,6 @@ internal sealed record GogOriginalScope(Guid Operation, ImmutableArray<GogOrigin
     internal bool CanShareVariant => Claims.Select(claim => claim.Variant.Platform).Distinct().Take(2).Count() == 1 &&
         Claims.Select(claim => claim.Variant.Language).OfType<string>().Distinct(StringComparer.Ordinal).Take(2).Count() <= 1 &&
         Claims.Select(claim => claim.Variant.Group).OfType<string>().Distinct(StringComparer.Ordinal).Take(2).Count() <= 1;
-
-    internal GogOriginalScope? For(string product, GogOriginalVariant variant)
-    {
-        var matches = Claims.Where(c => c.ProductId == product && c.Variant.Allows(variant)).ToImmutableArray();
-        return matches.IsEmpty ? null : this with { Claims = matches };
-    }
 }
 
 internal sealed record GogOriginalReplacement(Guid Revision, GogArchiveInstallerReference Installer, string? Generation, int FileCount,
@@ -44,22 +37,9 @@ internal sealed record GogOriginalPublication(Guid Operation, GogOriginalComplet
         !CleanupAuthorityRetired && consent != null && (PreparedConsent ?? receipt.EffectiveCleanupConsent) == consent;
 }
 
-// A manual installation owns its own approval snapshot, independent of the earlier download.
+// Reader for historical installation approval snapshots.
 internal sealed record GogPreparedOriginalInstall(Guid Consent, string? Generation, DateTimeOffset? VerifiedUtc, GogOriginalScope Scope,
-    StoreInstallationReceipt? Applied = null)
-{
-    internal GogPreparedOriginalInstall? Confirm(InstalledGameVersion installed) =>
-        installed.PreparedOriginalOperation == Scope.Operation && installed.CanMatchUpdateRevision &&
-        installed.Receipt is { IsValid: true } proof && proof.Revision == installed.Revision
-            ? this with { Applied = proof } : null;
-
-    internal Guid? Match(GogInstallerPackage package) =>
-        GogInstallerFingerprint.HasProviderIdentity(package) && Scope.Claims.Any(claim =>
-            claim.ProductId == package.GameId && claim.Variant.Allows(new(package.Platform,
-                GogInstallerFingerprint.NormalizeLanguage(package.Language), package.GroupId)))
-            ? Scope.Operation : null;
-}
-
+    StoreInstallationReceipt? Applied = null);
 
 // Reader for historical queue snapshots.
 internal sealed record GogPreparedDlcApprovals(Guid Consent, GogOriginalScope Scope);

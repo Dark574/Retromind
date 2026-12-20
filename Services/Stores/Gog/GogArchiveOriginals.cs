@@ -20,10 +20,6 @@ internal sealed record GogOriginalVariant(GogInstallPlatform Platform, string? L
 
     internal bool Respects(GogOriginalVariant evidence) => Platform == evidence.Platform &&
         (evidence.Language == null || Language == evidence.Language) && (evidence.Group == null || Group == evidence.Group);
-
-    internal bool IsCompatibleWith(GogOriginalVariant other) => Platform == other.Platform &&
-        (Language == null || other.Language == null || Language == other.Language) &&
-        (Group == null || other.Group == null || Group == other.Group);
 }
 internal sealed record GogOriginalPart(string Name, LinuxFileSystemHelper.FileStamp Stamp, string? Sha256);
 internal sealed record GogOriginalDecisionPart(string Name,
@@ -31,7 +27,6 @@ internal sealed record GogOriginalDecisionPart(string Name,
 {
     internal LinuxFileSystemHelper.FileStamp Stamp => RecordedStamp.Stamp;
     internal GogOriginalPart AsPart() => new(Name, Stamp, Sha256);
-    internal static GogOriginalDecisionPart FromCurrent(GogOriginalPart part) => new(part.Name, new(part.Stamp, HasMode: true), part.Sha256);
 }
 
 internal sealed record GogOriginalDecision(GogOriginalKey Key, Guid Revision, GogOriginalDecisionKind Kind,
@@ -91,4 +86,3 @@ internal sealed record GogOriginalSet(GogOriginalKey Key, string Title, string? 
         _ => GogOriginalApprovalStatus.Missing
     };
 }
-internal sealed record GogOriginalSelection(GogOriginalSet Set, GogOriginalDecisionKind Kind, GogOriginalVariant? Variant = null);

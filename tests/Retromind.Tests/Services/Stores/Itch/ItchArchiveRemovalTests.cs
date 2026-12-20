@@ -64,12 +64,16 @@ public sealed partial class ItchArchiveStoreTests
             var launch = Assert.Single(ItchLaunchTarget.Find(candidate.Directory, "linux"));
             installation.Publish(installRoot, candidate, opened.Package, launch);
         }
+        var otherProvider = root.CreateFile("Spielearchiv/GOG/Collection/game.zip", "other provider");
+        var thirdProvider = root.CreateFile("Spielearchiv/Lokal/Collection/game.zip", "third provider");
         await using var q = new RemovalQueue(root.RootPath, settings);
         var removal = await store.PrepareRemovalAsync(settings, entry, q.Manager);
         Assert.Equal(None, removal.Block);
         Assert.Equal(None, (await store.RemoveAsync(settings, entry, removal, q.Manager, () => true)).Block);
         Assert.False(File.Exists(path));
         Assert.True(File.Exists(Path.Combine(installRoot.Path, installation.FinalName, "game.sh")));
+        Assert.Equal("other provider", File.ReadAllText(otherProvider));
+        Assert.Equal("third provider", File.ReadAllText(thirdProvider));
     }
 
     [Theory]

@@ -51,7 +51,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(2, originals.Count);
         Assert.All(originals, set => Assert.Null(set.ProvenVariant));
         var variant = new GogOriginalVariant(GogInstallPlatform.Windows, "en", "installer_windows_en");
-        await f.Store.SaveOriginalsAsync(f.Settings, originals.Select(set => new GogOriginalSelection(set,
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, originals.Select(set => new GogOriginalSelection(set,
             GogOriginalDecisionKind.Approved, variant)).ToArray());
         await f.Store.RunCleanupAsync(f.Settings, [], () => true);
         Assert.True(File.Exists(sandsExe));
@@ -82,10 +82,12 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(sandReplacement.GenerationId, candidate.Replacement.GenerationId);
         Assert.Equal(new[] { sands + "-1.bin", sands + ".exe" }, candidate.Files.Select(file => file.Name));
         Assert.NotNull(candidate.OriginalRevision);
+        preview = await SeedHistoricalReviewAsync(f, settings, preview, candidate);
+        candidate = Assert.Single(preview.ManualRows, row => row.Assignment.ProductId == cursedSands);
         if (scenario == "revoked")
         {
             var current = Assert.Single(await f.Store.ReadOriginalsAsync(settings), set => set.Key.ProductId == cursedSands);
-            await f.Store.SaveOriginalsAsync(settings, [new(current, GogOriginalDecisionKind.Revoked)]);
+            await f.Store.RevokeOriginalAsync(settings, current);
             var blocked = await f.Store.RemoveReviewedInstallerAsync(settings, preview, candidate, () => true, default);
             Assert.Equal(GogArchiveCleanupRun.Protected, blocked.Status);
             Assert.True(File.Exists(sandsExe));
@@ -179,11 +181,13 @@ public sealed partial class GogArchiveCleanupTests
         var original = await f.AdoptInPlace();
         var replacement = await f.Publish("11", "2.0", "new installer", platform: GogInstallPlatform.Linux);
         var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ProvenVariant)]);
         var preview = await f.Store.PreviewReviewedCleanupAsync(f.Settings, default);
         var candidate = Assert.Single(preview.ManualRows);
         Assert.Equal(original.GenerationId, candidate.Previous?.GenerationId);
         Assert.Equal(replacement.GenerationId, candidate.Replacement.GenerationId);
+        preview = await SeedHistoricalReviewAsync(f, f.Settings, preview, candidate);
+        candidate = Assert.Single(preview.ManualRows);
         Assert.Equal(GogArchiveCleanupRun.Finished,
             (await f.Store.RemoveReviewedInstallerAsync(f.Settings, preview, candidate, () => true, default)).Status);
         Assert.False(File.Exists(f.PartPath(original)));

@@ -25,8 +25,7 @@ internal sealed partial class GogArchiveManifestStore
         if (preview.Overview.Manifest.Status != GogArchiveManifestStatus.Ready)
             return preview;
         var manual = await Task.Run(() => FindManualCleanupRows(selection, preview, ct), ct).ConfigureAwait(false);
-        return await Task.Run(() => ProposeReviewedReplacementLinks(selection,
-            ReadOriginalCleanupStatus(selection, preview with { ManualRows = manual }, ct), ct), ct).ConfigureAwait(false);
+        return await Task.Run(() => ReadOriginalCleanupStatus(selection, preview with { ManualRows = manual }, ct), ct).ConfigureAwait(false);
     }
 
     internal async Task<GogArchiveCleanupPreview> RefreshReviewedCleanupAsync(DownloadSettings selection, CancellationToken ct)
@@ -329,14 +328,6 @@ internal sealed partial class GogArchiveManifestStore
                 if (source.ObserveDirectory() != candidate.Source || !files.All(MatchesSource) || !ScopeIsCurrent() ||
                     reviewedOriginal && !resuming && !MatchesAdoptedParts(source, candidate.Installer, candidate.Files))
                     return Result(GogArchiveCleanupRun.Protected);
-                if (proof is { RecordReplacementLink: true })
-                {
-                    if (!CanDocumentReviewedReplacement(preview, previous, candidate.Replacement))
-                        return Result(GogArchiveCleanupRun.Protected);
-                    // This receipt update follows full verification of both sets. The
-                    // existing journal still has to record a durable intent before deletion.
-                    WriteCleanupReceipt(archive, overview, directories, candidate.Replacement);
-                }
                 // Manual progress uses its own consent value. It never authorizes queue-driven removal.
                 var operation = Guid.NewGuid();
                 var state = resuming ? previous.Cleanup! : new GogArchiveCleanupProgress(operation,

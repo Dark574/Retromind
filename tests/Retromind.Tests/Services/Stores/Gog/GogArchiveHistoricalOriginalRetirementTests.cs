@@ -113,7 +113,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await f.Store.SaveAsync(f.Settings,
             await f.Store.LoadAsync(f.Settings), assignment)).Status);
         var selected = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), set => set.Key.ProductId == product);
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(selected, GogOriginalDecisionKind.Approved, OriginalVariant)]);
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, [new(selected, GogOriginalDecisionKind.Approved, OriginalVariant)]);
         var scope = HistoricalScope(f.Settings, Guid.NewGuid(), ["11"])!;
         var auth = new GogArchiveInstallAuthorization(scope.Operation, GogArchiveTarget.Capture(f.Settings),
             f.Settings.GogCleanupConsent!.Value, scope, GogOriginalCompletion.ReappliedDlc);
@@ -357,7 +357,7 @@ public sealed partial class GogArchiveCleanupTests
         if (revokeSecond)
         {
             var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), s => s.Key.Installer.FileName != OriginalExe);
-            await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
+            await f.Store.RevokeOriginalAsync(f.Settings, set);
             scope = HistoricalScope(f.Settings, Guid.NewGuid(), ["11"])!;
         }
         var middle = await f.Publish("11", "2", "middle", originalOrder: scope, installerFileName: "middle.exe");

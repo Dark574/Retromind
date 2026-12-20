@@ -115,7 +115,7 @@ public sealed partial class GogArchiveCleanupTests
             new(product, "Rogue Trader", "Game", InstallerSets: [.. names.Select(n => new GogArchiveInstallerReference("Game", n))],
                 DirectoryWide: true))).Status);
         var sets = await f.Store.ReadOriginalsAsync(f.Settings);
-        await f.Store.SaveOriginalsAsync(f.Settings, sets.Select(s => new GogOriginalSelection(s, GogOriginalDecisionKind.Approved, OriginalVariant)).ToArray());
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings, sets.Select(s => new GogOriginalSelection(s, GogOriginalDecisionKind.Approved, OriginalVariant)).ToArray());
         var operation = Guid.NewGuid();
         var scope = Assert.IsType<GogOriginalScope>(HistoricalScope(f.Settings, operation, [product]));
         Assert.Equal(10, scope.Claims.Length);
@@ -140,7 +140,7 @@ public sealed partial class GogArchiveCleanupTests
             dlcs.AddRange([a, b, c]);
         }
         var revocation = (await f.Store.ReadOriginalsAsync(f.Settings)).Single(s => s.Key.Installer.FileName == names[0]);
-        await f.Store.SaveOriginalsAsync(f.Settings, [new(revocation, GogOriginalDecisionKind.Revoked)]);
+        await f.Store.RevokeOriginalAsync(f.Settings, revocation);
         var decisionPath = Path.Combine(f.Archive, ".retromind-gog-original-decisions-v1.json");
         var decisionsBefore = File.ReadAllBytes(decisionPath);
         var unaffected = dlcs.Append(latest).Append(previous).ToDictionary(r => ReceiptPath(f, r), r => File.ReadAllBytes(ReceiptPath(f, r)));

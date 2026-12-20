@@ -131,28 +131,12 @@ public sealed partial class GogArchiveDownloadTests
 
         if (historicalPickerJob)
         {
+            using var previewReads = new GogArchiveManifestTests.OpenMonitor([oldPath, currentPath]);
             var preview = await store.PreviewReviewedCleanupAsync(settings, default);
             var row = Assert.Single(preview.Rows, item => item.Previous.GenerationId == previous.GenerationId);
-            Assert.True(row.ProposedReplacementLink);
-            using var previewReads = new GogArchiveManifestTests.OpenMonitor([oldPath, currentPath]);
-            var prepared = await store.PrepareCleanupAsync(settings, preview, row, default);
-            using var proof = Assert.IsType<GogArchiveManualCleanupProof>(prepared.ManualProof);
+            Assert.Equal(GogArchiveCleanupReason.NoReplacement, row.Reason);
+            Assert.Null(row.RemovalReplacement);
             Assert.False(previewReads.HasActivity());
-            var failed = false;
-            var faulty = new GogArchiveManifestStore((step, file) =>
-            {
-                if (step == GogArchiveManifestCheckpoint.BeforeRename && Path.GetFileName(file) == current.FileName)
-                {
-                    failed = true;
-                    throw new IOException("Synthetic failure while documenting the replacement.");
-                }
-            }, cache);
-            var rejected = await faulty.RemoveCheckedGenerationAsync(settings, preview, proof, () => true, default);
-            Assert.True(failed);
-            Assert.Equal(GogArchiveCleanupRun.PersistenceFailed, rejected.Status);
-            Assert.Empty(rejected.Removed);
-            Assert.True(File.Exists(oldPath));
-            Assert.True(File.Exists(currentPath));
             Assert.Empty((await store.LoadOverviewAsync(settings)).Receipts.Single(receipt => receipt.GenerationId == current.GenerationId).Replaces);
         }
 

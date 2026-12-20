@@ -71,7 +71,7 @@ public sealed partial class GogArchiveCleanupTests
         if (scenario is "revoked-original" or "excluded-original")
         {
             var set = Assert.Single(await fixture.Store.ReadOriginalsAsync(settings));
-            await fixture.Store.SaveOriginalsAsync(settings,
+            await fixture.Store.SeedHistoricalOriginalsAsync(settings,
                 [new(set, scenario == "revoked-original" ? GogOriginalDecisionKind.Revoked : GogOriginalDecisionKind.Excluded)]);
         }
         if (scenario == "external-change")

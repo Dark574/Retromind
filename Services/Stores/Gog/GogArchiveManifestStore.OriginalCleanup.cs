@@ -38,7 +38,7 @@ internal sealed partial class GogArchiveManifestStore
         if (reviewed != null)
         {
             current();
-            if (PrepareReviewedRemoval(archive, settings, overview, receipts, decisions, superseded, protectedReplacements,
+            if (FindSavedReviewedRemoval(archive, settings, overview, receipts, decisions, superseded, protectedReplacements,
                     reviewed, ct) is not { } review)
                 return;
             eligible.Add((reviewed.Replacement.GenerationId, review));
@@ -74,9 +74,8 @@ internal sealed partial class GogArchiveManifestStore
             foreach (var entry in group.SelectMany(e => e.Publication.Originals.Select(link => (e.Publication, Link: link))))
             {
                 var original = entry.Link;
-                var existing = receipt.OriginalPublications().FirstOrDefault(p => p.Operation == entry.Publication.Operation);
-                var publication = existing ?? entry.Publication;
-                var recorded = existing != null;
+                if (receipt.OriginalPublications().FirstOrDefault(p => p.Operation == entry.Publication.Operation) is not { } publication)
+                    continue;
                 var operationConsent = publication.PreparedConsent ?? consent;
                 if (retry != null && retry != original.Generation && retry != original.Revision.ToString("N")) continue;
                 var key = new GogOriginalKey(receipt.Assignment.ProductId, original.Installer);
@@ -149,7 +148,6 @@ internal sealed partial class GogArchiveManifestStore
                         continue;
                     }
                     if (!MembershipCurrent(dir)) { Block(GogArchiveCleanupBlock.Parts); continue; }
-                    var unrecordedParts = original.Reviewed != null && !recorded ? parts.ToBuilder() : null;
                     var checkedCount = 0;
                     foreach (var i in indices)
                     {
@@ -161,27 +159,13 @@ internal sealed partial class GogArchiveManifestStore
                         held.Add(i, (stamp, input));
                         var digest = await ReadFileDigestsAsync(input, stamp.Size, buffer, _ => requested(), ct,
                             includeMd5: false).ConfigureAwait(false);
-                        if (digest == null || part.Sha256 != null &&
-                            !StringComparer.OrdinalIgnoreCase.Equals(digest.Value.Sha256, part.Sha256) || dir.ObserveOpenedFile(input) != stamp)
+                        if (digest == null || !StringComparer.OrdinalIgnoreCase.Equals(digest.Value.Sha256, part.Sha256) ||
+                            dir.ObserveOpenedFile(input) != stamp)
                         { Block(GogArchiveCleanupBlock.Checksum); break; }
-                        if (unrecordedParts != null)
-                            unrecordedParts[i] = part with { Sha256 = digest.Value.Sha256 };
                         checkedCount++;
                         checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked, FromDirectory(key.Installer.Directory, part.Name));
                     }
                     if (checkedCount != indices.Length) continue;
-                    if (!recorded)
-                    {
-                        if (!StillAuthorized(checkReplacement: false)) continue;
-                        if (original.Reviewed is { } reviewedEvidence && unrecordedParts != null)
-                        {
-                            original = original with { Reviewed = reviewedEvidence with { Parts = unrecordedParts.ToImmutable() } };
-                        }
-                        publication = publication with { Originals = [original] };
-                        save(receipt = receipt with { PreparedPublications = receipt.PreparedPublications.IsDefault
-                            ? [publication] : receipt.PreparedPublications.Add(publication) });
-                        recorded = true;
-                    }
                     if (!await replacement.VerifyAsync(buffer, current, requested, checkpoint, ct).ConfigureAwait(false))
                     { Block(GogArchiveCleanupBlock.Replacement); continue; }
                     recordReplacement(replacement);
@@ -210,12 +194,12 @@ internal sealed partial class GogArchiveManifestStore
                     if (previous != null && TryRemoveCleanedGenerationDirectory(archive, previous, dir, canRebind))
                         trackDirectory(ParentOf(previous.SourceDirectory));
 
-                    bool StillAuthorized(bool checkReplacement = true)
+                    bool StillAuthorized()
                     {
                         current();
                         snapshot();
                         if (!CurrentAuthority()) return false;
-                        if (checkReplacement && !replacement.IsCurrent()) { Block(GogArchiveCleanupBlock.Replacement); return false; }
+                        if (!replacement.IsCurrent()) { Block(GogArchiveCleanupBlock.Replacement); return false; }
                         if (archive.FindDirectory(key.Installer.Directory) != dir.Identity || !MembershipCurrent(dir) ||
                             held.Any(entry => !WasRemoved(entry.Key) && (dir.ObserveOpenedFile(entry.Value.Input) != entry.Value.Stamp ||
                                 dir.ObserveFile(parts[entry.Key].Name) != entry.Value.Stamp)))
@@ -283,7 +267,6 @@ internal sealed partial class GogArchiveManifestStore
                 void Persist(GogArchiveCleanupProgress updated)
                 {
                     progress = updated;
-                    if (!recorded) return;
                     if (previous != null) save(previous = previous with { Cleanup = progress });
                     else
                     {
@@ -298,7 +281,7 @@ internal sealed partial class GogArchiveManifestStore
         }
     }
 
-    private static GogOriginalPublication? PrepareReviewedRemoval(Archive archive, DownloadSettings settings, GogArchiveOverview overview,
+    private static GogOriginalPublication? FindSavedReviewedRemoval(Archive archive, DownloadSettings settings, GogArchiveOverview overview,
         IReadOnlyList<GogArchivePackageReceipt> receipts, Dictionary<GogOriginalKey, GogOriginalDecision> decisions,
         IReadOnlySet<string> superseded, IReadOnlySet<string> protectedReplacements, GogArchiveManualCleanupRow reviewed,
         CancellationToken ct)
@@ -309,26 +292,8 @@ internal sealed partial class GogArchiveManifestStore
             current.Replacement.GenerationId != reviewed.Replacement.GenerationId || current.Source != reviewed.Source ||
             current.OriginalRevision != reviewed.OriginalRevision || current.ReviewedFingerprint != reviewed.ReviewedFingerprint ||
             !current.Files.SequenceEqual(reviewed.Files)) return null;
-        if (reviewed.OriginalRevision is { } revision && current.Replacement.OriginalPublications().SingleOrDefault(publication =>
-            publication.Completion == GogOriginalCompletion.ReviewedRemoval && publication.Originals[0].Revision == revision) is { } saved)
-            return saved;
-
-        var operation = Guid.NewGuid();
-        GogOriginalReplacement link;
-        if (set.Approved)
-        {
-            var decision = set.Decision!;
-            var fileCount = current.Previous?.Files.Length ?? decision.LocalParts.Length;
-            link = new(decision.Revision, key.Installer, set.Generation, fileCount);
-        }
-        else
-        {
-            var parts = set.Current && set.Decision is { HasRecordedModes: true } decision && decision.LocalParts.Length == set.Parts.Length
-                ? decision.Parts : set.Parts;
-            link = new(operation, key.Installer, null, parts.Length, Reviewed:
-                new(set.Fingerprint, overview.ManifestStamp!.Value, set.Decision?.Revision, parts));
-        }
-        return new(operation, GogOriginalCompletion.ReviewedRemoval, [link], PreparedConsent: operation);
+        return reviewed.OriginalRevision is { } revision ? current.Replacement.OriginalPublications().SingleOrDefault(publication =>
+            publication.Completion == GogOriginalCompletion.ReviewedRemoval && publication.Originals[0].Revision == revision) : null;
     }
 
     private static bool ReviewedRemovalCompleted(Archive archive, IReadOnlyList<GogArchivePackageReceipt> receipts, GogArchiveManualCleanupRow row)
@@ -340,7 +305,7 @@ internal sealed partial class GogArchiveManifestStore
             .Where(publication => publication.Completion == GogOriginalCompletion.ReviewedRemoval)
             .SelectMany(publication => publication.Originals)
             .Any(link => link.Installer == row.Installer && IsCompletedOriginalRemoval(link.Progress, link) &&
-                (link.Revision == row.OriginalRevision || row.OriginalRevision == null && link.Reviewed?.Fingerprint == row.ReviewedFingerprint) &&
+                link.Revision == row.OriginalRevision &&
                 RemovedFilesStillAbsent(archive, link.Installer.Directory, link.Progress!.Steps.Select(step => step.OriginalFile!)));
     }
 

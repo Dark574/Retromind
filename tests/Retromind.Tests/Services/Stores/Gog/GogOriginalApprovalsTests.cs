@@ -19,7 +19,7 @@ public sealed class GogOriginalApprovalsTests
         InstallerSets: files.Select(name => new GogArchiveInstallerReference("Game", name)).ToImmutableArray());
 
     [Fact]
-    public async Task MultipartApprovalPinsEveryByteReusesHashesAndRejectsChangedFilesAndStaleDialogs()
+    public async Task HistoricalMultipartApprovalCanBeRevokedWithoutReadingPayloadAndRejectsStaleDialogs()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -33,10 +33,7 @@ public sealed class GogOriginalApprovalsTests
         var original = rows.Single(r => !r.Protected);
         Assert.Equal(2, original.Parts.Length);
         Assert.Null(original.ProvenVariant);
-        await Assert.ThrowsAsync<IOException>(() => setup.Store.SaveOriginalsAsync(setup.Settings, [new(original, GogOriginalDecisionKind.Approved)]));
-        long bytes = 0;
-        await setup.Store.SaveOriginalsAsync(setup.Settings, [new(original, GogOriginalDecisionKind.Approved, English)], new ProgressCounter(n => bytes = n));
-        Assert.Equal(7, bytes);
+        await setup.Store.SeedHistoricalOriginalsAsync(setup.Settings, [new(original, GogOriginalDecisionKind.Approved, English)]);
         Assert.Empty(GogArchiveAdoptionTests.ReceiptPaths(root));
         var store = new GogArchiveManifestStore();
         async Task<GogOriginalSet> Read() => (await store.ReadOriginalsAsync(setup.Settings)).Single(r => r.Key == original.Key);
@@ -44,20 +41,18 @@ public sealed class GogOriginalApprovalsTests
         Assert.True(saved.Current);
         Assert.Equal(English, saved.Decision!.Variant);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("part"))), saved.Decision.LocalParts.Single(p => p.Name == Part).Sha256);
-        await Assert.ThrowsAsync<IOException>(() => store.SaveOriginalsAsync(setup.Settings, [new(original, GogOriginalDecisionKind.Excluded)]));
+        await Assert.ThrowsAsync<IOException>(() => store.RevokeOriginalAsync(setup.Settings, original));
         using (var watch = new GogArchiveManifestTests.OpenMonitor([primary, part]))
         {
-            await store.SaveOriginalsAsync(setup.Settings, [new(saved, GogOriginalDecisionKind.Revoked)]);
+            await store.RevokeOriginalAsync(setup.Settings, saved);
             var revoked = await Read();
             Assert.Equal(GogOriginalDecisionKind.Revoked, revoked.Decision!.Kind);
-            await store.SaveOriginalsAsync(setup.Settings, [new(revoked, GogOriginalDecisionKind.Approved, English with { Language = "de" })]);
-            Assert.NotEqual(saved.Decision.Revision, (await Read()).Decision!.Revision);
+            Assert.NotEqual(saved.Decision.Revision, revoked.Decision.Revision);
+            Assert.Equal(saved.Decision.LocalParts.ToArray(), revoked.Decision.LocalParts.ToArray());
             Assert.False(watch.HasActivity());
         }
-        var reviewed = await Read();
         File.WriteAllText(part, "edit");
         Assert.False((await Read()).Current);
-        await Assert.ThrowsAsync<IOException>(() => store.SaveOriginalsAsync(setup.Settings, [new(reviewed, GogOriginalDecisionKind.Approved, English)]));
         root.CreateFile("archive/Game/setup_example_game-3.bin", "gap");
         Assert.True((await Read()).Protected);
         Assert.False(modReads.HasActivity());
@@ -71,7 +66,7 @@ public sealed class GogOriginalApprovalsTests
     [InlineData("setup_realrtcw_mod_5.44c-1.5ee_(64bit)_(95148)", false, nameof(GogOriginalProtection.AuxiliaryInstaller))]
     [InlineData("setup_another_game_5.44c-1.5ee_(64bit)_(95148)", false, null)]
     [InlineData("setup_realrtcw_5.44c-1.5ee", false, null)]
-    public async Task ConfirmedMultipartOriginalCanBeApprovedWithoutInterpretingItsVersion(
+    public async Task HistoricalMultipartOriginalIsClassifiedWithoutInterpretingItsVersion(
         string stem, bool numberingGap, string? protection)
     {
         using var root = new TemporaryDirectory();
@@ -95,15 +90,9 @@ public sealed class GogOriginalApprovalsTests
             Assert.False(watch.HasActivity());
         }
 
-        if (protection != null)
+        if (protection == null)
         {
-            Assert.NotEqual(Retromind.Resources.GogArchiveStrings.OriginalProtected, new GogArchiveInventoryViewModel.OriginalApprovalRow(original).Status);
-            await Assert.ThrowsAsync<IOException>(() => setup.Store.SaveOriginalsAsync(setup.Settings,
-                [new(original, GogOriginalDecisionKind.Approved, English)]));
-        }
-        else
-        {
-            await setup.Store.SaveOriginalsAsync(setup.Settings, [new(original, GogOriginalDecisionKind.Approved, English)]);
+            await setup.Store.SeedHistoricalOriginalsAsync(setup.Settings, [new(original, GogOriginalDecisionKind.Approved, English)]);
             var approved = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
             Assert.True(approved.Approved);
             Assert.Equal(English, approved.Decision!.Variant);
@@ -126,7 +115,7 @@ public sealed class GogOriginalApprovalsTests
         var setup = await GogArchiveAdoptionTests.Prepare(root, api, Bound(filenames));
         var sets = await setup.Store.ReadOriginalsAsync(setup.Settings);
         GogOriginalSet Find(int index) => sets.Single(row => row.Key.Installer.FileName == filenames[index]);
-        await setup.Store.SaveOriginalsAsync(setup.Settings,
+        await setup.Store.SeedHistoricalOriginalsAsync(setup.Settings,
         [
             new(Find(1), GogOriginalDecisionKind.Approved, English),
             new(Find(2), GogOriginalDecisionKind.Later),
@@ -180,9 +169,7 @@ public sealed class GogOriginalApprovalsTests
         var row = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
         Assert.False(row.Protected);
         Assert.Equal("main", row.ProvenVariant!.Group);
-        await Assert.ThrowsAsync<IOException>(() => setup.Store.SaveOriginalsAsync(setup.Settings,
-            [new(row, GogOriginalDecisionKind.Approved, row.ProvenVariant with { Group = "other" })]));
-        await setup.Store.SaveOriginalsAsync(setup.Settings, [new(row, GogOriginalDecisionKind.Approved, row.ProvenVariant)]);
+        await setup.Store.SeedHistoricalOriginalsAsync(setup.Settings, [new(row, GogOriginalDecisionKind.Approved, row.ProvenVariant)]);
         var current = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
         Assert.Equal(receipt.GenerationId, current.Decision!.Generation);
         Assert.Empty(current.Decision.LocalParts);
@@ -227,7 +214,7 @@ public sealed class GogOriginalApprovalsTests
     }
 
     [Fact]
-    public async Task CancellationCheckpointsOnlyCompleteSetsAndResumeSkipsDocumentedBytes()
+    public async Task CancelledRevocationLeavesHistoricalApprovalsUnchangedUntilRetry()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -236,16 +223,26 @@ public sealed class GogOriginalApprovalsTests
         root.CreateFile("archive/Game/" + second, "data");
         var setup = await GogArchiveAdoptionTests.Prepare(root, api, Bound(Primary, second));
         var sets = await setup.Store.ReadOriginalsAsync(setup.Settings);
+        await setup.Store.SeedHistoricalOriginalsAsync(setup.Settings,
+            sets.Select(s => new GogOriginalSelection(s, GogOriginalDecisionKind.Approved, English)).ToArray());
+        var selected = (await setup.Store.ReadOriginalsAsync(setup.Settings)).Single(s => s.Key.Installer.FileName == Primary);
+        var path = root.GetPath("archive", GogArchiveManifestStore.OriginalsFile);
+        var before = File.ReadAllBytes(path);
         using var cancel = new CancellationTokenSource();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => setup.Store.SaveOriginalsAsync(setup.Settings,
-            sets.Select(s => new GogOriginalSelection(s, GogOriginalDecisionKind.Approved, English)).ToArray(),
-            new ProgressCounter(n => { if (n > 3) cancel.Cancel(); }), cancel.Token));
-        var resumed = await setup.Store.ReadOriginalsAsync(setup.Settings);
-        Assert.True(Assert.Single(resumed, s => s.Decision != null).Current);
+        var stopped = new GogArchiveManifestStore((phase, name) =>
+        {
+            if (phase == GogArchiveManifestCheckpoint.BeforeRename && name == GogArchiveManifestStore.OriginalAuthorityFile)
+                cancel.Cancel();
+        });
         using var watch = new GogArchiveManifestTests.OpenMonitor([first]);
-        await setup.Store.SaveOriginalsAsync(setup.Settings, [new(Assert.Single(resumed, s => s.Decision == null), GogOriginalDecisionKind.Approved, English)]);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stopped.RevokeOriginalAsync(setup.Settings, selected, cancel.Token));
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.All(await setup.Store.ReadOriginalsAsync(setup.Settings), s => Assert.True(s.Approved));
+        await setup.Store.RevokeOriginalAsync(setup.Settings, selected);
+        var resumed = await setup.Store.ReadOriginalsAsync(setup.Settings);
+        Assert.Equal(GogOriginalApprovalStatus.Revoked, resumed.Single(s => s.Key == selected.Key).ApprovalStatus);
+        Assert.True(resumed.Single(s => s.Key != selected.Key).Approved);
         Assert.False(watch.HasActivity());
-        Assert.All(await setup.Store.ReadOriginalsAsync(setup.Settings), s => Assert.True(s.Current));
     }
 
     [Theory]
@@ -261,7 +258,7 @@ public sealed class GogOriginalApprovalsTests
         var store = setup.Store;
         var settings = setup.Settings;
         async Task<GogOriginalSet> Read() => Assert.Single(await store.ReadOriginalsAsync(settings));
-        await store.SaveOriginalsAsync(settings, [new(await Read(), GogOriginalDecisionKind.Approved, English)]);
+        await store.SeedHistoricalOriginalsAsync(settings, [new(await Read(), GogOriginalDecisionKind.Approved, English)]);
         var backup = (await store.CaptureBackupAsync(settings, () => DateTimeOffset.UtcNow, default)).Data!;
         Assert.DoesNotContain(backup.Files, f => f.Path == GogArchiveManifestStore.OriginalsFile);
         var once = await Read();
@@ -275,7 +272,7 @@ public sealed class GogOriginalApprovalsTests
         }
         else
         {
-            await store.SaveOriginalsAsync(settings, [new(once, GogOriginalDecisionKind.Revoked)]);
+            await store.RevokeOriginalAsync(settings, once);
             var path = GogArchiveManifestTests.Primary(root);
             if (source == "emergency") File.WriteAllText(path, "{bad");
             else File.Delete(path);
@@ -288,7 +285,7 @@ public sealed class GogOriginalApprovalsTests
     }
 
     [Fact]
-    public async Task MissingCorruptDocumentAndChangedMediumCannotGrantPermission()
+    public async Task CorruptDocumentAndChangedMediumPreventRevocation()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -296,17 +293,17 @@ public sealed class GogOriginalApprovalsTests
         var setup = await GogArchiveAdoptionTests.Prepare(root, api, Bound(Primary));
         var store = setup.Store;
         var set = Assert.Single(await store.ReadOriginalsAsync(setup.Settings));
-        await store.SaveOriginalsAsync(setup.Settings, [new(set, GogOriginalDecisionKind.Approved, English)]);
+        await store.SeedHistoricalOriginalsAsync(setup.Settings, [new(set, GogOriginalDecisionKind.Approved, English)]);
         var doc = root.GetPath("archive", GogArchiveManifestStore.OriginalsFile);
         File.WriteAllText(doc, File.ReadAllText(doc).Replace("main", "changed", StringComparison.Ordinal));
-        await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadOriginalsAsync(setup.Settings));
-        await Assert.ThrowsAsync<InvalidDataException>(() => store.SaveOriginalsAsync(setup.Settings, [new(set, GogOriginalDecisionKind.Approved, English)]));
+        Assert.Equal("Original.DocumentInvalid", Assert.Single((await store.PreviewReviewedCleanupAsync(setup.Settings, default)).Originals).Reason);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.RevokeOriginalAsync(setup.Settings, set));
         File.Delete(doc);
         Assert.Null(Assert.Single(await store.ReadOriginalsAsync(setup.Settings)).Decision);
         Directory.Move(root.GetPath("archive"), root.GetPath("other"));
         root.CreateFile("archive/Game/" + Primary, "original");
         GogArchiveManifestTests.Confirm(root);
-        await Assert.ThrowsAsync<GogArchiveVolumeException>(() => store.SaveOriginalsAsync(setup.Settings, [new(set, GogOriginalDecisionKind.Approved, English)]));
+        await Assert.ThrowsAsync<GogArchiveVolumeException>(() => store.RevokeOriginalAsync(setup.Settings, set));
         Assert.False(File.Exists(doc));
     }
 
@@ -355,7 +352,7 @@ public sealed class GogOriginalApprovalsTests
         if (scenario == "competing binding")
         {
             var set = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
-            await setup.Store.SaveOriginalsAsync(setup.Settings, [new(set, GogOriginalDecisionKind.Approved, English)]);
+            await setup.Store.SeedHistoricalOriginalsAsync(setup.Settings, [new(set, GogOriginalDecisionKind.Approved, English)]);
             await GogArchiveManifestTests.Save(setup.Store, setup.Settings, setup.Snapshot,
                 new("12", "Other", "Game", InstallerSets: [new("Game", Part)]));
         }
@@ -371,7 +368,6 @@ public sealed class GogOriginalApprovalsTests
         }
         var original = (await setup.Store.ReadOriginalsAsync(setup.Settings)).Single(r => r.Key.ProductId == "11");
         Assert.True(original.Protected);
-        await Assert.ThrowsAsync<IOException>(() => setup.Store.SaveOriginalsAsync(setup.Settings, [new(original, GogOriginalDecisionKind.Approved, English)]));
         if (scenario == "competing binding")
         {
             var result = await setup.Store.RemoveAsync(setup.Settings, await setup.Store.LoadAsync(setup.Settings), "12");
@@ -391,7 +387,7 @@ public sealed class GogOriginalApprovalsTests
         var file = root.CreateFile("archive/Game/" + Primary, "exe");
         var setup = await GogArchiveAdoptionTests.Prepare(root, api, Bound(Primary));
         var set = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings));
-        await setup.Store.SaveOriginalsAsync(setup.Settings, [new(set, GogOriginalDecisionKind.Excluded)]);
+        await setup.Store.SeedHistoricalOriginalsAsync(setup.Settings, [new(set, GogOriginalDecisionKind.Excluded)]);
         var excluded = Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings)).Decision!;
         api.AddProduct("11", "Example Game", [], api.Group("windows", "en", "main", "1", api.Part("setup_a.exe", "a")));
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
@@ -429,7 +425,7 @@ public sealed class GogOriginalApprovalsTests
             var settings = volume.AllowFutureCleanup(setup.Settings);
             Assert.NotNull(settings.GogCleanupFileSystem);
             var set = Assert.Single(await setup.Store.ReadOriginalsAsync(settings));
-            await setup.Store.SaveOriginalsAsync(settings, [new(set, GogOriginalDecisionKind.Approved, English)]);
+            await setup.Store.SeedHistoricalOriginalsAsync(settings, [new(set, GogOriginalDecisionKind.Approved, English)]);
             var path = Path.Combine(target, GogArchiveManifestStore.OriginalsFile);
             if (historical)
             {
@@ -453,7 +449,7 @@ public sealed class GogOriginalApprovalsTests
                 GogArchiveManifestTests.MountCommand("mount", "--bind", other, target);
                 swapped = true;
             });
-            await Assert.ThrowsAnyAsync<IOException>(() => store.SaveOriginalsAsync(settings, [new(after, GogOriginalDecisionKind.Revoked)]));
+            await Assert.ThrowsAnyAsync<IOException>(() => store.RevokeOriginalAsync(settings, after));
             Assert.True(swapped);
             Assert.Empty(Directory.GetFileSystemEntries(other));
             Assert.Equal(original, File.ReadAllBytes(Path.Combine(backing, GogArchiveManifestStore.OriginalsFile)));
@@ -465,8 +461,4 @@ public sealed class GogOriginalApprovalsTests
         }
     }
 
-    private sealed class ProgressCounter(Action<long> progress) : IProgress<long>
-    {
-        public void Report(long value) => progress(value);
-    }
 }

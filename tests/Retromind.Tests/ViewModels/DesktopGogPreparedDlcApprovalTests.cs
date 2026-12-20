@@ -1,3 +1,4 @@
+using Retromind.Tests.Services.Stores.Gog;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
@@ -51,9 +52,9 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Assert.All(files.Values, path => Assert.True(File.Exists(path)));
             var live = store.ReadOriginalsAsync(settings.Downloads).GetAwaiter().GetResult().Single(set => set.Key.ProductId == GermanVoicePack);
             if (scenario == "late approval")
-                store.SaveOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Approved, RealRtcwVariant)]).GetAwaiter().GetResult();
+                store.SeedHistoricalOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Approved, RealRtcwVariant)]).GetAwaiter().GetResult();
             else if (scenario == "revoked")
-                store.SaveOriginalsAsync(settings.Downloads, [new(live, GogOriginalDecisionKind.Revoked)]).GetAwaiter().GetResult();
+                store.RevokeOriginalAsync(settings.Downloads, live).GetAwaiter().GetResult();
         }
 
         await using var desktop = await DesktopSession.StartAsync(root, settings, http, accept: true, beforeLibrarySave: number =>
@@ -278,7 +279,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.Equal(3, sets.Count);
         Assert.All(sets, set => Assert.False(set.Protected));
         var variant = scenario == "unproven variants" ? new(GogInstallPlatform.Linux, null, null) : RealRtcwVariant;
-        await store.SaveOriginalsAsync(settings.Downloads, sets.Where(set =>
+        await store.SeedHistoricalOriginalsAsync(settings.Downloads, sets.Where(set =>
             !(scenario == "late approval" && set.Key.ProductId == GermanVoicePack) &&
             !(scenario == "only DLCs approved" && set.Key.ProductId == RealRtcw))
             .Select(set => new GogOriginalSelection(set, GogOriginalDecisionKind.Approved,

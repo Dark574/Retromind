@@ -178,10 +178,9 @@ internal sealed partial class GogArchiveManifestStore
                 (d.Generation == id || d.Key.Installer.Directory == receipt.SourceDirectory && parts.Contains(d.Key.Installer.FileName) ||
                     originalLinks.Any(link => link.Revision == d.Revision || link.Installer == d.Key.Installer) ||
                     historicalOriginals.Any(o => o.Installer == d.Key.Installer))).ToArray();
-            // The original authority store remains the sole owner of individual
-            // decisions. Keep the claim journal while an approved revision can
-            // still be captured by another publication or direct installation.
-            if (relevantDecisions.Any(d => d.Kind == GogOriginalDecisionKind.Approved || !d.DirectPlans.IsDefaultOrEmpty) ||
+            // Keep the claim journal until an outstanding historical approval
+            // has been withdrawn or its recorded removal has been consumed.
+            if (relevantDecisions.Any(d => d.Kind == GogOriginalDecisionKind.Approved) ||
                 originalLinks.Any(link => peers.Any(r => r.OriginalPublications().Any(p => p.Originals.Any(o => o.Revision == link.Revision)))))
                 continue;
             var key = Key(receipt);
@@ -318,7 +317,7 @@ internal sealed partial class GogArchiveManifestStore
             var original = group.Key;
             if (!decisions.TryGetValue(original, out var decision) ||
                 decision.Kind is not (GogOriginalDecisionKind.Approved or GogOriginalDecisionKind.Consumed) ||
-                !decision.DirectPlans.IsDefaultOrEmpty || group.Any(c => c.Link.Revision != decision.Revision ||
+                group.Any(c => c.Link.Revision != decision.Revision ||
                     c.Link.Generation != decision.Generation)) continue;
             var owners = group.Select(c => receipts[c.Owner]).DistinctBy(r => r.GenerationId).ToArray();
             if (owners.Any(r => r.Pending != null || r.InstallCleanup is { IsOpen: true } ||

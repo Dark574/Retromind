@@ -17,7 +17,7 @@ internal enum GogArchiveCleanupReason
 {
     None, NoReplacement, InsufficientEvidence, RestoredReceipt, RetentionDisabled, NoCurrentConsent,
     AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles,
-    UncertainOutcome, ReplacementInUse, OriginalDecisionProtected, RecordedOfferMatch
+    UncertainOutcome, ReplacementInUse, OriginalDecisionProtected
 }
 
 internal enum GogArchiveCleanupCheckIssue
@@ -34,7 +34,6 @@ internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, G
     internal GogArchiveCleanupCheckIssue CheckIssue { get; init; }
     internal string? CheckPath { get; init; }
     internal GogArchivePackageReceipt? RemovalReplacement { get; init; }
-    internal bool ProposedReplacementLink { get; init; }
     internal Guid? ImportedConsent { get; init; }
     internal GogArchiveManualCleanupProof? ManualProof { get; init; }
     internal bool IsCandidate => Reason == GogArchiveCleanupReason.None &&
@@ -50,7 +49,7 @@ internal sealed record GogArchiveManualCleanupProof(GogArchiveCleanupPreview Pre
     GogOriginalDecision? OriginalDecision = null, LinuxFileSystemHelper.DirectoryHandle? LegacyMountPin = null,
     LinuxFileSystemHelper.MountChangeWatch? MountWatch = null,
     LinuxFileSystemHelper.FileStamp? DecisionsStamp = null, LinuxFileSystemHelper.FileStamp? AuthorityStamp = null,
-    bool LegacyConfirmation = false, bool RecordReplacementLink = false) : IDisposable
+    bool LegacyConfirmation = false) : IDisposable
 {
     internal bool MatchesMount(LinuxFileSystemHelper.DirectoryHandle directory) =>
         (UniqueMount is { } mount ? directory.ReadUniqueMountId() == mount : MountWatch != null
@@ -129,4 +128,3 @@ internal sealed record GogArchiveCleanupProgress(Guid JobId, string Replacement,
 }
 
 internal enum GogArchiveCleanupRun { Finished, Busy, VolumeUnavailable, PersistenceFailed, Protected, UnsupportedFileSystem }
-internal sealed record GogArchiveCleanupApproval(string Previous, string Replacement, Guid JobId);

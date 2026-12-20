@@ -1,3 +1,4 @@
+using Retromind.Tests.Services.Stores.Gog;
 using System.Diagnostics;
 using System.Text.Json;
 using Retromind.Helpers;
@@ -129,7 +130,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var finished = await desktop.RequestAsync(job, repair: false, viaDownloadManager: true);
         Assert.Equal(DownloadState.Completed, finished.State);
         var revoked = (await store.ReadOriginalsAsync(settings.Downloads)).Single(set => set.Key.ProductId == GermanVoicePack);
-        await store.SaveOriginalsAsync(settings.Downloads, [new(revoked, GogOriginalDecisionKind.Revoked)]);
+        await store.RevokeOriginalAsync(settings.Downloads, revoked);
         using (var lease = File.Open(root.GetPath("Offline", GogArchiveManifest.LeaseName), FileMode.Open, FileAccess.ReadWrite))
         {
             Assert.True(LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(lease));

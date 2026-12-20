@@ -3775,9 +3775,6 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.Status.VolumeUnavailable" xml:space="preserve">
     <value>Archive volume unavailable</value>
   </data>
-  <data name="GogArchive.Cleanup.Reason.RecordedOfferMatch" xml:space="preserve">
-    <value>A saved GOG comparison identified this replacement. Both sets will be verified before removal.</value>
-  </data>
   <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
     <value>No documented replacement</value>
   </data>
@@ -3991,9 +3988,6 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
     <value>GOG offers a newer installer ({0}).</value>
   </data>
-  <data name="GogArchive.Original.CleanupHistory" xml:space="preserve">
-    <value>Cleanup history</value>
-  </data>
   <data name="GogArchive.Original.Cleanup.Pending" xml:space="preserve">
     <value>Cleanup pending</value>
   </data>
@@ -4004,7 +3998,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <value>Protected</value>
   </data>
   <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
-    <value>No deletion approval has been granted.</value>
+    <value>No individual automatic removal approval has been granted.</value>
   </data>
   <data name="GogArchive.Original.DocumentInvalid" xml:space="preserve">
     <value>The removal approval file is damaged or invalid. Removal of original installers is blocked. Check the file on the confirmed archive and reload the archive overview.</value>
@@ -4024,16 +4018,14 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Cleanup.Block.Identical" xml:space="preserve">
     <value>The replacement contains identical installer data.</value>
   </data>
-  <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Allowed replacement variant</value></data>
   <data name="GogArchive.Original.Cancel" xml:space="preserve"><value>Cancel operation</value></data>
   <data name="GogArchive.Original.Approved" xml:space="preserve"><value>Historical approval</value></data>
   <data name="GogArchive.Original.Excluded" xml:space="preserve"><value>Excluded</value></data>
   <data name="GogArchive.Original.Revoked" xml:space="preserve"><value>Revoked</value></data>
   <data name="GogArchive.Original.Later" xml:space="preserve"><value>Deferred</value></data>
-  <data name="GogArchive.Original.Open" xml:space="preserve"><value>Awaiting decision</value></data>
   <data name="GogArchive.Original.Protected" xml:space="preserve"><value>Protected</value></data>
   <data name="GogArchive.Original.Changed" xml:space="preserve"><value>The approval no longer applies to the current installer set or archive binding.</value></data>
-  <data name="GogArchive.Original.ReconfirmationRequired" xml:space="preserve"><value>Historical approval requires review.</value></data>
+  <data name="GogArchive.Original.ReconfirmationRequired" xml:space="preserve"><value>Historical approval cannot authorize automatic removal.</value></data>
   <data name="GogArchive.Original.Saved" xml:space="preserve"><value>Decision saved.</value></data>
   <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Operation cancelled.</value></data>
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Could not read or save the approval. Check the archive medium, file changes and access, then reload the archive overview.</value></data>
@@ -4077,7 +4069,6 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Original.Protection.SharedFile" xml:space="preserve"><value>Another package receipt also references this file.</value></data>
   <data name="GogArchive.Original.Protection.AuxiliaryInstaller" xml:space="preserve"><value>The name indicates a mod, patch or auxiliary installer.</value></data>
   <data name="GogArchive.Original.Protection.MissingBinding" xml:space="preserve"><value>The original installer assignment is no longer available.</value></data>
-  <data name="GogArchive.Original.ProposedReplacement" xml:space="preserve"><value>Verified replacement in the archive</value></data>
   <data name="GogArchive.Original.ConfirmRevocation" xml:space="preserve"><value>Revoke automatic removal approval for this installer set?</value></data>
   <data name="GogArchive.Original.Saving" xml:space="preserve"><value>Saving decision…</value></data>
     <data name="Settings.Emulators.Profiles" xml:space="preserve"><value>Profiles</value></data>

@@ -113,8 +113,8 @@ internal sealed partial class GogArchiveManifestStore
             entries.Add(owner);
         }
 
-        // A Failed/Missing/Pending step can be the result of an earlier physical
-        // operation. Only the preflight states with no workspace are eligible.
+        // A missing file observed before any physical intent is not a recorded removal.
+        // Failed, pending and uncertain steps may require physical recovery.
         private static bool CanSupersedeCleanup(GogArchivePackageReceipt receipt) =>
             !receipt.HasRemoval && receipt.RemovalHistory == null && receipt.Pending == null &&
             receipt.Cleanup is { } cleanup && IsPreflightOnly(cleanup);
@@ -494,7 +494,7 @@ internal sealed partial class GogArchiveManifestStore
         }
     }
     private static bool IsPreflightOnly(GogArchiveCleanupProgress cleanup) => cleanup.Workspace == null &&
-        cleanup.Steps.All(step => step.State is GogArchiveCleanupStepState.Changed or GogArchiveCleanupStepState.Shared &&
+        cleanup.Steps.All(step => step.State is GogArchiveCleanupStepState.Changed or GogArchiveCleanupStepState.Shared or GogArchiveCleanupStepState.Missing &&
             step.Failure == GogArchiveCleanupFailure.None);
 
     private static bool CanAbandonForRemoval(GogArchivePackageReceipt receipt) =>

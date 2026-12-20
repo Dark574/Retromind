@@ -155,7 +155,7 @@ internal readonly record struct DownloadOutcome(DownloadState State, DownloadRea
 internal sealed record InstalledGameVersion(string ItemId, DownloadStore Store, string StoreGameId,
     string Revision, string Platform, string? PreviousPlatform = null, bool CompletesUnversionedUpdates = true,
     bool ConfirmsRepair = false, bool CanMatchUpdateRevision = true, StoreInstallationReceipt? Receipt = null,
-    Guid? PreparedOriginalOperation = null, string? ArchiveGeneration = null);
+    string? ArchiveGeneration = null);
 internal enum DownloadAction { Start, Pause, Resume, Cancel, Retry, Earlier, Later, Install, Repair, Remove, DiscardRepair }
 
 internal sealed record DownloadExecution(

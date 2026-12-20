@@ -142,15 +142,17 @@ public sealed partial class GogArchiveCleanupTests
         using var fixture = new Fixture();
         var (original, part, replacement, reference) = await PrepareManualOriginal(fixture, "setup_original_unknown");
         var set = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings));
-        await fixture.Store.SaveOriginalsAsync(fixture.Settings,
+        await fixture.Store.SeedHistoricalOriginalsAsync(fixture.Settings,
             [new(set, GogOriginalDecisionKind.Approved, new(replacement.Platform, replacement.Language!, replacement.GroupId!))]);
         var before = await fixture.Store.CaptureBackupAsync(fixture.Settings, () => DateTimeOffset.UtcNow, default);
         Assert.Equal(MetadataArchiveBackupStatus.Complete, before.Status);
         var approved = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings));
-        await fixture.Store.SaveOriginalsAsync(fixture.Settings, [new(approved, GogOriginalDecisionKind.Revoked)]);
+        await fixture.Store.RevokeOriginalAsync(fixture.Settings, approved);
         var settings = fixture.Settings.ProtectExistingInstallers();
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
         var candidate = Assert.Single(preview.ManualRows);
+        preview = await SeedHistoricalReviewAsync(fixture, settings, preview, candidate);
+        candidate = Assert.Single(preview.ManualRows);
         var store = new GogArchiveManifestStore((phase, path) =>
         {
             if (!complete && phase == GogArchiveManifestCheckpoint.CleanupUnlinked && path.EndsWith(".exe", StringComparison.Ordinal))

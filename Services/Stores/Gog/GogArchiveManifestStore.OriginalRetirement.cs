@@ -39,7 +39,7 @@ internal sealed partial class GogArchiveManifestStore
             var bound = assignment.BoundInstallers.Contains(original);
             var ownedLinks = links.Where(link => link.Installer == original).ToArray();
             var registered = ownedLinks.Select(link => link.Generation).Distinct().ToArray();
-            if (registered.Length > 1 || decision is { DirectPlans.IsDefaultOrEmpty: false }) return null;
+            if (registered.Length > 1) return null;
             var generation = registered.SingleOrDefault();
             var previous = generation == null ? null : overview.Receipts.SingleOrDefault(r => r.GenerationId == generation);
             if (generation != null && (previous == null || !CompletedRemoval(previous))) return null;
@@ -78,7 +78,7 @@ internal sealed partial class GogArchiveManifestStore
                     return null;
             }
             if (decisions.Values.Any(d => d.Key != key && d.Key.Installer.Directory.Equals(original.Directory, StringComparison.OrdinalIgnoreCase) &&
-                    (d.Kind == GogOriginalDecisionKind.Approved || !d.DirectPlans.IsDefaultOrEmpty) &&
+                    d.Kind == GogOriginalDecisionKind.Approved &&
                     (files.Contains(d.Key.Installer.FileName, StringComparer.OrdinalIgnoreCase) ||
                         d.LocalParts.Any(p => files.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))) ||
                 overview.Manifest.Assignments.Any(a => a.ProductId != product && a.BoundInstallers.Any(r =>

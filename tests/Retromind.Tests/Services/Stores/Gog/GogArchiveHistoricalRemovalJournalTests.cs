@@ -83,7 +83,7 @@ public sealed partial class GogArchiveCleanupTests
         var prompts = 0;
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => fixture.Settings, () => Task.FromResult<string?>(null),
             _ => Task.FromResult(false), store,
-            (settings, generation, approvals, ct) => store.RunCleanupAsync(settings, [], () => true, generation, approvals, ct),
+            (settings, generation, ct) => store.RunCleanupAsync(settings, [], () => true, generation, ct),
             removalQueue: queue.Manager, confirmDeletion: prompt =>
             {
                 prompts++;

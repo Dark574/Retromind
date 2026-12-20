@@ -317,6 +317,12 @@ public sealed partial class GogArchiveInventoryViewModel
         _ => DeleteText("Identity")
     };
 
+    private static string LanguageLabel(string language)
+    {
+        try { return CultureInfo.GetCultureInfo(language).DisplayName; }
+        catch (CultureNotFoundException) { return language; }
+    }
+
     internal static RemovalPrompt DescribeRemoval(ArchiveRemovalPlan plan, GogArchiveOverview? overview)
     {
         var count = plan.Files.Count(f => f.Exclusive);
@@ -326,7 +332,7 @@ public sealed partial class GogArchiveInventoryViewModel
             GogInstallerArchive.GetPlatformName(r.Platform) == plan.Platform);
         var platform = plan.Platform switch { "windows" => "Windows", "linux" => "Linux", _ => GameArchiveStrings.Get("Unknown", "Unknown") };
         var variant = string.IsNullOrEmpty(plan.Language) ? platform :
-            platform + " · " + OriginalApprovalRow.LanguageLabel(plan.Language);
+            platform + " · " + LanguageLabel(plan.Language);
         var lines = new List<string>
         {
             plan.Title,

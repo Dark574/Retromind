@@ -54,7 +54,7 @@ public sealed partial class GogArchiveCleanupTests
         var sets = await f.Store.ReadOriginalsAsync(f.Settings);
         GogOriginalSet Set(string id) => sets.Single(set => set.Key.ProductId == id &&
             Path.GetFileName(all[id]) == set.Key.Installer.FileName);
-        await f.Store.SaveOriginalsAsync(f.Settings,
+        await f.Store.SeedHistoricalOriginalsAsync(f.Settings,
         [
             new(Set(Stellaris), GogOriginalDecisionKind.Approved, unproven),
             new(Set(StellarisDlcs[0].Id), GogOriginalDecisionKind.Approved, unproven),

@@ -52,6 +52,8 @@ public sealed partial class GogArchiveDownloadTests
         await new LocalGameInstaller(root.GetPath("Library")).RunAsync(new(source.Source, LocalInstallPlatform.Linux,
             destination, LaunchCommandLineHelper.QuoteIfNeeded(destination), null), _ => { }, default);
         Assert.True(File.Exists(Path.Combine(destination, "play.sh")));
+        var otherProvider = root.CreateFile("Spielearchiv/itch.io/Game/setup.sh", "other provider");
+        var thirdProvider = root.CreateFile("Spielearchiv/Lokal/Game/setup.sh", "third provider");
         await using var q = new RemovalQueue(root.RootPath, settings);
         overview = await store.LoadOverviewAsync(settings);
         var index = new GogArchiveManifestStore.RemovalIndex(overview);
@@ -61,6 +63,8 @@ public sealed partial class GogArchiveDownloadTests
         Assert.False(File.Exists(root.GetPath("Spielearchiv/GOG/Game/setup.sh")));
         Assert.True(File.Exists(Path.Combine(destination, "play.sh")));
         Assert.Equal(requests, api.RequestPaths.Count);
+        Assert.Equal("other provider", File.ReadAllText(otherProvider));
+        Assert.Equal("third provider", File.ReadAllText(thirdProvider));
     }
 
     [Theory]

@@ -3777,9 +3777,6 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Für k�
   <data name="GogArchive.Cleanup.Status.VolumeUnavailable" xml:space="preserve">
     <value>Archivmedium nicht verfügbar</value>
   </data>
-  <data name="GogArchive.Cleanup.Reason.RecordedOfferMatch" xml:space="preserve">
-    <value>Ein gespeicherter GOG-Abgleich weist auf diesen Ersatz hin. Beide Sätze werden vor der Entfernung geprüft.</value>
-  </data>
   <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
     <value>Keine dokumentierte Ablösung</value>
   </data>
@@ -3993,9 +3990,6 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Import.Results.NewerOffer" xml:space="preserve">
     <value>GOG bietet einen neueren Installer an ({0}).</value>
   </data>
-  <data name="GogArchive.Original.CleanupHistory" xml:space="preserve">
-    <value>Bereinigungshistorie</value>
-  </data>
   <data name="GogArchive.Original.Cleanup.Pending" xml:space="preserve">
     <value>Bereinigung ausstehend</value>
   </data>
@@ -4006,7 +4000,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <value>Geschützt</value>
   </data>
   <data name="GogArchive.Original.NoAuthority" xml:space="preserve">
-    <value>Keine Löschfreigabe erteilt.</value>
+    <value>Keine individuelle Freigabe zur automatischen Entfernung.</value>
   </data>
   <data name="GogArchive.Original.DocumentInvalid" xml:space="preserve">
     <value>Die Datei mit den Löschfreigaben ist beschädigt oder ungültig. Das Entfernen von Originalinstallern ist gesperrt. Prüfe die Datei auf dem bestätigten Archivmedium und lade die Archivübersicht neu.</value>
@@ -4026,16 +4020,14 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Cleanup.Block.Identical" xml:space="preserve">
     <value>Der Ersatz enthält identische Installer-Daten.</value>
   </data>
-  <data name="GogArchive.Original.Variant" xml:space="preserve"><value>Zulässige Ersatzvariante</value></data>
   <data name="GogArchive.Original.Cancel" xml:space="preserve"><value>Vorgang abbrechen</value></data>
   <data name="GogArchive.Original.Approved" xml:space="preserve"><value>Historische Freigabe</value></data>
   <data name="GogArchive.Original.Excluded" xml:space="preserve"><value>Ausgenommen</value></data>
   <data name="GogArchive.Original.Revoked" xml:space="preserve"><value>Widerrufen</value></data>
   <data name="GogArchive.Original.Later" xml:space="preserve"><value>Zurückgestellt</value></data>
-  <data name="GogArchive.Original.Open" xml:space="preserve"><value>Entscheidung offen</value></data>
   <data name="GogArchive.Original.Protected" xml:space="preserve"><value>Geschützt</value></data>
   <data name="GogArchive.Original.Changed" xml:space="preserve"><value>Die Freigabe gilt für den aktuellen Installer-Satz oder die aktuelle Archivzuordnung nicht mehr.</value></data>
-  <data name="GogArchive.Original.ReconfirmationRequired" xml:space="preserve"><value>Die historische Freigabe muss geprüft werden.</value></data>
+  <data name="GogArchive.Original.ReconfirmationRequired" xml:space="preserve"><value>Die historische Freigabe berechtigt nicht mehr zur automatischen Entfernung.</value></data>
   <data name="GogArchive.Original.Saved" xml:space="preserve"><value>Entscheidung gespeichert.</value></data>
   <data name="GogArchive.Original.Interrupted" xml:space="preserve"><value>Vorgang abgebrochen.</value></data>
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Die Freigabe konnte nicht gelesen oder gespeichert werden. Prüfe Archivmedium, Dateiänderungen und Zugriff und lade die Archivübersicht neu.</value></data>
@@ -4079,7 +4071,6 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Original.Protection.SharedFile" xml:space="preserve"><value>Ein anderer Paketbeleg verweist ebenfalls auf diese Datei.</value></data>
   <data name="GogArchive.Original.Protection.AuxiliaryInstaller" xml:space="preserve"><value>Der Name weist auf einen MOD, Patch oder Hilfsinstaller hin.</value></data>
   <data name="GogArchive.Original.Protection.MissingBinding" xml:space="preserve"><value>Die ursprüngliche Zuordnung des Installer-Satzes fehlt.</value></data>
-  <data name="GogArchive.Original.ProposedReplacement" xml:space="preserve"><value>Verifizierter Ersatz im Archiv</value></data>
   <data name="GogArchive.Original.ConfirmRevocation" xml:space="preserve"><value>Die automatische Löschfreigabe für diesen Installer-Satz widerrufen?</value></data>
   <data name="GogArchive.Original.Saving" xml:space="preserve"><value>Entscheidung wird gespeichert …</value></data>
     <data name="Settings.Emulators.Profiles" xml:space="preserve"><value>Profile</value></data>
