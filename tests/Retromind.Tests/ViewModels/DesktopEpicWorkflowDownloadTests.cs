@@ -60,10 +60,9 @@ public sealed class DesktopEpicWorkflowDownloadTests
         Assert.Equal(
             [new(DownloadUpdatePhase.EpicCatalog), new(DownloadUpdatePhase.EpicGames, 0, 1, item.Title),
                 new DownloadUpdateProgress(DownloadUpdatePhase.EpicGames, 1, 1)],
-            telemetry.Where(update => update.Phase < DownloadUpdatePhase.ArchiveMetadata));
+            telemetry);
         if (archiveMissing)
         {
-            Assert.Equal(GogArchiveLocalStatus.Unavailable, result.LocalArchive!.Status);
             Assert.Equal(0, gog.MetadataRequests);
         }
     }

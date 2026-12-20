@@ -73,6 +73,7 @@ public sealed record GogInstallerPackage(
     internal string? GroupId { get; init; }
     internal string? ProductTitle { get; init; }
     internal string? BaseProductId { get; init; }
+    internal DateTimeOffset? OfferCheckedAt { get; init; }
 
     public string DisplayName =>
         string.IsNullOrWhiteSpace(Version) ? InstallerName : $"{InstallerName} ({Version})";
@@ -207,6 +208,7 @@ public sealed partial class GogInstallService
         if (string.IsNullOrWhiteSpace(gameId))
             throw new ArgumentException("Game ID is required.", nameof(gameId));
 
+        var generation = _authService.CatalogAccountGeneration;
         var accessToken = await _authService.GetValidAccessTokenAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(accessToken))
             throw new HttpRequestException("GOG authentication is required.", null, HttpStatusCode.Unauthorized);
@@ -268,7 +270,11 @@ public sealed partial class GogInstallService
                 parent.ValueKind == JsonValueKind.Object ? GetString(parent, "id") : null
         };
         _ = GogInstallerArchive.GetSafeFileNames(package);
-        return await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
+        var resolved = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
+        var unambiguous = productJson.RootElement.GetProperty("downloads").GetProperty("installers").EnumerateArray()
+            .Count(candidate => GetString(candidate, "os") == (platform == GogInstallPlatform.Linux ? "linux" : "windows") &&
+                GogInstallerFingerprint.NormalizeLanguage(GetString(candidate, "language")) == GogInstallerFingerprint.NormalizeLanguage(package.Language)) == 1;
+        return ObserveResolvedOffer(resolved, generation, unambiguous);
     }
 
     public async Task<IReadOnlyList<GogInstallPlatform>> GetAvailableInstallerPlatformsAsync(

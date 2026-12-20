@@ -43,6 +43,7 @@ internal sealed partial class DesktopDownloadWorkflow(
     internal void OnLibraryPublished(int version, ObservableCollection<MediaNode> roots)
     {
         var items = EnumerateItems(roots).ToArray();
+        IndexGogOfferItems(items);
         var uniqueItems = items.GroupBy(item => item.Id, StringComparer.Ordinal)
             .Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
         var installations = uniqueItems.Select(StoreInstallationReceipt.Read)
@@ -72,6 +73,12 @@ internal sealed partial class DesktopDownloadWorkflow(
         if (_running || !_stopTask.IsCompleted)
             return;
         _running = true;
+        IndexGogOfferItems(AllItems());
+        if (gogArchive != null)
+        {
+            gogArchive.OfferObserved += OnGogOfferObserved;
+            gogArchive.OffersRecorded += OnArchiveOffersRecorded;
+        }
         var settings = workspace.Settings.Downloads;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
         gogDownloads.StagingReceiptReplacing = manager.PrepareGogStagingReceipt;
@@ -102,6 +109,9 @@ internal sealed partial class DesktopDownloadWorkflow(
         gog.InstallationApplied += manager.RecordAppliedInstallation;
         gog.StageDirectStaging = manager.StageDirectGogStaging;
         gogDownloads.ArchivePublished += manager.RequestArchiveCleanup;
+        manager.Changed += OnArchiveQueueChanged;
+        CleanupChanged += OnArchiveCleanupForInstallOffer;
+        OnArchiveQueueChanged();
         epic.InstallationApplied += manager.RecordAppliedInstallation;
         StartChecks();
     }
@@ -115,6 +125,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         var settings = workspace.Settings.Downloads;
         var previousMode = _automaticUpdateMode;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
+        _archiveInstallAttempts.Clear();
         manager.UpdateSettings(settings);
         gog.ApplyGogUpdateSettings(settings);
         if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
@@ -169,6 +180,11 @@ internal sealed partial class DesktopDownloadWorkflow(
     private async Task StopCoreAsync()
     {
         _running = false;
+        if (gogArchive != null)
+        {
+            gogArchive.OfferObserved -= OnGogOfferObserved;
+            gogArchive.OffersRecorded -= OnArchiveOffersRecorded;
+        }
         gog.UpdateFound -= EnqueueKnownUpdate;
         epic.UpdateFound -= EnqueueKnownUpdate;
         gog.InstallationCompleted -= manager.CompleteInstalledUpdate;
@@ -176,11 +192,14 @@ internal sealed partial class DesktopDownloadWorkflow(
         gog.InstallationApplied -= manager.RecordAppliedInstallation;
         gog.StageDirectStaging = null;
         gogDownloads.ArchivePublished -= manager.RequestArchiveCleanup;
+        manager.Changed -= OnArchiveQueueChanged;
+        CleanupChanged -= OnArchiveCleanupForInstallOffer;
         epic.InstallationApplied -= manager.RecordAppliedInstallation;
+        _archiveUpdateCancellation?.Cancel();
         var stopJobs = manager.StopAsync();
         var stopGog = gog.StopBackgroundChecksAsync();
         _checkCancellation?.Cancel();
-        await Task.WhenAll(stopJobs, stopGog, _checks);
+        await Task.WhenAll(stopJobs, stopGog, _checks, _archiveUpdateTask, _offerUpdates, _archiveInstallOffers);
         gogDownloads.StagingReceiptReplacing = null;
         gogDownloads.StagingArchiveConfirmed = null;
         _checkCancellation?.Dispose();
@@ -298,8 +317,16 @@ internal sealed partial class DesktopDownloadWorkflow(
                     ? await install(execution, ct)
                     : new DownloadOutcome(DownloadState.RepairRequired, DownloadReason.GameUnavailable, PayloadReady: true);
             if (job.ArchiveDownload is { } archive)
-                return await gogDownloads.DownloadAsync(execution, archive.Product.Id, archive.Platform, null, null, ct,
-                    archive.Product.Title);
+            {
+                var shared = manager.Snapshot().Select(row => row.Job)
+                    .Where(other => other.KeepsPreparedGogSources && other.ArchiveTarget == archive.Target)
+                    .SelectMany(other => other.GogPlan!.Components)
+                    .FirstOrDefault(part => part is { Staging: not null, State: GogInstallComponentState.Ready } &&
+                        part.Product == archive.Product.Id && part.Parent == archive.Product.BaseProductId &&
+                        part.Platform == job.Platform && part.Revision == archive.ProviderRevision);
+                return await gogDownloads.DownloadAsync(execution with { SharedArchiveStaging = shared },
+                    archive.Product.Id, archive.Platform, null, null, ct, archive.Product.Title);
+            }
             if (job.Itch?.Archive?.Only == true && itch != null)
                 return await itch.ExecuteArchiveAsync(execution, ct);
             var item = AllItems().FirstOrDefault(item => item.Id == job.ItemId);

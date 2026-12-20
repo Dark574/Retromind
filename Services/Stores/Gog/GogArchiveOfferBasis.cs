@@ -17,12 +17,12 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
         {
             var receipts = Relevant(row.ProductId, row.Platform, row.Language, row.MatchingGeneration).ToArray();
             var offer = row.ObservedOffer ?? row.Plan?.Offer;
-            var successful = row.Status is GogArchiveUpdateStatus.Current or GogArchiveUpdateStatus.UpdateAvailable or
-                GogArchiveUpdateStatus.NotOffered or GogArchiveUpdateStatus.NotInAccount or GogArchiveUpdateStatus.OfferWithoutReceipt;
+            var successful = row.ObservedOffer != null || row.Plan != null;
+            var checkedAt = row.CheckedAt ?? at;
             yield return new(row.ProductId, row.Platform, row.Language, offer?.GroupId, row.CurrentVersion,
                 offer == null ? null : Revision(row.ProductId, offer), Key(row.ProductId, receipts),
                 receipts.Select(receipt => receipt.GenerationId).ToArray(), row.MatchingGeneration,
-                row.Status, at, successful ? at : null);
+                row.Status, checkedAt, successful ? checkedAt : null, Offer: offer);
         }
     }
 
@@ -37,35 +37,49 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
             set.Receipt?.GenerationId == receipt.GenerationId && set.State == GogArchivePresenceState.Complete));
     }
 
+    // A provider observation survives receipt publication, retirement, and a failed
+    // subsequent request. Re-evaluate the authoritative offer against complete sets.
     internal GogArchiveOfferObservation RecognizePublishedOffer(GogArchiveOfferObservation row, GogArchivePresence presence)
     {
-        if (row.Status is not (GogArchiveUpdateStatus.UpdateAvailable or GogArchiveUpdateStatus.OfferWithoutReceipt) ||
-            PublishedOffer(row) is not { } receipt || receipt.VerifiedUtc < row.AttemptedAt ||
-            !presence[row.ProductId].Any(set => set.Receipt?.GenerationId == receipt.GenerationId &&
-                set.State == GogArchivePresenceState.Complete))
+        if (row.SucceededAt == null || row.Platform == null || string.IsNullOrEmpty(row.Language))
             return row;
-
-        return row with
-        {
-            Status = GogArchiveUpdateStatus.Current,
-            MatchingGeneration = receipt.GenerationId,
-            Generations = [receipt.GenerationId],
-            Basis = Key(row.ProductId, [receipt])
-        };
+        var prior = row.SucceededAt == row.AttemptedAt ? row.Status : row.LastSuccessfulStatus;
+        var matching = PublishedOffer(row, presence);
+        if (matching != null)
+            return row with { Status = GogArchiveUpdateStatus.Current, MatchingGeneration = matching.GenerationId,
+                Generations = [matching.GenerationId], Basis = Key(row.ProductId, [matching]) };
+        // A missing or changed matching set is a local finding, not evidence that
+        // the provider offers a newer version. Only a different known variant can
+        // establish an update from a complete, verified provider observation.
+        var candidates = _receipts[row.ProductId].Where(receipt => !receipt.HasRemoval &&
+            receipt.Evidence == GogArchiveReceiptEvidence.Provider && receipt.Platform == row.Platform &&
+            receipt.Language == row.Language).ToArray();
+        if (candidates.Select(receipt => receipt.GroupId).Distinct(StringComparer.Ordinal).Take(2).Count() > 1)
+            candidates = candidates.Where(receipt => receipt.GroupId == row.GroupId).ToArray();
+        if ((prior == GogArchiveUpdateStatus.UpdateAvailable || row.Offer != null) && row.Revision != null && candidates.Length != 0 &&
+            candidates.All(receipt => !MatchesOffer(receipt, row)))
+            return row with { Status = GogArchiveUpdateStatus.UpdateAvailable, MatchingGeneration = null,
+                Generations = candidates.Select(receipt => receipt.GenerationId).ToArray(), Basis = Key(row.ProductId, candidates) };
+        return row with { Status = GogArchiveUpdateStatus.Unchecked, MatchingGeneration = null };
     }
 
-    internal GogArchivePackageReceipt? PublishedOffer(GogArchiveOfferObservation row)
+    internal GogArchivePackageReceipt? PublishedOffer(GogArchiveOfferObservation row, GogArchivePresence? presence = null)
     {
-        if (row.SucceededAt != row.AttemptedAt || row.Platform == null || string.IsNullOrEmpty(row.Language) ||
-            string.IsNullOrEmpty(row.GroupId) || string.IsNullOrEmpty(row.Revision) ||
-            overview.Issues.Any(issue => issue.Pending?.Assignment.ProductId == row.ProductId))
+        if (row.SucceededAt == null || row.Platform == null || string.IsNullOrEmpty(row.Language) ||
+            string.IsNullOrEmpty(row.Revision) || overview.Issues.Any(issue => issue.Pending?.Assignment.ProductId == row.ProductId))
             return null;
-        var matches = _receipts[row.ProductId].Where(receipt => !receipt.HasRemoval &&
-            receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.Evidence == GogArchiveReceiptEvidence.Provider &&
-            receipt.Management == GogArchiveManagement.Confirmed && receipt.Platform == row.Platform && receipt.Language == row.Language &&
-            receipt.GroupId == row.GroupId && receipt.PackageRevision == row.Revision).Take(2).ToArray();
-        return matches is [var exact] ? exact : null;
+        return _receipts[row.ProductId].Where(receipt => !receipt.HasRemoval &&
+            receipt.Evidence == GogArchiveReceiptEvidence.Provider && receipt.Platform == row.Platform &&
+            receipt.Language == row.Language && MatchesOffer(receipt, row) &&
+            (presence == null || presence[row.ProductId].Any(set => set.Receipt?.GenerationId == receipt.GenerationId &&
+                set.State == GogArchivePresenceState.Complete))).OrderByDescending(receipt => receipt.VerifiedUtc).FirstOrDefault();
     }
+
+    private static bool MatchesOffer(GogArchivePackageReceipt receipt, GogArchiveOfferObservation row) =>
+        receipt.PackageRevision == row.Revision || row.Offer is { } offer &&
+        receipt.Files.Length == offer.Files.Length && offer.Files.All(part => receipt.Files.Any(file =>
+            file.RelativePath == part.Name && file.Size == part.Size &&
+            string.Equals(file.ProviderMd5, part.Md5, StringComparison.OrdinalIgnoreCase)));
 
     private IEnumerable<GogArchivePackageReceipt> Relevant(string product, GogInstallPlatform? platform, string? language,
         string? anchor) => _receipts[product].Where(receipt => !receipt.IsFullyRemoved && (anchor != null

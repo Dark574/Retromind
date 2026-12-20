@@ -36,7 +36,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         Installer = new(2.2, GridUnitType.Star), Folder = new(0.9, GridUnitType.Star),
         Kind = new(0.84, GridUnitType.Star), Product = new(1, GridUnitType.Star),
-        Updates = new(0.94, GridUnitType.Star), Status = new(0.94, GridUnitType.Star)
+        Updates = new(1.55, GridUnitType.Star), Status = new(0.94, GridUnitType.Star)
     };
 
     public IReadOnlyList<OverviewFilter> ArchiveSourceOptions { get; } =
@@ -340,7 +340,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     row.Title, row.Product.Family, row.Product.FamilyId, GameArchiveColumns, row)));
         }
         else if (_lastGogRoot == Root && IncludesSource(GameArchiveSource.Gog) && CleanupFilter?.Key == null &&
-            StatusFilter?.Key is null or nameof(GogArchiveUpdateStatus.Stale) &&
+            StatusFilter?.Key is null or nameof(GogArchiveUpdateStatus.Unchecked) &&
             LocalStatusFilter?.Key is null or "Historical" or "NotConnected")
         {
             var search = TitleSearch.Trim();

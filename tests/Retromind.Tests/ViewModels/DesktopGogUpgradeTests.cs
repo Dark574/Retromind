@@ -41,7 +41,7 @@ public sealed class DesktopGogUpgradeTests
             "up_to_date", false, ExistingUpdate: true, RemoteLanguage: " EN "),
         new("107", "Previously verified Linux package in a different language", "linux", "1.0",
             "gog-v2:A4F6F7D5A9DE33E7A42B87FDAE6D72AB8A70F0FB77875283052D3ED4DE4F77F4",
-            "identity_unverified", true, ExistingUpdate: true, VerifiedLanguage: "en",
+            "unknown", true, ExistingUpdate: true, VerifiedLanguage: "en",
             ExistingRevision: "DCFB52DD2C0A8E4A1EC811D08EFB848C2B89B01D178C6C45A6654E61E364DC88",
             RemoteVersion: "2.0", RemoteLanguage: "de")
     ];
@@ -57,7 +57,7 @@ public sealed class DesktopGogUpgradeTests
         WriteHistoricalLibrary(temp);
 
         var firstJobs = await RunDesktopSessionAsync(temp, http, waitForSweep: true);
-        Assert.Equal(Cases.Select(game => game.GameId).Order().ToArray(),
+        Assert.Equal(Cases.Where(game => game.Status != "unknown").Select(game => game.GameId).Order().ToArray(),
             responses.ChecksumRequests.Order().ToArray());
         AssertPublishedLibrary(Assert.Single(await new MediaDataService().LoadAsync()).Items);
 
@@ -190,7 +190,7 @@ public sealed class DesktopGogUpgradeTests
             var item = reloaded[game.ItemId];
             var fields = item.CustomFields;
             Assert.Equal(game.Status, fields.GetValueOrDefault("Store.LastUpdateCheckStatus"));
-            Assert.True(DateTimeOffset.TryParse(fields.GetValueOrDefault("Store.LastUpdateCheckUtc"), out _));
+            Assert.Equal(game.Status != "unknown", DateTimeOffset.TryParse(fields.GetValueOrDefault("Store.LastUpdateCheckUtc"), out _));
             Assert.Equal(game.ExpectedUpdate ? "true" : "false", fields.GetValueOrDefault("Store.UpdateAvailable"));
             Assert.Equal(game.ExpectedRevision, fields.GetValueOrDefault("Store.AvailableRevision"));
             Assert.Equal(game.ExpectedLanguage, fields.GetValueOrDefault("Store.GogVerifiedInstallerLanguage"));

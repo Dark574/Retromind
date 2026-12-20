@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Helpers;
@@ -40,6 +41,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
     private readonly GogInstallService _gogInstallService;
     private readonly string _gameId;
     private readonly GogInstallPlatform? _installedPlatform;
+    private readonly string? _verifiedLanguage;
     private readonly Func<IReadOnlyList<GogDlcCatalogEntry>, bool, CancellationToken, Task<GogDlcInstallBatchResult>>? _installAsync;
     private readonly Action<bool>? _updateAvailabilityChanged;
     private readonly Dictionary<string, GogDlcInstallationState> _installedDlcs;
@@ -155,7 +157,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         IEnumerable<GogDlcInstallationState>? installedDlcs = null,
         Func<IReadOnlyList<GogDlcCatalogEntry>, bool, CancellationToken, Task<GogDlcInstallBatchResult>>? installAsync = null,
         Action<bool>? updateAvailabilityChanged = null,
-        bool keepOfflineInstallers = false, bool canArchiveInstallers = true)
+        bool keepOfflineInstallers = false, bool canArchiveInstallers = true, string? verifiedLanguage = null)
     {
         _gogInstallService = gogInstallService ?? throw new ArgumentNullException(nameof(gogInstallService));
         if (string.IsNullOrWhiteSpace(gameId))
@@ -163,6 +165,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
 
         _gameId = gameId;
         _installedPlatform = installedPlatform;
+        _verifiedLanguage = verifiedLanguage;
         _installAsync = installAsync;
         _updateAvailabilityChanged = updateAvailabilityChanged;
         CanArchiveInstallers = canArchiveInstallers;
@@ -189,14 +192,37 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
         SelectAllFilteredCommand = new RelayCommand(SelectAllFiltered, () => IsInteractionEnabled);
         ClearSelectionCommand = new RelayCommand(ClearSelection, () => IsInteractionEnabled && SelectedCount > 0);
         CloseCommand = new RelayCommand(() => RequestClose?.Invoke());
+        _gogInstallService.OfferObserved += OnOfferObserved;
     }
+
+    private void OnOfferObserved(GogObservedOffer offer) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_disposed || IsLoading || IsInstalling || offer.Product.BaseProductId != _gameId ||
+            offer.Offer.Platform != _installedPlatform ||
+            _verifiedLanguage != null && offer.Offer.Language != _verifiedLanguage ||
+            !_installedDlcs.TryGetValue(offer.Product.Id, out var installed))
+            return;
+        var package = offer.ToPackage();
+        var signature = GogInstallerFingerprint.BuildSignature(package);
+        if (_verifiedLanguage == null && signature != installed.InstalledProviderSignature &&
+            offer.Offer.Language is not ("en" or "neutral")) return;
+        var entry = _allEntries.FirstOrDefault(entry => entry.ProductId == offer.Product.Id);
+        if (entry == null || !entry.ApplyProviderOffer(installed, new(offer.Offer.Platform, package.Version, "")
+            { ProviderSignature = signature }, offer.CheckedAt))
+            return;
+        ApplyFilter();
+        if (_allEntries.Any(entry => entry.HasUpdateAvailable))
+            _updateAvailabilityChanged?.Invoke(true);
+        else if (_allEntries.Where(entry => entry.IsInstalled).All(entry => entry.UpdateState == GogDlcUpdateState.UpToDate))
+            _updateAvailabilityChanged?.Invoke(false);
+    });
 
     private async Task<GogInstallerPackage?> TryResolveDlcIdentityAsync(string productId, GogInstallPlatform platform,
         CancellationToken ct)
     {
         try
         {
-            return await _gogInstallService.ResolveInstallerPackageAsync(productId, platform, ct);
+            return await _gogInstallService.ResolveConfirmedDlcUpdatePackageAsync(productId, _gameId, platform, _verifiedLanguage, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException)
         {
@@ -483,6 +509,7 @@ public partial class GogDlcDialogViewModel : ViewModelBase, IDisposable
             return;
 
         _disposed = true;
+        _gogInstallService.OfferObserved -= OnOfferObserved;
         if (_storePersistence != null)
             _storePersistence.DlcSaveChanged -= OnPendingSaveChanged;
         foreach (var entry in _allEntries)
@@ -505,7 +532,8 @@ public sealed partial class GogDlcCatalogEntry : ObservableObject
     public bool IsInstallableForCurrentPlatform { get; }
     public bool IsSelectionEnabled =>
         IsInstallableForCurrentPlatform && (!IsInstalled || HasUpdateAvailable);
-    public GogDlcInstallerMetadata? CurrentInstallerMetadata { get; }
+    public GogDlcInstallerMetadata? CurrentInstallerMetadata { get; private set; }
+    private DateTimeOffset _offerCheckedAt;
     public GogDlcUpdateState UpdateState { get; private set; }
     public bool HasUpdateAvailable => UpdateState == GogDlcUpdateState.UpdateAvailable;
     private bool _incomplete;
@@ -586,6 +614,20 @@ public sealed partial class GogDlcCatalogEntry : ObservableObject
     {
         if (value && IsSelected)
             IsSelected = false;
+    }
+
+    internal bool ApplyProviderOffer(GogDlcInstallationState installed, GogDlcInstallerMetadata metadata, DateTimeOffset checkedAt)
+    {
+        if (checkedAt < _offerCheckedAt) return false;
+        _offerCheckedAt = checkedAt;
+        CurrentInstallerMetadata = metadata;
+        UpdateState = GogDlcUpdateComparer.Evaluate(installed, metadata);
+        if (!IsSelectionEnabled) IsSelected = false;
+        OnPropertyChanged(nameof(CurrentInstallerMetadata));
+        OnPropertyChanged(nameof(HasUpdateAvailable));
+        OnPropertyChanged(nameof(IsSelectionEnabled));
+        OnPropertyChanged(nameof(StatusText));
+        return true;
     }
 
     public void MarkInstalledAsCurrent(bool hasProviderIdentity = true)

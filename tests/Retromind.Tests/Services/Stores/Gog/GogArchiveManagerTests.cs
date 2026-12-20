@@ -141,7 +141,7 @@ public sealed class GogArchiveManagerTests
     }
 
     [Fact]
-    public async Task CentralUpdateListQueuesSelectedPackagesWithIndependentPublicationPolicy()
+    public async Task ArchiveSearchQueuesOnlyExistingVariantsWithIndependentPublicationPolicy()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11", "22"], ["11"]);
@@ -161,72 +161,31 @@ public sealed class GogArchiveManagerTests
         manager.ToggleQueuePause();
         try
         {
-            var vm = new DownloadUpdatesViewModel(async (_, ct) =>
-            {
-                var overview = await context.Store.LoadOverviewAsync(context.Settings, ct);
-                var comparison = await api.Inventory.CompareArchiveAsync(context.Store, context.Settings, overview, ct: ct);
-                var snapshot = new GogArchiveOfferSnapshot(context.Settings, overview, comparison);
-                var basePlan = Assert.Single(comparison.Variants, variant => variant.ProductId == "11" &&
-                    variant.Status == GogArchiveUpdateStatus.UpdateAvailable).Plan!;
-                var baseDownload = Assert.Single(await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store,
-                    snapshot, [basePlan], ct, updateOnly: true)).Download;
-                return new DownloadUpdateCheck([
-                    new(new MediaItem(), "Orbit", DownloadStore.Gog, "11", baseDownload.ProviderRevision),
-                    new(new MediaItem(), "Another game", DownloadStore.Epic, "33", "latest")
-                ], snapshot);
-            }, async (result, rows, ct) =>
-            {
-                var jobs = await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store, result.Archive!,
-                    rows.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>(), ct, updateOnly: true);
-                var added = 0;
-                foreach (var game in rows.Select(row => row.Game).OfType<InstalledUpdateOffer>())
+            var overview = await context.Store.LoadOverviewAsync(context.Settings);
+            var compared = new List<string>();
+            var result = await api.Inventory.CompareArchiveAsync(context.Store, context.Settings, overview,
+                updateScope: new HashSet<string> { "11", "22" }, productCompared: product =>
                 {
-                    if (await manager.EnqueueAsync(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
-                        added++;
-                }
-                return added + manager.EnqueueArchives(jobs.Select(item => item.Download));
-            });
-            AvaloniaTestDispatcher.EnsureStarted();
-            await UiThreadHelper.InvokeAsync(() => vm.Check.ExecuteAsync(null));
-            Assert.Equal(0, vm.SelectedCount);
-            Assert.False(vm.QueueSelected.CanExecute(null));
-            vm.GameRows[0].Marked = true;
-            Assert.Null(vm.AllGamesMarked);
-            Assert.False(vm.AllArchiveMarked);
-            vm.AllArchiveMarked = true;
-            Assert.Equal(3, vm.SelectedCount);
-            vm.SelectAll.Execute(null);
-            Assert.True(vm.AllGamesMarked);
-            Assert.True(vm.AllArchiveMarked);
-            Assert.Equal(4, vm.SelectedCount);
-            vm.AllGamesMarked = false;
-            var baseRow = Assert.Single(vm.ArchiveRows, row => row.Plan?.ProductId == "11");
-            baseRow.Marked = false;
-            Assert.Equal(1, vm.SelectedCount);
-            var row = Assert.Single(vm.ArchiveRows, row => row.Marked);
-            Assert.Equal("Expansion", row.Title);
-            Assert.Contains("Windows · de · 2", row.Details);
-            await vm.QueueSelected.ExecuteAsync(null);
-            await vm.QueueSelected.ExecuteAsync(null);
-            var item = Assert.Single(manager.Snapshot()).Job;
-            Assert.Equal(DownloadKind.OfflineInstaller, item.Kind);
-            Assert.False(item.InstallRequested);
-            Assert.False(item.Automatic);
-            Assert.Equal("22", item.StoreGameId);
-            Assert.Equal(0, manager.EnqueueArchives([item.ArchiveDownload! with { GroupId = "renamed group" }]));
-
-            baseRow.Marked = true;
-            vm.GameRows[0].Marked = true;
-            await vm.QueueSelected.ExecuteAsync(null);
-            await vm.QueueSelected.ExecuteAsync(null);
+                    var updates = GogArchiveDownloadPlanning.ObservedUpdates(api.Inventory, context.Settings, overview, product).ToArray();
+                    Assert.Single(updates);
+                    Assert.Equal(1, manager.EnqueueArchives(updates));
+                    Assert.Equal(0, manager.EnqueueArchives(updates));
+                    compared.Add(updates[0].Product.Id);
+                    return Task.CompletedTask;
+                });
+            Assert.Equal(GogArchiveComparisonStatus.Complete, result.Status);
+            Assert.Equal(["11", "22"], compared);
             var jobs = manager.Snapshot().Select(entry => entry.Job).ToArray();
-            Assert.Equal(3, jobs.Length);
-            var game = Assert.Single(jobs, job => job.Kind == DownloadKind.Update);
-            var archive = Assert.Single(jobs, job => job.Kind == DownloadKind.OfflineInstaller && job.StoreGameId == "11");
-            Assert.Equal(game.Revision, archive.Revision);
-
-
-
+            Assert.Equal(2, jobs.Length);
+            Assert.All(jobs, job =>
+            {
+                Assert.Equal(DownloadKind.OfflineInstaller, job.Kind);
+                Assert.False(job.InstallRequested);
+                Assert.False(job.Automatic);
+            });
+            var dlc = Assert.Single(jobs, job => job.StoreGameId == "22");
+            Assert.Equal(0, manager.EnqueueArchives([dlc.ArchiveDownload! with { GroupId = "renamed group" }]));
+            Assert.Equal("de", dlc.ArchiveDownload!.Language);
 
             Assert.All(jobs.Where(job => job.Kind == DownloadKind.OfflineInstaller), job =>
                 Assert.Equal(GogArchiveDownloadReason.UpdateVariant, job.ArchiveDownload!.Reason));

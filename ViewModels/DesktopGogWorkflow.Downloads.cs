@@ -200,7 +200,7 @@ internal sealed partial class DesktopGogWorkflow
     private static DownloadOutcome RequireFreshPayload() =>
         new(DownloadState.Queued, DownloadReason.GogPayloadChanged, RedownloadRequired: true);
 
-    private static GogQueuedInstallScope CaptureGogInstallScope(MediaItem item)
+    internal static GogQueuedInstallScope CaptureGogInstallScope(MediaItem item)
     {
         var states = ReadInstalledDlcs(item).OrderBy(state => state.ProductId, StringComparer.Ordinal).ToArray();
         var identity = GogArchiveManifestStore.CheckKey(new

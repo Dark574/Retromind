@@ -410,17 +410,9 @@
                                                    FontWeight="Bold" />
                                     </Border>
 
-                                    <Border Width="14"
-                                            Height="14"
-                                            CornerRadius="7"
-                                            Background="#1E90FF"
-                                            BorderBrush="White"
-                                            BorderThickness="1.5"
-                                            HorizontalAlignment="Left"
-                                            VerticalAlignment="Bottom"
-                                            Margin="8"
-                                            ToolTip.Tip="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).StoreUpdateAvailableBadgeTooltip}"
-                                            IsVisible="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeVisible}}" />
+                                    <ContentControl Theme="{StaticResource StoreUpdateBadge}"
+                                                    ToolTip.Tip="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).StoreUpdateAvailableBadgeTooltip}"
+                                                    IsVisible="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeVisible}}" />
                                     <ContentControl Theme="{StaticResource GogInstallationReadyBadge}"
                                                     ToolTip.Tip="{x:Static p:DownloadStrings.InstallationReadyBadge}"
                                                     AutomationProperties.Name="{x:Static p:DownloadStrings.InstallationReadyBadge}">
@@ -435,6 +427,9 @@
                             </Border>
 
                             <Grid IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}">
+                                <ContentControl Theme="{StaticResource StoreUpdateBadge}"
+                                                ToolTip.Tip="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).StoreUpdateAvailableBadgeTooltip}"
+                                                IsVisible="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeVisible}}" />
                                 <ContentControl Theme="{StaticResource GogInstallationReadyBadge}"
                                                 ToolTip.Tip="{x:Static p:DownloadStrings.InstallationReadyBadge}"
                                                 AutomationProperties.Name="{x:Static p:DownloadStrings.InstallationReadyBadge}">

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
@@ -108,6 +109,70 @@ internal sealed partial class GogArchiveManifestStore
             return component;
         return preparedPackage != null && GogInstallerArchive.GetRevision(preparedPackage) == component.Revision
             ? component with { Installer = GogPreparedInstaller.Capture(preparedPackage) } : null;
+    }
+
+    internal async Task<GogPreparedInstallPlan?> PrepareArchivedUpdateAsync(DownloadSettings selection,
+        GogArchiveDownload order, string baseProduct, GogQueuedInstallScope scope, CancellationToken ct)
+    {
+        if (checks == null || scope.Dlcs.Count > 256 || order.Target != GogArchiveTarget.Capture(selection)) return null;
+        var snapshot = await checks.ReadAsync(order.Target, ct).ConfigureAwait(false);
+        return await Task.Run(() =>
+        {
+            try
+            {
+                using var archive = Open(selection);
+                using var lease = archive.TryExistingLease(exclusive: false, out _);
+                if (lease == null) return null;
+                var manifest = Read(archive, verifyDirectories: false);
+                if (manifest.Status != GogArchiveManifestStatus.Ready) return null;
+                var binding = ObserveCheckBinding(archive);
+                var observations = snapshot.Shards.Where(shard => shard.Account == order.Account)
+                    .SelectMany(shard => shard.Offers.Where(row => binding.Continues(row.Binding ?? shard.OfferBinding)))
+                    .Where(row => row.Platform == order.Platform && row.Language == order.Language &&
+                        row.SucceededAt != null && row.SucceededAt <= DateTimeOffset.UtcNow && row.Revision != null)
+                    .ToLookup(row => row.ProductId, StringComparer.Ordinal);
+                var assignments = manifest.Assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
+                var receiptsByDirectory = new Dictionary<string, List<GogArchivePackageReceipt>>(StringComparer.Ordinal);
+                GogPreparedInstallComponent? Prepare(string product, string? parent)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!assignments.TryGetValue(product, out var assignment) || assignment.BaseProductId != parent ||
+                        observations[product].ToArray() is not [var offer]) return null;
+                    if (!receiptsByDirectory.TryGetValue(assignment.RelativePath, out var receipts))
+                    {
+                        receipts = [];
+                        var issues = new List<GogArchiveReceiptIssue>();
+                        ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, issues, ct);
+                        if (issues.Count != 0) return null;
+                        receiptsByDirectory.Add(assignment.RelativePath, receipts);
+                    }
+                    var matching = receipts.Where(receipt => SameBinding(receipt.Assignment, assignment) &&
+                        receipt.Evidence == GogArchiveReceiptEvidence.Provider && !receipt.HasRemoval &&
+                        receipt.Platform == order.Platform && receipt.Language == order.Language &&
+                        receipt.PackageRevision == offer.Revision)
+                        .OrderByDescending(receipt => receipt.VerifiedUtc).FirstOrDefault();
+                    if (matching == null || product == order.Product.Id && matching.PackageRevision != order.ProviderRevision)
+                        return null;
+                    using var source = ReadSource(selection, matching, ct, pinnedManifest: manifest,
+                        pinnedManifestStamp: archive.Directory.ObserveFile(GogArchiveManifest.FileName));
+                    return CapturePreparedArchive(matching, matching.PayloadRevision);
+                }
+
+                if (Prepare(baseProduct, null) is not { } main) return null;
+                if (scope.Dlcs.Count == 0) return new GogPreparedInstallPlan(1, main);
+                var components = new List<GogPreparedInstallComponent>();
+                foreach (var dlc in scope.Dlcs)
+                {
+                    if (Prepare(dlc.Product, baseProduct) is not { } part) return null;
+                    components.Add(part with { Parent = baseProduct, Title = dlc.Title, Previous = dlc.Previous });
+                }
+                return new GogPreparedInstallPlan(2, main, components.ToArray(), scope.Identity, scope.Target);
+            }
+            catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException)
+            {
+                return null;
+            }
+        }, ct).ConfigureAwait(false);
     }
 
     // Older queue entries have only revisions. A single bound receipt can supply the missing descriptor.

@@ -2747,9 +2747,6 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Updates.Installed" xml:space="preserve">
     <value>Installierte Spiele</value>
   </data>
-  <data name="GogArchive.Updates.Archive" xml:space="preserve">
-    <value>GOG-Offline-Installer</value>
-  </data>
   <data name="GogArchive.Updates.QueueMarked" xml:space="preserve">
     <value>Ausgewählte Updates einreihen</value>
   </data>
@@ -2760,21 +2757,12 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Updates.Progress.EpicCatalog" xml:space="preserve"><value>Epic-Aktualisierungskatalog wird geladen …</value></data>
   <data name="GogArchive.Updates.Progress.EpicGames" xml:space="preserve"><value>Installierte Epic-Spiele werden geprüft …</value></data>
   <data name="GogArchive.Updates.Progress.ItchGames" xml:space="preserve"><value>itch.io-Updates werden geprüft …</value></data>
-  <data name="GogArchive.Updates.Progress.ArchiveMetadata" xml:space="preserve"><value>GOG-Archivmetadaten werden geladen …</value></data>
-  <data name="GogArchive.Updates.Progress.ArchiveLocal" xml:space="preserve"><value>Lokaler GOG-Archivbestand wird geprüft …</value></data>
-  <data name="GogArchive.Updates.Progress.Directories" xml:space="preserve"><value>Geprüfte Verzeichnisse: {0:N0}</value></data>
-  <data name="GogArchive.Updates.LocalResult" xml:space="preserve"><value>Lokales Archiv: {0}</value></data>
-  <data name="GogArchive.Updates.Progress.ArchiveComparison" xml:space="preserve"><value>GOG-Offline-Installer werden verglichen …</value></data>
   <data name="GogArchive.Updates.Progress.Results" xml:space="preserve"><value>Ergebnisse werden aufbereitet …</value></data>
-  <data name="GogArchive.Updates.Progress.Products" xml:space="preserve"><value>{0:N0} von {1:N0} Produkten geprüft · {2:N0} %</value></data>
   <data name="GogArchive.Updates.Progress.Games" xml:space="preserve"><value>{0:N0} von {1:N0} Spielen geprüft · {2:N0} %</value></data>
   <data name="GogArchive.Updates.Progress.Current" xml:space="preserve"><value>Aktuell: {0}</value></data>
   <data name="GogArchive.Updates.Progress.Requests" xml:space="preserve"><value>{0:N0} GOG-Anfragen</value></data>
   <data name="GogArchive.Updates.Progress.Elapsed" xml:space="preserve"><value>Laufzeit {0}</value></data>
   <data name="GogArchive.Updates.Progress.Idle" xml:space="preserve"><value>Seit {0:N0} Sekunden kein neuer Fortschritt</value></data>
-  <data name="GogArchive.Updates.Found" xml:space="preserve">
-    <value>{0} Spielupdates · {1} Installer-Updates</value>
-  </data>
   <data name="GogArchive.Updates.GamesIncomplete" xml:space="preserve">
     <value>Einige installierte Spiele konnten nicht geprüft werden.</value>
   </data>
@@ -2783,9 +2771,6 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   </data>
   <data name="GogArchive.Updates.NoArchiveProducts" xml:space="preserve">
     <value>Im Archiv sind noch keine Produkte registriert.</value>
-  </data>
-  <data name="GogArchive.Updates.QueueConfirm" xml:space="preserve">
-    <value>{0} Spielupdates und {1} Installer-Updates einreihen?</value>
   </data>
   <data name="GogArchive.Picker.Reload" xml:space="preserve">
     <value>GOG-Bibliothek neu laden</value>
@@ -3030,16 +3015,13 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <value>GOG-Metadaten sind derzeit nicht verfügbar.</value>
   </data>
   <data name="GogArchive.Update.Unchecked" xml:space="preserve">
-    <value>Aktualität ungeprüft</value>
+    <value>Ungeprüft</value>
   </data>
   <data name="GogArchive.Update.Current" xml:space="preserve">
     <value>Aktuell</value>
   </data>
   <data name="GogArchive.Update.UpdateAvailable" xml:space="preserve">
     <value>Update verfügbar</value>
-  </data>
-  <data name="GogArchive.Update.Historical" xml:space="preserve">
-    <value>Historisch belegt</value>
   </data>
   <data name="GogArchive.Update.NoInstallerProven" xml:space="preserve">
     <value>Noch nicht verifiziert</value>
@@ -4476,7 +4458,6 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="Downloads.Reason.ItchArchiveAssociationConflict" xml:space="preserve">
     <value>Das Paket ist bereits an diesem Pfad oder mit einer anderen Zuordnung registriert. Prüfe den vorhandenen Archiveintrag.</value>
   </data>
-  <data name="GogArchive.Update.Stale" xml:space="preserve"><value>Früherer Abgleich ist veraltet</value></data>
   <data name="GogArchive.Manager.LocalPartlyStale" xml:space="preserve"><value>Einige lokale Prüfergebnisse sind veraltet.</value></data>
   <data name="GogArchive.Manager.LocalScopedResults" xml:space="preserve"><value>Lokale Ergebnisse für geprüfte Ordner</value></data>
   <data name="GogArchive.Manager.LocalResultStale" xml:space="preserve"><value>Lokales Prüfergebnis veraltet</value></data>
@@ -4568,9 +4549,6 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="GogArchive.Presentation.Unchecked" xml:space="preserve">
     <value>Ungeprüft</value>
   </data>
-  <data name="GogArchive.Presentation.Stale" xml:space="preserve">
-    <value>Veraltet</value>
-  </data>
   <data name="GogArchive.Presentation.Error" xml:space="preserve">
     <value>Fehler</value>
   </data>
@@ -4597,12 +4575,6 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   </data>
   <data name="GogArchive.Presentation.Unassigned" xml:space="preserve">
     <value>Nicht zugeordnet</value>
-  </data>
-  <data name="GogArchive.Presentation.SomeUpdates" xml:space="preserve">
-    <value>Update +…</value>
-  </data>
-  <data name="GogArchive.Presentation.Mixed" xml:space="preserve">
-    <value>Gemischt</value>
   </data>
   <data name="GogArchive.Presentation.MultipleVersions" xml:space="preserve">
     <value>Mehrere</value>
@@ -5422,4 +5394,32 @@ Zielordner
   <data name="GogArchive.Delete.ReadFailure" xml:space="preserve"><value>Die aktuellen Dateiinformationen konnten nicht gelesen werden. Prüfe das Archivmedium und versuche es erneut.</value></data>
   <data name="GogArchive.Delete.Ambiguous" xml:space="preserve"><value>Die Dateizuordnung ist nicht eindeutig. Prüfe die Zuordnung der ausgewählten Dateien vor dem Löschen.</value></data>
   <data name="GogArchive.Delete.UnsafeEntry" xml:space="preserve"><value>Die Auswahl enthält eine Verknüpfung oder einen unsicheren Archiveintrag. Wähle eine reguläre Datei innerhalb des Archivs.</value></data>
+  <data name="GogArchive.Updates.SearchProduct" xml:space="preserve">
+    <value>Nach GOG-Updates suchen</value>
+  </data>
+  <data name="GogArchive.Updates.ArchiveHint" xml:space="preserve">
+    <value>Updates archivierter GOG-Varianten werden automatisch in die Download-Warteschlange aufgenommen.</value>
+  </data>
+  <data name="GogArchive.Updates.ArchiveStarting" xml:space="preserve">
+    <value>Suche nach GOG-Updates …</value>
+  </data>
+  <data name="GogArchive.Updates.ArchiveProgress" xml:space="preserve">
+    <value>{0} von {1} Produkten · {2} Updates gefunden · {3} eingereiht · {4} fehlgeschlagen</value>
+  </data>
+  <data name="GogArchive.Updates.ArchiveSummary" xml:space="preserve">
+    <value>{0} Produkte geprüft · {1} Updates gefunden · {2} eingereiht · {3} Prüfungen fehlgeschlagen</value>
+  </data>
+  <data name="GogArchive.Updates.ArchiveCancelled" xml:space="preserve">
+    <value>Suche abgebrochen.</value>
+  </data>
+  <data name="GogArchive.Updates.DlcAvailable" xml:space="preserve">
+    <value>DLC-Update verfügbar</value>
+  </data>
+  <data name="GogArchive.Updates.QueueGames" xml:space="preserve">
+    <value>{0} Spielupdates zur Warteschlange hinzufügen?</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckFailed" xml:space="preserve">
+    <value>Letzte Anbieterprüfung fehlgeschlagen {0:g}</value>
+  </data>
+  <data name="GogArchive.Updates.FoundGames" xml:space="preserve"><value>{0} Spielupdates</value></data>
 </root>

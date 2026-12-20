@@ -94,10 +94,26 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
     {
         if (_disposed || ReferenceEquals(_presence, presence)) return;
         _presence = presence;
+        foreach (var variant in Variants)
+            variant.RefreshPresence(presence);
         if (!IsQueueing)
             RefilterProducts();
         Refresh();
     }
+    internal void ObserveOffer(GogObservedOffer offer)
+    {
+        if (_disposed || _offers == null || !ReferenceEquals(_offers.Comparison.AccountGeneration, offer.Account))
+            return;
+        _loadedOffers.Remove(offer.Product.Id);
+        if (SelectedProduct?.Product.Id != offer.Product.Id) return;
+        foreach (var variant in Variants)
+            if (variant.Plan is { } plan && plan.Offer.Platform == offer.Offer.Platform &&
+                plan.Offer.Language == offer.Offer.Language &&
+                GogArchiveOfferBasis.Revision(plan.ProductId, plan.Offer) != GogArchiveOfferBasis.Revision(plan.ProductId, offer.Offer))
+                variant.Invalidate();
+        Refresh();
+    }
+
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public IReadOnlyList<ProductOption> Products { get => _products; private set => SetProperty(ref _products, value); }
     public string ProductCount => string.Format(GogArchiveStrings.Get("Picker.ProductCount", "{0:N0} of {1:N0} products"),
@@ -222,6 +238,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
                 Variants = next.Comparison.Variants.Where(variant => variant.ProductId == id)
                     .OrderBy(variant => variant.Platform).ThenBy(variant => variant.Language, StringComparer.Ordinal)
                     .Select(variant => new Variant(variant)).ToArray();
+                foreach (var variant in Variants) variant.RefreshPresence(_presence);
             }
             Status = next == null ? GogArchiveStrings.Get("Queue.DestinationUnavailable", "The archive destination needs review.")
                 : GogArchiveStrings.Get("Comparison." + next.Comparison.Status, next.Comparison.Status.ToString());
@@ -347,8 +364,8 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
     private static string StatusLabel(GogArchivePresenceState state) => GogArchiveStrings.Get("Presence." + state, state.ToString());
 
     private GogArchiveUpdatePlan? SelectedDownload =>
-        SelectedVariant is { Plan: { } plan } variant && (variant.ProviderStatus != GogArchiveUpdateStatus.Current ||
-            _offers is not { } offers || !_presence.Matches(offers.Overview) || !_presence.HasCompleteOffer(plan)) ? plan : null;
+        SelectedVariant is { Plan: { } plan, IsObsolete: false } &&
+            (_offers is not { } offers || !_presence.Matches(offers.Overview) || !_presence.HasCompleteOffer(plan)) ? plan : null;
 
     private async Task QueueAsync(CancellationToken ct)
     {
@@ -400,20 +417,39 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         public string Presence { get; }
     }
 
-    public sealed class Variant
+    public sealed class Variant : ViewModelBase
     {
         internal Variant(GogArchiveVariantComparison result)
         {
             ProviderStatus = result.Status;
             Plan = result.Plan?.Offer.GroupId is { Length: > 0 } ? result.Plan : null;
             Name = $"{result.Platform} · {result.Language} · {result.CurrentVersion}".Trim(' ', '·');
-            Status = result.Status == GogArchiveUpdateStatus.Current
-                ? GogArchiveStrings.Get("Picker.OfferMatchesReceipt", "GOG offer matches the package receipt")
-                : GogArchiveStrings.Get("Update." + result.Status, result.Status.ToString());
+            _status = DisplayStatus(result.Status);
         }
         internal GogArchiveUpdateStatus ProviderStatus { get; }
         internal GogArchiveUpdatePlan? Plan { get; }
         public string Name { get; }
-        public string Status { get; }
+        private string _status;
+        public string Status { get => _status; private set => SetProperty(ref _status, value); }
+        internal bool IsObsolete { get; private set; }
+
+        internal void RefreshPresence(GogArchivePresence presence)
+        {
+            if (!IsObsolete)
+                Status = DisplayStatus(Plan is { } plan && presence.HasCompleteOffer(plan)
+                    ? GogArchiveUpdateStatus.Current : ProviderStatus);
+        }
+
+        internal void Invalidate()
+        {
+            IsObsolete = true;
+            Status = GogArchiveStrings.Get("Queue.DestinationUnavailable", "The installer offer needs review.");
+        }
+
+        private static string DisplayStatus(GogArchiveUpdateStatus status)
+        {
+            var display = GogArchiveInventoryViewModel.DisplayOfferStatus(status);
+            return GogArchiveStrings.Get("Update." + display, display.ToString());
+        }
     }
 }

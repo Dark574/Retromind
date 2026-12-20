@@ -36,16 +36,14 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             var basis = new GogArchiveOfferBasis(overview);
             var now = DateTimeOffset.UtcNow;
-            var maxAge = TimeSpan.FromHours((int)DownloadSettings.NormalizeGogUpdateInterval(settings.GogUpdateCheckInterval));
             var current = overview.CheckBinding;
             var offers = data.Shards.SelectMany(shard => shard.Offers.Select(row =>
                 {
                     var stored = row.Binding ?? shard.OfferBinding;
-                    var historical = account == null || account != shard.Account || current?.Continues(stored) != true;
-                    var expired = historical || now - row.AttemptedAt >= maxAge || row.AttemptedAt > now;
-                    var display = expired ? row : basis.RecognizePublishedOffer(row, presence);
-                    return new StoredOffer(display, expired ||
-                        (display == row ? !basis.IsCurrent(row, presence, stored) : !basis.IsCurrent(display, presence)), historical);
+                    var historical = account != null && account != shard.Account || current?.Continues(stored) != true;
+                    var invalid = historical || row.AttemptedAt > now;
+                    var display = invalid ? row : basis.RecognizePublishedOffer(row, presence);
+                    return new StoredOffer(display, invalid || display.Status == GogArchiveUpdateStatus.Unchecked, historical);
                 }))
                 .DistinctBy(row => (row.Observation.ProductId, row.Observation.Platform, row.Observation.Language))
                 .ToLookup(row => row.Observation.ProductId, StringComparer.Ordinal);
@@ -84,6 +82,37 @@ public sealed partial class GogArchiveInventoryViewModel
             RefreshLocalArchiveCheck();
             RebuildOverview();
         }
+    }
+
+    private async Task ReloadOfferChecksAsync(DownloadSettings settings, GogArchiveOverview overview, IReadOnlySet<string> products)
+    {
+        if (_inventory.CheckStore is not { } store || products.Count == 0) return;
+        var generation = _inventory.ComparisonAccountGeneration;
+        var account = _inventory.ArchiveAccount(generation);
+        var previous = _storedChecks;
+        if (!ReferenceEquals(previous.AccountGeneration, generation))
+        {
+            await ReloadStoredChecksAsync(settings, overview, CancellationToken.None);
+            return;
+        }
+        var presence = InstallerPresence;
+        var updated = await Task.Run(() =>
+        {
+            var basis = new GogArchiveOfferBasis(overview);
+            return store.ReadOffers(GogArchiveTarget.Capture(settings), products, account).Select(row =>
+            {
+                var invalid = overview.CheckBinding?.Continues(row.Binding) != true || row.AttemptedAt > DateTimeOffset.UtcNow;
+                var display = invalid ? row : basis.RecognizePublishedOffer(row, presence);
+                return new StoredOffer(display, invalid || display.Status == GogArchiveUpdateStatus.Unchecked, invalid);
+            }).ToArray();
+        });
+        if (_disposed || !ReferenceEquals(overview, _overview) || settings != ConfirmedSelectionFor(Root) ||
+            !ReferenceEquals(generation, _inventory.ComparisonAccountGeneration))
+            return;
+        _storedChecks = _storedChecks with { Offers = _storedChecks.Offers.SelectMany(group => group)
+            .Where(offer => !products.Contains(offer.Observation.ProductId)).Concat(updated)
+            .ToLookup(offer => offer.Observation.ProductId, StringComparer.Ordinal) };
+        RebuildOverview(products);
     }
 
     private string StoredIntegrityText(GogArchivePackageReceipt receipt)

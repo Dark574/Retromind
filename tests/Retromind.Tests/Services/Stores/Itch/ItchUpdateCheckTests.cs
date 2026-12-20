@@ -197,7 +197,7 @@ public sealed class ItchUpdateCheckTests
             itch: new DesktopItchWorkflow(workspace, provider, null, null!, null!));
         workflow.SetExcluded(item, true);
         Assert.True(CustomFieldKeyHelper.IsExcludedFromAutomaticUpdates(item.CustomFields));
-        var model = new DownloadUpdatesViewModel(async (_, ct) => new([], null, ItchChecks:
+        var model = new DownloadUpdatesViewModel(async (_, ct) => new([], ItchChecks:
             (await workflow.CheckItchUpdatesAsync([item], force: true, ct)).Concat([
                 new ItchUpdateCheckRow("A different game", new(ItchUpdateState.Available, 44, 45))]).ToArray()),
             (_, _, _) => throw new InvalidOperationException("itch.io detection queued an update."));

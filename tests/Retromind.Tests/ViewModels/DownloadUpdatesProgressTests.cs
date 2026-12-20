@@ -38,14 +38,7 @@ public sealed class DownloadUpdatesProgressTests
             Assert.True(vm.SearchProgress!.Indeterminate);
             Assert.Empty(vm.SearchProgress.Counts);
 
-            report.Report(new(DownloadUpdatePhase.ArchiveLocal, 525, Title: "Project Zomboid"));
-            await UntilAsync(() => vm.SearchProgress?.Phase == GogArchiveStrings.Get("Updates.Progress.ArchiveLocal", ""));
-            Assert.True(vm.SearchProgress!.Indeterminate);
-            Assert.Contains("525", vm.SearchProgress.Counts);
-            Assert.Contains("Project Zomboid", vm.SearchProgress.Current);
-            Assert.DoesNotContain("GOG requests", vm.SearchProgress.Activity);
-
-            var archive = new DownloadUpdateProgress(DownloadUpdatePhase.ArchiveComparison, 526, 862, "Project Zomboid", 548);
+            var archive = new DownloadUpdateProgress(DownloadUpdatePhase.EpicGames, 526, 862, "Project Zomboid", 548);
             await Task.Run(() => report.Report(archive));
             await UntilAsync(() => vm.SearchProgress?.Percent == 61);
             var known = vm.SearchProgress!;
@@ -68,10 +61,9 @@ public sealed class DownloadUpdatesProgressTests
             Assert.Empty(vm.SearchProgress!.Waiting);
             Assert.Equal(61, vm.SearchProgress.Percent);
 
-            outcome.SetResult(new([], null, GamesIncomplete: true, ArchiveStatus: "synthetic 429"));
+            outcome.SetResult(new([], GamesIncomplete: true));
             await task;
             Assert.Null(vm.SearchProgress);
-            Assert.Equal("synthetic 429", vm.ArchiveStatus);
             Assert.Contains(GogArchiveStrings.Get("Updates.GamesIncomplete", ""), vm.Status);
             report.Report(archive with { Checked = 861 });
             await Task.Delay(150);
@@ -88,8 +80,7 @@ public sealed class DownloadUpdatesProgressTests
     [InlineData("GogGames", false)]
     [InlineData("EpicCatalog", false)]
     [InlineData("ItchGames", true)]
-    [InlineData("ArchiveLocal", false)]
-    [InlineData("ArchiveComparison", true)]
+    [InlineData("EpicGames", true)]
     public Task CancelAndCloseStopOldReports(string phase, bool close) => OnUi(async () =>
     {
         var activePhase = Enum.Parse<DownloadUpdatePhase>(phase);
@@ -101,7 +92,7 @@ public sealed class DownloadUpdatesProgressTests
             if (++count == 2)
             {
                 progress.Report(new(DownloadUpdatePhase.GogGames, 0, 1, "New search"));
-                return Task.FromResult(new DownloadUpdateCheck([], null));
+                return Task.FromResult(new DownloadUpdateCheck([]));
             }
             progress.Report(new(activePhase));
             started.SetResult((progress, ct));
@@ -120,9 +111,9 @@ public sealed class DownloadUpdatesProgressTests
             Assert.True(token.IsCancellationRequested);
             Assert.Null(vm.SearchProgress);
             await Task.Run(() => report.Report(new(DownloadUpdatePhase.Results)));
-            settle.SetResult(new([], null, ArchiveStatus: "Late result"));
+            settle.SetResult(new([], GamesIncomplete: true));
             await task;
-            Assert.Empty(vm.ArchiveStatus);
+            Assert.Contains(GogArchiveStrings.Get("Cancelled", "Check cancelled."), vm.Status);
             Assert.False(vm.Busy);
             Assert.Equal(!close, vm.Check.CanExecute(null));
             if (!close)
@@ -149,7 +140,7 @@ public sealed class DownloadUpdatesProgressTests
     [InlineData("missing", 0)]
     [InlineData("unreachable", 0)]
     [InlineData("disabled", 0)]
-    public async Task CentralSearchUsesArchiveEvidenceWithoutAddingRequests(string scenario, int count)
+    public async Task SeparateArchiveSearchUsesArchiveEvidenceWithoutAddingRequests(string scenario, int count)
     {
         using var root = new TemporaryDirectory();
         var ids = Enumerable.Range(10000, count).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
@@ -181,87 +172,62 @@ public sealed class DownloadUpdatesProgressTests
             {
                 Headers = { RetryAfter = new RetryConditionHeaderValue(retryAt) }
             };
-        var updates = new ConcurrentQueue<DownloadUpdateProgress>();
+        var updates = new ConcurrentQueue<GogArchiveComparisonProgress>();
         if (count > 0)
             api.BeforeRequest = async (path, ct) =>
             {
                 if (path == "/products/10000")
                 {
                     // This report must already exist before the first potentially slow product response.
-                    Assert.Contains(updates, update => update is { Checked: 0, Requests: 3, Title: "Product 10000" });
+                    Assert.Contains(updates, update => update is { ProductsCompared: 0, Requests: 3, ProductTitle: "Product 10000" });
                     await Task.Delay(150, ct);
                 }
             };
 
-        var workspace = new DesktopStoreWorkspace(new() { Downloads = settings },
-            () => null, () => null, () => [], () => false, () => false, _ => { }, _ => null, _ => null,
-            () => Task.FromResult(true), () => { }, () => { }, () => { }, _ => Task.CompletedTask, (_, _) => Task.CompletedTask);
-        var health = new LibraryHealthService(root.RootPath, root.GetPath("Library"), savedChecks);
-        var workflow = new DesktopDownloadWorkflow(workspace, null!, null!, null!, null!, new RecordingErrorService(), api.Inventory, health);
-        var observer = new InlineProgress<DownloadUpdateProgress>(updates.Enqueue);
+        var observer = new InlineProgress<GogArchiveComparisonProgress>(updates.Enqueue);
         var before = api.MetadataRequests;
-        await OnUi(async () =>
+        var overview = await store.LoadOverviewAsync(settings);
+        if (!overview.CanCompare)
         {
-            var result = await workflow.CheckUpdatesAsync(observer, default);
-            Assert.Empty(result.Games);
-            Assert.Empty(result.ItchChecks!);
-            var isLocalAvailable = scenario is not ("disabled" or "unreachable");
-            if (isLocalAvailable)
-            {
-                var local = Assert.IsType<GogArchiveLocalCheck>(result.LocalArchive);
-                Assert.Equal(GogArchiveLocalStatus.Complete, local.Status);
-                Assert.Equal(count, local.ProductCount);
-                Assert.Equal(count + 1, updates.Last(update => update.Phase == DownloadUpdatePhase.ArchiveLocal).Checked);
-                var restored = await new GogArchiveCheckStore(root.RootPath).ReadAsync(GogArchiveTarget.Capture(settings), default);
-                Assert.Equal(count, restored.Local!.Observation!.Products.Length);
-            }
-            if (count == 0)
-            {
-                Assert.Equal(scenario == "disabled" ? [] : scenario == "unreachable" ? [DownloadUpdatePhase.ArchiveMetadata] :
-                    [DownloadUpdatePhase.ArchiveMetadata, DownloadUpdatePhase.ArchiveLocal], updates.Select(p => p.Phase).Distinct());
-                Assert.Null(result.Archive);
-                Assert.Equal(before, api.MetadataRequests);
-                if (scenario == "unreachable")
-                    Assert.Equal(GogArchiveLocalStatus.Unavailable, result.LocalArchive!.Status);
-                return;
-            }
-
-            var snapshots = updates.ToArray();
-            Assert.Equal(new[] { DownloadUpdatePhase.ArchiveMetadata, DownloadUpdatePhase.ArchiveLocal, DownloadUpdatePhase.ArchiveComparison },
-                snapshots.Select(value => value.Phase).Distinct());
-            if (scenario == "offline")
-            {
-                Assert.Equal(before, api.MetadataRequests);
-                Assert.Null(result.Archive);
-                Assert.Contains(GogArchiveStrings.Get("Comparison.SignInRequired", ""), result.ArchiveStatus);
-                return;
-            }
-            var done = snapshots[^1];
-            Assert.Equal(count, done.Total);
-            Assert.Equal(api.MetadataRequests - before, done.Requests);
-            if (scenario == "limited")
-            {
-                Assert.Equal(0, done.Checked);
-                Assert.Equal("Product 10000", done.Title);
-                Assert.Equal(3, done.Requests);
-                Assert.Null(result.Archive);
-                Assert.Contains(GogArchiveStrings.Get("Comparison.RateLimited", ""), result.ArchiveStatus);
-                Assert.Contains(string.Format(GogArchiveStrings.Get("ComparisonRetryAfter", ""), retryAt.ToLocalTime()),
-                    result.ArchiveStatus);
-                var previous = api.MetadataRequests;
-                await workflow.CheckUpdatesAsync(observer, default);
-                Assert.Equal(previous, api.MetadataRequests);
-                return;
-            }
-
-            Assert.Equal(scenario == "large" ? GogArchiveComparisonStatus.Partial : GogArchiveComparisonStatus.Complete,
-                result.Archive!.Comparison.Status);
-            Assert.Equal(count, done.Checked);
-            Assert.Null(done.Title);
-            Assert.Equal(count + 2, done.Requests);
-            Assert.Equal(ids, api.RequestPaths.Where(path => path.StartsWith("/products/", StringComparison.Ordinal))
-                .Select(path => path["/products/".Length..]));
-        });
+            Assert.Equal(0, count);
+            Assert.Equal(before, api.MetadataRequests);
+            return;
+        }
+        if (count == 0)
+        {
+            Assert.Empty(overview.Manifest.Assignments);
+            Assert.Equal(before, api.MetadataRequests);
+            return;
+        }
+        var result = await api.Inventory.CompareArchiveAsync(store, settings, overview,
+            progress: observer, productCompared: _ => Task.CompletedTask);
+        if (scenario == "offline")
+        {
+            Assert.Equal(GogArchiveComparisonStatus.SignInRequired, result.Status);
+            Assert.Equal(before, api.MetadataRequests);
+            return;
+        }
+        var done = updates.Last();
+        Assert.Equal(count, done.ProductsToCompare);
+        Assert.Equal(api.MetadataRequests - before, done.Requests);
+        if (scenario == "limited")
+        {
+            Assert.Equal(0, done.ProductsCompared);
+            Assert.Equal("Product 10000", done.ProductTitle);
+            Assert.Equal(3, done.Requests);
+            Assert.Equal(GogArchiveComparisonStatus.RateLimited, result.Status);
+            Assert.NotNull(result.RetryAt);
+            var previous = api.MetadataRequests;
+            await api.Inventory.CompareArchiveAsync(store, settings, overview);
+            Assert.Equal(previous, api.MetadataRequests);
+            return;
+        }
+        Assert.Equal(scenario == "large" ? GogArchiveComparisonStatus.Partial : GogArchiveComparisonStatus.Complete, result.Status);
+        Assert.Equal(count, done.ProductsCompared);
+        Assert.Null(done.ProductTitle);
+        Assert.Equal(count + 2, done.Requests);
+        Assert.Equal(ids, api.RequestPaths.Where(path => path.StartsWith("/products/", StringComparison.Ordinal))
+            .Select(path => path["/products/".Length..]));
     }
 
     private static Task<int> NeverQueue(DownloadUpdateCheck _, IReadOnlyList<DownloadUpdatesViewModel.Row> __, CancellationToken ct) =>

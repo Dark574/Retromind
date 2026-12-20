@@ -9,6 +9,9 @@ public static class GogArchiveStrings
     public static string Get(string key, string fallback) =>
         Strings.ResourceManager.GetString("GogArchive." + key, Strings.Culture) ?? fallback;
 
+    public static string SearchProductUpdates => Get("Updates.SearchProduct", "Check for GOG updates");
+    public static string ArchiveUpdateHint => Get("Updates.ArchiveHint", "Updates for archived GOG variants are added to the download queue automatically.");
+
     public static string OverviewInstallerSets => Get("Manager.InstallerSets", "Installer sets");
     public static string RevokeAutomaticRemoval => Get("Original.RevokeAutomaticRemoval", "Revoke removal approval");
     public static string CleanupAll => Get("Cleanup.All", "All cleanup statuses");
@@ -65,7 +68,6 @@ public static class GogArchiveStrings
     public static string Updates => Get("Updates.Title", "Updates");
     public static string SearchUpdates => Get("Updates.Search", "Check for updates");
     public static string InstalledUpdates => Get("Updates.Installed", "Installed games");
-    public static string ArchiveUpdates => Get("Updates.Archive", "GOG offline installers");
     public static string QueueMarkedSelection => Get("Updates.QueueMarked", "Queue selected updates");
     public static string ReloadCatalog => Get("Picker.Reload", "Reload GOG library");
     public static string HideArchivedGames => Get("Picker.HideArchivedGames", "Hide games with complete local sets");

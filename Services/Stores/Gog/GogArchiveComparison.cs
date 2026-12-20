@@ -24,6 +24,7 @@ internal sealed record GogArchiveVariantComparison(string ProductId, GogInstallP
 {
     internal GogArchiveOffer? ObservedOffer { get; init; }
     internal string? MatchingGeneration { get; init; }
+    internal DateTimeOffset? CheckedAt { get; init; }
 }
 internal sealed record GogArchiveComparisonMetrics(int LibraryRequests, int OwnershipRequests, int ProductRequests,
     int DownlinkRequests, int ChecksumRequests, TimeSpan Elapsed)

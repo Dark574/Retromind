@@ -66,7 +66,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public int MatchingArchiveProducts => OverviewProducts.Count(row => row.Registered);
     public string ArchiveTotals => Format("Manager.RegisteredTotal", "Registered products {0:N0}", RegisteredArchiveProducts + ItchArchiveProducts + _localProducts.Count) + " · " +
         (_overviewProducts.Any(row => row.Variants.Any(variant =>
-                variant.Status is not (GogArchiveUpdateStatus.Unchecked or GogArchiveUpdateStatus.Stale)))
+                variant.Status != GogArchiveUpdateStatus.Unchecked))
             ? Format("Manager.UpdatesKnown", "Known installer variant updates {0:N0}", KnownArchiveUpdates)
             : GogArchiveStrings.Get("Manager.UpdatesUnknown", "Installer variant updates not checked"));
     public string LocalTotals => LocalArchive != null || AffectedArchiveProducts != 0 || ArchiveProblemCount != 0
@@ -163,6 +163,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void ConfigureArchiveManager(Action<string?, GogArchiveOfferSnapshot?>? download)
     {
+        InitializeArchiveUpdates();
         RunLocalArchiveCheck = new AsyncRelayCommand(RunLocalArchiveCheckAsync, () => !_disposed && !IsTargetLocked &&
             _libraryHealth != null && LatestLocalAttempt?.Status != GogArchiveLocalStatus.Running &&
             ConfirmedSelectionFor(Root) is { } selection && GogArchiveTarget.Capture(selection).IsConfirmed);
@@ -301,6 +302,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ArchiveSetupNotice));
         RefreshIntegrityPresentation();
         DownloadInstaller?.NotifyCanExecuteChanged();
+        RefreshArchiveUpdateCommands();
         RefreshItchCommands();
     }
 
@@ -407,6 +409,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(SelectedProof));
         OnPropertyChanged(nameof(SelectedArchiveSize));
         OnPropertyChanged(nameof(SelectedProductGog));
+        OnPropertyChanged(nameof(SelectedProductOfferChecks));
         OnPropertyChanged(nameof(SelectedProductLocal));
         OnPropertyChanged(nameof(SelectedActionNotice));
         OnPropertyChanged(nameof(SelectedProductPath));
@@ -452,9 +455,20 @@ public sealed partial class GogArchiveInventoryViewModel
                 continue;
             var parent = family.FirstOrDefault(row => row.Id == family.Key);
             var children = members.Where(row => row.Id != family.Key).ToArray();
-            var expanded = discoveryFilter ? !_collapsedFilteredFamilies.Contains(family.Key) : _expandedFamilies.Contains(family.Key);
+            var expanded = StatusFilter?.Key == "UpdateAvailable" || (discoveryFilter ? !_collapsedFilteredFamilies.Contains(family.Key) : _expandedFamilies.Contains(family.Key));
             if (parent != null)
-                rows.Add(BuildRow(parent, children.Length > 0, expanded, false, !found.Contains(parent.Id)));
+            {
+                var row = BuildRow(parent, children.Length > 0, expanded, false, !found.Contains(parent.Id));
+                if (!expanded && !historical && children.Length != 0 &&
+                    !parent.Variants.Any(variant => variant.Status == GogArchiveUpdateStatus.UpdateAvailable))
+                {
+                    if (children.Any(child => child.Variants.Any(variant => variant.Status == GogArchiveUpdateStatus.UpdateAvailable)))
+                        row.SetDlcUpdate(children);
+                    else if (family.Any(member => member.Variants.Any(variant => variant.Status != GogArchiveUpdateStatus.Current)))
+                        row.SetFamilyUnchecked(children);
+                }
+                rows.Add(row);
+            }
             if (parent == null || expanded)
                 rows.AddRange(children.Select(child => BuildRow(child, false, false, parent != null, false)));
         }
@@ -502,6 +516,24 @@ public sealed partial class GogArchiveInventoryViewModel
             StatusDetails = display == null ? OfferStatus : LocalStatus + Environment.NewLine + display.Details;
         }
 
+        internal void SetDlcUpdate(IEnumerable<OverviewProductRow> children)
+        {
+            ShortOfferStatus = GogArchiveStrings.Get("Updates.DlcAvailable", "DLC update available");
+            OfferAttention = true;
+            AppendChildDetails(children);
+        }
+
+        internal void SetFamilyUnchecked(IEnumerable<OverviewProductRow> children)
+        {
+            ShortOfferStatus = ShortOffer(GogArchiveUpdateStatus.Unchecked).Text;
+            OfferAttention |= children.Any(child => child.Variants.Any(variant => variant.HasProviderError));
+            AppendChildDetails(children);
+        }
+
+        private void AppendChildDetails(IEnumerable<OverviewProductRow> children) =>
+            StatusDetails += Environment.NewLine + string.Join(Environment.NewLine, children.Select(child =>
+                child.Title + " · " + string.Join(" · ", child.Variants.Select(variant => variant.Details))));
+
         public OverviewProductRow Product { get; }
         public ImportColumnLayout Columns { get; }
         public string Title { get; }
@@ -509,13 +541,13 @@ public sealed partial class GogArchiveInventoryViewModel
         public string PlatformDetails { get; }
         public string Version { get; }
         public string VersionDetails { get; }
-        public string ShortOfferStatus { get; }
+        public string ShortOfferStatus { get; private set; }
         public string ShortLocalStatus { get; }
-        public bool OfferAttention { get; }
+        public bool OfferAttention { get; private set; }
         public bool LocalAttention { get; }
         public string OfferStatus { get; }
         public string LocalStatus { get; }
-        public string StatusDetails { get; }
+        public string StatusDetails { get; private set; }
         public bool IsContext { get; }
         public bool HasChildren { get; }
         public string Indicator { get; }

@@ -100,6 +100,10 @@ public sealed partial class GogArchiveDownloadTests
                 [update.Plan!], default, updateOnly: true)).Download;
             Assert.Equal(GogArchiveDownloadReason.UpdateVariant, planned.Reason);
         }
+        // The explicit picker performs a new successful provider comparison.
+        // Subsequent publication, cleanup and reopening must keep that actual time.
+        checkedAt = Assert.Single(cache.ReadOffers(target, new HashSet<string> { product }),
+            offer => offer.Platform == GogInstallPlatform.Linux).AttemptedAt;
         Assert.Equal(previous.GenerationId, Assert.Single(planned.Generations));
 
         Assert.Equal(settings.GogCleanupConsent, planned.CleanupConsent);

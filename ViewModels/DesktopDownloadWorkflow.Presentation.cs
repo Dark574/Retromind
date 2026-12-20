@@ -168,7 +168,8 @@ internal sealed partial class DesktopDownloadWorkflow
             message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false),
             InstallOfflineAdditional is { } additional ? (store, key) => additional(dialog, store, key) : null);
         ApplyLocalCheck(model, showLocalCheck);
-        model.SetKnownArchiveUpdates(_knownArchiveUpdates);
+        model.ConfigureArchiveUpdates(StartArchiveUpdates, () => _archiveUpdateCancellation?.Cancel());
+        model.SetArchiveUpdateProgress(_archiveUpdateCancellation != null, _archiveUpdateText);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gameArchiveWindow, dialog))

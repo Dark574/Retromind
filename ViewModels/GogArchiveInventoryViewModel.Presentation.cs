@@ -41,7 +41,14 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public string SelectedArchiveSize => SelectedOverviewProduct?.ArchiveSize ?? string.Empty;
 
-    public string SelectedProductGog => SelectedArchiveRow?.ShortOfferStatus ?? string.Empty;
+    public string SelectedProductGog => SelectedOverviewProduct is { } product
+        ? SummarizeOffers(product.Variants).Text : string.Empty;
+
+    public string SelectedProductOfferChecks => SelectedOverviewProduct is { } product
+        ? string.Join(Environment.NewLine, product.Variants.Select(variant => product.HasMultipleOffers
+            ? variant.Variant + " · " + variant.StatusLabel + (variant.CheckSummary.Length == 0 ? "" : " · " + variant.CheckSummary)
+            : variant.CheckSummary).Where(text => text.Length != 0))
+        : string.Empty;
 
     public string SelectedProductLocal => SelectedArchiveRow?.ShortLocalStatus ?? string.Empty;
 
@@ -74,9 +81,6 @@ public sealed partial class GogArchiveInventoryViewModel
                 variant.Language == installer.Language).Take(2).ToArray();
             if (offers is not [var offer])
                 return product.HasMultipleOffers ? Label("OfferUnknown", "Unknown") : string.Empty;
-            if (offer.Status == GogArchiveUpdateStatus.Current && offer.PreferredGeneration is { } current &&
-                installer.Receipt is { } receipt && receipt.GenerationId != current)
-                return Label("Historical", "Older version") + " · " + offer.Variant;
             return product.HasMultipleOffers ? offer.ShortStatus.Text + " · " + offer.Variant : string.Empty;
         }
     }
@@ -134,36 +138,29 @@ public sealed partial class GogArchiveInventoryViewModel
 
     internal readonly record struct ShortStatus(string Text, bool Attention = false);
 
-    internal static ShortStatus ShortOffer(GogArchiveUpdateStatus status) => status switch
+    internal static ShortStatus ShortOffer(GogArchiveUpdateStatus status) => DisplayOfferStatus(status) switch
     {
         GogArchiveUpdateStatus.Current => new(Label("Current", "Current")),
-        GogArchiveUpdateStatus.UpdateAvailable => new(Label("Update", "Update"), true),
-        GogArchiveUpdateStatus.Unchecked => new(Label("Unchecked", "Unchecked")),
-        GogArchiveUpdateStatus.Stale => new(Label("Stale", "Outdated")),
+        GogArchiveUpdateStatus.UpdateAvailable => new(GogArchiveStrings.Get("Update.UpdateAvailable", "Update available"), true),
         GogArchiveUpdateStatus.MetadataError => new(Label("Error", "Error"), true),
-        GogArchiveUpdateStatus.Ambiguous => new(Label("Ambiguous", "Ambiguous"), true),
-        GogArchiveUpdateStatus.Unverifiable => new(Label("OfferUnknown", "Unknown")),
-        GogArchiveUpdateStatus.PossibleChange => new(Label("PossibleChange", "May have changed"), true),
-        GogArchiveUpdateStatus.Historical => new(Label("Historical", "Older version")),
-        GogArchiveUpdateStatus.NoInstallerProven => new(Label("NoProvenInstaller", "No verified installer")),
-        GogArchiveUpdateStatus.OfferWithoutReceipt => new(Label("UnverifiedOffer", "Offer unverified")),
-        GogArchiveUpdateStatus.NotOffered => new(Label("NotOffered", "Unavailable")),
-        GogArchiveUpdateStatus.NotInAccount => new(Label("NotInAccount", "Not owned")),
-        GogArchiveUpdateStatus.NotRegistered => new(Label("Unassigned", "Unassigned")),
-        _ => new(Label("OfferUnknown", "Unknown"))
+        _ => new(Label("Unchecked", "Unchecked"))
+    };
+
+    internal static GogArchiveUpdateStatus DisplayOfferStatus(GogArchiveUpdateStatus status) => status switch
+    {
+        GogArchiveUpdateStatus.Current or GogArchiveUpdateStatus.UpdateAvailable => status,
+        GogArchiveUpdateStatus.MetadataError or GogArchiveUpdateStatus.NotOffered or GogArchiveUpdateStatus.NotInAccount => GogArchiveUpdateStatus.MetadataError,
+        _ => GogArchiveUpdateStatus.Unchecked
     };
 
     internal static ShortStatus SummarizeOffers(IEnumerable<OverviewVariantRow> variants)
     {
-        var statuses = variants.Select(variant => variant.Status).Distinct().ToArray();
-        if (statuses is [var single])
-            return variants.Select(variant => variant.ShortStatus).Distinct().Take(2).ToArray() is [var display]
-                ? display : ShortOffer(single);
-        if (statuses.Length == 0)
-            return ShortOffer(GogArchiveUpdateStatus.Unchecked);
-        if (statuses.Contains(GogArchiveUpdateStatus.UpdateAvailable))
-            return new(Label("SomeUpdates", "Update +…"), true);
-        return new(Label("Mixed", "Mixed"), statuses.Any(status => ShortOffer(status).Attention));
+        var statuses = variants.Select(variant => DisplayOfferStatus(variant.Status)).ToArray();
+        if (statuses.Contains(GogArchiveUpdateStatus.UpdateAvailable)) return ShortOffer(GogArchiveUpdateStatus.UpdateAvailable);
+        if (statuses.Length != 0 && statuses.All(status => status == GogArchiveUpdateStatus.Current))
+            return ShortOffer(GogArchiveUpdateStatus.Current) with { Attention = variants.Any(variant => variant.HasProviderError) };
+        if (statuses.Contains(GogArchiveUpdateStatus.MetadataError)) return ShortOffer(GogArchiveUpdateStatus.MetadataError);
+        return ShortOffer(GogArchiveUpdateStatus.Unchecked) with { Attention = variants.Any(variant => variant.HasProviderError) };
     }
 
     private static Version? DottedVersion(OverviewGenerationRow row) =>

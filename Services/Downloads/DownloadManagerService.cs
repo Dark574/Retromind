@@ -79,11 +79,11 @@ public sealed partial class DownloadManagerService
 
     internal IDisposable? TryBeginItchRemoval(string itemId) => TryBeginExclusiveInstallAccess(itemId);
 
-    internal IDisposable? TryBeginExclusiveInstallAccess(string? itemId)
+    internal IDisposable? TryBeginExclusiveInstallAccess(string? itemId, bool requireIdle = false)
     {
         lock (_gate)
         {
-            if (_exclusiveInstallAccess || _active?.Installing == true || itemId != null &&
+            if (_exclusiveInstallAccess || requireIdle && _active != null || _active?.Installing == true || itemId != null &&
                 (IsPlayingLocked(itemId) || _jobs.Exists(job => job.ItemId == itemId && !CanRemoveHistory(job))))
                 return null;
             _exclusiveInstallAccess = true;
@@ -93,10 +93,15 @@ public sealed partial class DownloadManagerService
 
     private sealed class ExclusiveInstallAccess(DownloadManagerService owner) : IDisposable
     {
+        private bool _disposed;
+        internal bool IsHeldBy(DownloadManagerService manager) => !_disposed && ReferenceEquals(owner, manager);
+
         public void Dispose()
         {
             lock (owner._gate)
             {
+                if (_disposed) return;
+                _disposed = true;
                 var wasRemoval = owner._removing != null;
                 owner._removing = null;
                 owner._exclusiveInstallAccess = false;
@@ -662,6 +667,32 @@ public sealed partial class DownloadManagerService
                 _jobs.Any(job => UsesPreparedSource(job, archive, directory));
     }
 
+    internal bool PromoteArchivedUpdate(DownloadJob completed, string item, GogPreparedInstallPlan plan, IDisposable? access = null)
+    {
+        lock (_gate)
+        {
+            if (!_loaded || _stopping || _persistenceFailed ||
+                _exclusiveInstallAccess && (access is not ExclusiveInstallAccess held || !held.IsHeldBy(this) || _removing != null) ||
+                completed is not { State: DownloadState.Completed, ArchiveDownload.Reason: GogArchiveDownloadReason.UpdateVariant,
+                    PublishedArchiveGeneration: not null } ||
+                completed.ArchiveTarget != GogArchiveTarget.Capture(_settings) ||
+                !_jobs.Contains(completed) || _jobs.Any(job => job.ItemId == item && !CanRemoveHistory(job)))
+                return false;
+            var order = completed.ArchiveDownload;
+            if (!plan.Components.Any(part => part.Product == order.Product.Id && part.Revision == order.ProviderRevision &&
+                part.Archive?.Generation == completed.PublishedArchiveGeneration))
+                return false;
+            var job = new DownloadJob(completed.Id, item, DownloadStore.Gog, DownloadKind.Update, plan.Base.Revision,
+                false, false, false, DownloadState.InstallationPending, DownloadReason.ManualGogInstallation,
+                PayloadReady: true, Platform: plan.Base.Platform, StoreGameId: plan.Base.Product,
+                PayloadRevision: plan.Base.Payload, ArchiveTarget: completed.ArchiveTarget, GogPlan: plan);
+            if (!DownloadQueueStore.IsValid(job) || RemovalConflict(job)) return false;
+            var next = _jobs.ToList();
+            next[next.IndexOf(completed)] = job;
+            return Save(next);
+        }
+    }
+
     internal bool EnqueueLocalArchiveInstallation(Guid id, string item, GogPreparedInstallPlan plan, GogArchiveTarget archive)
     {
         lock (_gate)
@@ -821,8 +852,12 @@ public sealed partial class DownloadManagerService
                 };
 
                 if (!plan.IsValid || plan.Target != GogArchiveTarget.Capture(_settings) ||
-                    next.Any(job => job.ArchiveDownload is { } existing && !IsHistory(job.State) &&
-                        (existing.SameVariant(plan) || existing.SamePackage(plan))))
+                    next.Any(job => !IsHistory(job.State) &&
+                        (job.ArchiveDownload is { } existing && (existing.SameVariant(plan) || existing.SamePackage(plan)) ||
+                         job.Store == DownloadStore.Gog && job.ArchiveTarget == plan.Target &&
+                         job.GogPlan?.Components.Any(part => part.Product == plan.Product.Id &&
+                            part.Platform == GogInstallerArchive.GetPlatformName(plan.Platform) &&
+                            part.Revision == plan.ProviderRevision && part.Archive != null) == true)))
                     continue;
 
                 var job = new DownloadJob(Guid.NewGuid(), "archive-" + plan.Product.Id, DownloadStore.Gog,
@@ -838,7 +873,14 @@ public sealed partial class DownloadManagerService
                     next.RemoveAt(history);
                 }
 
-                next.Add(job);
+                // When a matching library update has not started yet, prepare the
+                // archive first so that the ordinary managed download can reuse it.
+                var consumer = next.FindIndex(other => other is { Store: DownloadStore.Gog, ArchiveDownload: null,
+                    Kind: DownloadKind.Update, PayloadReady: false, State: DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.WaitingForSpace } &&
+                    other.StoreGameId == plan.Product.Id && other.Revision == plan.ProviderRevision &&
+                    other.ArchiveTarget == plan.Target);
+                if (consumer < 0) next.Add(job);
+                else next.Insert(consumer, job);
                 added++;
             }
             return added > 0 && Save(next) ? added : 0;

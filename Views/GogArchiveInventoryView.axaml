@@ -141,6 +141,8 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
+                        <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}" Command="{Binding CheckGogArchiveUpdates}"
+                                ToolTip.Tip="{x:Static p:GogArchiveStrings.ArchiveUpdateHint}" />
                         <Button Content="{x:Static p:GameArchiveStrings.Check}" Command="{Binding CheckGameArchive}" />
                         <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding CancelLocalArchiveCheck}"
                                 IsVisible="{Binding RunLocalArchiveCheck.CanBeCanceled}" />
@@ -177,6 +179,12 @@
                     <TextBlock Text="{Binding LastSuccessfulLocalCheck}" Opacity="0.75"
                                IsVisible="{Binding LastSuccessfulLocalCheck, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </WrapPanel>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                      IsVisible="{Binding ArchiveUpdateProgress, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Text="{Binding ArchiveUpdateProgress}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding CancelGogArchiveUpdates}"
+                            IsVisible="{Binding ArchiveUpdateRunning}" />
+                </Grid>
                 <TextBlock Text="{Binding LocalCheckNotice}" TextWrapping="Wrap" FontWeight="SemiBold"
                            ToolTip.Tip="{Binding LocalArchiveDetails}"
                            IsVisible="{Binding LocalCheckNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -338,6 +346,8 @@
                                     <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedArchiveSize}" TextTrimming="CharacterEllipsis"
                                                ToolTip.Tip="{Binding SelectedArchiveSize}" />
                                 </Grid>
+                                <TextBlock Text="{Binding SelectedProductOfferChecks}" TextWrapping="Wrap" Opacity="0.8"
+                                           IsVisible="{Binding SelectedProductOfferChecks, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 <WrapPanel ItemSpacing="6" LineSpacing="4">
                                     <Button x:Name="InstallArchiveButton" Content="{Binding ArchiveInstallLabel}" Classes="accent"
                                             Command="{Binding InstallSelectedArchive}" IsVisible="{Binding ShowsArchiveInstallation}" />

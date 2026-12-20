@@ -47,6 +47,17 @@
             <Geometry x:Key="IconDownloads">
                 M11,2 H13 V11 L16,8 L17.5,9.5 L12,15 L6.5,9.5 L8,8 L11,11 Z M4,15 H6 V19 H18 V15 H20 V21 H4 Z
             </Geometry>
+            <ControlTheme x:Key="StoreUpdateBadge" TargetType="ContentControl">
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="VerticalAlignment" Value="Bottom" />
+                <Setter Property="Margin" Value="8" />
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <Border Width="14" Height="14" CornerRadius="7"
+                                Background="#1E90FF" BorderBrush="White" BorderThickness="1.5" />
+                    </ControlTemplate>
+                </Setter>
+            </ControlTheme>
             <ControlTheme x:Key="GogInstallationReadyBadge" TargetType="ContentControl">
                 <Setter Property="HorizontalAlignment" Value="Right" />
                 <Setter Property="VerticalAlignment" Value="Bottom" />

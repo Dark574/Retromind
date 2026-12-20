@@ -200,13 +200,20 @@ public partial class GogArchiveInventoryView : Window
             return;
 
         model.SelectedGameArchiveRow = product;
-        var menu = new ContextMenu
+        var menu = CreateProductContextMenu(model, product, pointer);
+        menu.Open(item ?? (Control)list);
+        e.Handled = true;
+    }
+
+    internal static ContextMenu CreateProductContextMenu(GogArchiveInventoryViewModel model, GameArchiveRow product, bool pointer) =>
+        new ContextMenu
         {
             Placement = pointer ? PlacementMode.Pointer : PlacementMode.Bottom,
             ItemsSource = product.Gog is { } row ? new[]
             {
                 new MenuItem { Header = GogArchiveStrings.DownloadInstaller, Command = model.DownloadProductInstaller, CommandParameter = row },
                 new MenuItem { Header = GogArchiveStrings.OpenArchiveFolder, Command = model.OpenProductFolder, CommandParameter = row },
+                new MenuItem { Header = GogArchiveStrings.SearchProductUpdates, Command = model.CheckGogProductUpdates, CommandParameter = row },
                 new MenuItem { Header = GogArchiveStrings.ProviderVerification, Command = model.CompareProductInstallers, CommandParameter = row },
                 new MenuItem { Header = GogArchiveStrings.ChangeArchiveFolder, Command = model.ChangeProductFolder, CommandParameter = row },
                 new MenuItem { Header = GogArchiveStrings.RemoveArchiveAssignment, Command = model.RemoveProductAssignment, CommandParameter = row }
@@ -216,9 +223,6 @@ public partial class GogArchiveInventoryView : Window
                 new MenuItem { Header = GogArchiveStrings.OpenArchiveFolder, Command = model.OpenItchArchiveFolder }
             }
         };
-        menu.Open(item ?? (Control)list);
-        e.Handled = true;
-    }
 
     internal Task<bool> LaunchArchiveFolderAsync(string path, CancellationToken ct) =>
         OperatingSystem.IsLinux() ? SystemFileManagerLauncher.OpenLinuxDirectoryAsync(path, ct) :

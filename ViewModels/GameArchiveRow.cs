@@ -46,7 +46,7 @@ public sealed class GameArchiveRow
             PlatformDetails = gog.PlatformDetails;
             Version = gog.Version;
             VersionDetails = gog.VersionDetails;
-            Updates = historical && !gog.IsContext ? GameArchiveStrings.Get("Historical", "Historical") : gog.ShortOfferStatus;
+            Updates = historical && !gog.IsContext ? GameArchiveStrings.Get("Unchecked", "Unchecked") : gog.ShortOfferStatus;
             UpdateDetails = historical ? Updates : gog.StatusDetails;
             UpdateAttention = !historical && gog.OfferAttention;
             Local = gog.ShortLocalStatus;

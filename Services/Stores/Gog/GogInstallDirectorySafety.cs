@@ -336,35 +336,70 @@ internal static class GogInstallDirectorySafety
         return assessment.Status == GogInstallDirectoryStatus.UnownedDirectory;
     }
 
-    private static bool MatchesLegacyLinuxGameInfo(string installPath, string storeGameId)
+    private static bool MatchesLegacyLinuxGameInfo(string installPath, string storeGameId) =>
+        ReadLegacyLinuxGameInfo(installPath, storeGameId) != null;
+
+    internal static string? ReadInstalledVersion(string installPath, string storeGameId, GogInstallPlatform platform)
+    {
+        if (!GogInstallService.IsArchiveProductId(storeGameId)) return null;
+        if (platform == GogInstallPlatform.Linux && ReadLegacyLinuxGameInfo(installPath, storeGameId) is { } info)
+            return ValidVersion(info.Version);
+        try
+        {
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(installPath);
+            var name = $"goggame-{storeGameId}.info";
+            var path = Path.Combine(directory.Path, name);
+            if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true) is not { } entry)
+                return null;
+            using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+            if (stream.Length > 1024 * 1024) return null;
+            using var document = JsonDocument.Parse(stream);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("gameId", out var id) ||
+                id.ValueKind != JsonValueKind.String || id.GetString() != storeGameId ||
+                !document.RootElement.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.String)
+                return null;
+            return ValidVersion(version.GetString());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ValidVersion(string? version) =>
+        version is { Length: > 0 and <= 256 } && !version.Any(char.IsControl) &&
+        !string.IsNullOrWhiteSpace(version) ? version.Trim() : null;
+
+    private static (string Version, string Language)? ReadLegacyLinuxGameInfo(string installPath, string storeGameId)
     {
         if (!storeGameId.All(char.IsAsciiDigit) ||
             !File.Exists(Path.Combine(installPath, "start.sh")) ||
             !File.Exists(Path.Combine(installPath, "support", "gog_com.shlib")) ||
             !Directory.Exists(Path.Combine(installPath, "game")))
-            return false;
+            return null;
 
         try
         {
             var directory = StoreDirectoryDeletionHelper.CaptureDirectory(installPath);
             var path = Path.Combine(installPath, "gameinfo");
             if (StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true) is not { } entry)
-                return false;
+                return null;
             using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
             if (stream.Length > 4096)
-                return false;
+                return null;
             using var reader = new StreamReader(stream);
-            // Legacy native GOG packages record two IDs after title, versions and language.
-            for (var line = 0; line < 4; line++)
-                reader.ReadLine();
+            reader.ReadLine(); // Title.
+            var version = reader.ReadLine();
+            reader.ReadLine(); // Build identifier, distinct from the version.
+            var language = reader.ReadLine();
             var firstId = reader.ReadLine();
             var secondId = reader.ReadLine();
-            return string.Equals(firstId, storeGameId, StringComparison.Ordinal) &&
-                   string.Equals(secondId, storeGameId, StringComparison.Ordinal);
+            return firstId == storeGameId && secondId == storeGameId ? (version ?? "", language ?? "") : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return false;
+            return null;
         }
     }
 

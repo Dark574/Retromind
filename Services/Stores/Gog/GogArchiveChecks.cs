@@ -43,7 +43,8 @@ internal sealed record GogArchiveContentObservation(string ProductId, string Gen
 internal sealed record GogArchiveOfferObservation(string ProductId, GogInstallPlatform? Platform, string? Language,
     string? GroupId, string? Version, string? Revision, string Basis, string[] Generations, string? MatchingGeneration,
     GogArchiveUpdateStatus Status, DateTimeOffset AttemptedAt, DateTimeOffset? SucceededAt,
-    GogArchiveCheckBinding? Binding = null, GogArchiveUpdateStatus? LastSuccessfulStatus = null, string? LastSuccessfulVersion = null)
+    GogArchiveCheckBinding? Binding = null, GogArchiveUpdateStatus? LastSuccessfulStatus = null, string? LastSuccessfulVersion = null,
+    GogArchiveOffer? Offer = null)
 {
     internal GogArchiveOfferObservation CarryPreviousSuccess(GogArchiveOfferObservation? previous)
     {
@@ -54,7 +55,10 @@ internal sealed record GogArchiveOfferObservation(string ProductId, GogInstallPl
         {
             SucceededAt = last,
             LastSuccessfulStatus = wasSuccessful ? previous.Status : previous.LastSuccessfulStatus,
-            LastSuccessfulVersion = wasSuccessful ? previous.Version : previous.LastSuccessfulVersion
+            LastSuccessfulVersion = wasSuccessful ? previous.Version : previous.LastSuccessfulVersion,
+            GroupId = previous.GroupId, Revision = previous.Revision, Version = previous.Version,
+            Basis = previous.Basis, Generations = previous.Generations, MatchingGeneration = previous.MatchingGeneration,
+            Offer = previous.Offer
         };
     }
 }
@@ -110,7 +114,7 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
             }
         }, ct);
 
-    internal GogArchiveOfferObservation[] ReadOffers(GogArchiveTarget target, IReadOnlySet<string> products)
+    internal GogArchiveOfferObservation[] ReadOffers(GogArchiveTarget target, IReadOnlySet<string> products, string? account = null)
     {
         if (!target.IsConfirmed || products.Count == 0)
             return [];
@@ -118,7 +122,8 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
         {
             var directory = DirectoryFor(target);
             return products.Select(Bucket).Distinct().Select(index => ReadShard(directory, $"products-{index:X}"))
-                .OfType<GogArchiveCheckShard>().SelectMany(shard => shard.Offers.Where(row => products.Contains(row.ProductId))
+                .OfType<GogArchiveCheckShard>().Where(shard => account == null || shard.Account == account)
+                .SelectMany(shard => shard.Offers.Where(row => products.Contains(row.ProductId))
                     .Select(row => row with { Binding = row.Binding ?? shard.OfferBinding })).ToArray();
         }
     }
@@ -222,7 +227,7 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
     }
 
     internal void RecordOffers(GogArchiveTarget target, GogArchiveCheckBinding binding, string account,
-        IEnumerable<GogArchiveOfferObservation> observations, TimeSpan? preserveEquivalentFor = null)
+        IEnumerable<GogArchiveOfferObservation> observations)
     {
         UpdateBuckets(target, observations, row => row.ProductId, (prior, rows) =>
         {
@@ -235,12 +240,8 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
                 var old = byVariant.GetValueOrDefault(key);
                 if (old?.AttemptedAt > row.AttemptedAt)
                     continue;
-                if (preserveEquivalentFor is { } maxAge && old != null && old.SucceededAt == old.AttemptedAt &&
-                    row.SucceededAt == row.AttemptedAt && row.AttemptedAt - old.AttemptedAt < maxAge &&
-                    row.Status == old.Status && row.Revision != null && row.Revision == old.Revision &&
-                    row.Basis == old.Basis && binding.Continues(old.Binding ?? prior.OfferBinding))
-                    continue;
-                byVariant[key] = row.CarryPreviousSuccess(old);
+                byVariant[key] = row.CarryPreviousSuccess(old != null &&
+                    binding.Continues(old.Binding ?? prior.OfferBinding) ? old : null);
             }
             return prior with { Account = account, OfferBinding = binding, Offers = byVariant.Values.ToArray() };
         });
@@ -255,8 +256,11 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
             Content = [.. prior.Content.Where(c => c.ProductId != product || c.Generation != generation)],
             // An offer can describe the surviving download even when the comparison
             // was made against its predecessor. Keep the provider revision and time.
-            Offers = [.. prior.Offers.Where(o => o.ProductId != product || o.MatchingGeneration != generation)
-                .Select(o => o.ProductId == product ? o with { Generations = [.. o.Generations.Where(id => id != generation)] } : o)]
+            Offers = [.. prior.Offers.Select(o => o.ProductId == product ? o with
+            {
+                MatchingGeneration = o.MatchingGeneration == generation ? null : o.MatchingGeneration,
+                Generations = [.. o.Generations.Where(id => id != generation)]
+            } : o)]
         });
 
     internal Task RecordContentAsync(GogArchiveTarget target, GogArchiveCheckBinding binding,

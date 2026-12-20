@@ -280,23 +280,20 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
             await second.LoadAssignments.ExecuteAsync(null);
             var variants = Assert.Single(second.OverviewProducts).Variants;
             Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(variants, row => row.Platform == GogInstallPlatform.Linux).Status);
-            Assert.Equal(GogArchiveUpdateStatus.Stale, Assert.Single(variants, row => row.Platform == GogInstallPlatform.Windows).Status);
+            Assert.Equal(GogArchiveUpdateStatus.Unchecked, Assert.Single(variants, row => row.Platform == GogInstallPlatform.Windows).Status);
         }
         await api.Auth.SignOutAsync(forgetPersistentToken: true);
         using (var offline = Inventory(root, api, setup))
         {
             await offline.LoadAssignments.ExecuteAsync(null);
-            Assert.All(Assert.Single(offline.OverviewProducts).Variants, row =>
-            {
-                Assert.Equal(GogArchiveUpdateStatus.Stale, row.Status);
-                Assert.Contains(GogArchiveStrings.Get("Presentation.HistoricalCheck", "Historical"), row.Details);
-                Assert.Contains(GogArchiveStrings.Get("OverviewOfferVersion", "GOG offers {0}").Replace("{0}", "1"), row.Details);
-            });
+            var variants = Assert.Single(offline.OverviewProducts).Variants;
+            Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(variants, row => row.Platform == GogInstallPlatform.Linux).Status);
+            Assert.Equal(GogArchiveUpdateStatus.Unchecked, Assert.Single(variants, row => row.Platform == GogInstallPlatform.Windows).Status);
         }
         await api.SignInAsync("other");
         using var other = Inventory(root, api, setup);
         await other.LoadAssignments.ExecuteAsync(null);
-        Assert.All(Assert.Single(other.OverviewProducts).Variants, row => Assert.Equal(GogArchiveUpdateStatus.Stale, row.Status));
+        Assert.All(Assert.Single(other.OverviewProducts).Variants, row => Assert.Equal(GogArchiveUpdateStatus.Unchecked, row.Status));
         Assert.Equal(count, api.MetadataRequests);
     }
 
@@ -333,7 +330,7 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         await model.LoadAssignments.ExecuteAsync(null);
         Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(model.OverviewProducts.Single(row => row.Id == "11").Variants).Status);
         var failed = Assert.Single(model.OverviewProducts.Single(row => row.Id == "22").Variants);
-        Assert.Equal(GogArchiveUpdateStatus.Unverifiable, failed.Status);
+        Assert.Equal(GogArchiveUpdateStatus.Current, failed.Status);
         Assert.Contains(GogArchiveStrings.Get("OverviewOfferVersion", "GOG offers {0}").Replace("{0}", "1"), failed.Details);
         Assert.Equal(count, api.MetadataRequests);
     }
@@ -358,7 +355,7 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         var previousBoot = current with { Boot = Guid.NewGuid().ToString("N") };
         var account = api.Inventory.ArchiveAccount(comparison.AccountGeneration)!;
         var basis = new GogArchiveOfferBasis(overview);
-        var old = basis.Create(comparison.Variants, DateTimeOffset.UtcNow.AddDays(-8)).ToArray();
+        var old = basis.Create(comparison.Variants.Select(row => row with { CheckedAt = null }), DateTimeOffset.UtcNow.AddDays(-8)).ToArray();
         store.RecordOffers(target, previousBoot, account, old);
         // 11 and 22 hash into the same result document.
         store.RecordOffers(target, current, account, basis.Create(comparison.Variants.Where(row => row.ProductId == "11"), DateTimeOffset.UtcNow));
@@ -370,7 +367,7 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         await model.LoadAssignments.ExecuteAsync(null);
         Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(model.OverviewProducts.Single(row => row.Id == "11").Variants).Status);
         var stale = Assert.Single(model.OverviewProducts.Single(row => row.Id == "22").Variants);
-        Assert.Equal(GogArchiveUpdateStatus.Stale, stale.Status);
+        Assert.Equal(GogArchiveUpdateStatus.Current, stale.Status);
         Assert.Contains(GogArchiveStrings.Get("OverviewOfferVersion", "GOG offers {0}").Replace("{0}", "2"), stale.Details);
         Assert.Contains(Assert.Single(old, row => row.ProductId == "22").AttemptedAt.ToLocalTime().ToString("g"), stale.Details);
         Assert.Equal(requests, api.MetadataRequests);

@@ -20,10 +20,10 @@ public sealed class GogArchivePresentationTests
         var update = Variant(GogInstallPlatform.Linux, "en", GogArchiveUpdateStatus.UpdateAvailable);
         var error = Variant(GogInstallPlatform.Linux, "fr", GogArchiveUpdateStatus.MetadataError);
         var view = GogArchiveInventoryViewModel.SummarizeOffers([current, update, error]);
-        Assert.Equal(Text("SomeUpdates"), view.Text);
+        Assert.Equal(GogArchiveStrings.Get("Update.UpdateAvailable", "Update available"), view.Text);
         Assert.True(view.Attention);
-        Assert.Equal(Text("Mixed"), GogArchiveInventoryViewModel.SummarizeOffers([current, uncheckedVariant]).Text);
-        Assert.Equal(Text("Stale"), GogArchiveInventoryViewModel.SummarizeOffers([outdated]).Text);
+        Assert.Equal(Text("Unchecked"), GogArchiveInventoryViewModel.SummarizeOffers([current, uncheckedVariant]).Text);
+        Assert.Equal(Text("Unchecked"), GogArchiveInventoryViewModel.SummarizeOffers([outdated]).Text);
         Assert.Equal(Text("Unchecked"), GogArchiveInventoryViewModel.SummarizeOffers([]).Text);
 
         static GogArchiveInventoryViewModel.OverviewVariantRow Variant(GogInstallPlatform platform, string language,

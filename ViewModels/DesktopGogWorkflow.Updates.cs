@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores;
 
 namespace Retromind.ViewModels;
 
@@ -120,6 +121,7 @@ internal sealed partial class DesktopGogWorkflow
         if (snapshot == null)
             return GogUpdateResult.NotApplicable;
 
+        snapshot = await RecoverInstalledVersionAsync(item, snapshot, ct).ConfigureAwait(false);
         return await _gogUpdateChecks.CheckAsync(
                 snapshot, force,
                 metadata => ApplyGogUpdateCheckMetadataAsync(item, snapshot, metadata, notifyUpdateFound),
@@ -130,6 +132,28 @@ internal sealed partial class DesktopGogWorkflow
                 }),
                 ct)
             .ConfigureAwait(false);
+    }
+
+    private async Task<GogInstalledSnapshot> RecoverInstalledVersionAsync(MediaItem item, GogInstalledSnapshot snapshot, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(snapshot.InstalledVersion)) return snapshot;
+        var stored = await UiThreadHelper.InvokeAsync(() => item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath));
+        if (!StoreInstallPathHelper.TryResolveStoredPath(stored, out var path)) return snapshot;
+        var version = await Task.Run(() => GogInstallDirectorySafety.ReadInstalledVersion(path, snapshot.StoreGameId, snapshot.Platform), ct);
+        if (version == null) return snapshot;
+        return await UiThreadHelper.InvokeAsync(() =>
+        {
+            if (!IsCurrentGogInstallation(item, snapshot) ||
+                item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath) != stored ||
+                GogInstallDirectorySafety.Assess(path, item, rejectSymbolicLinks: false).Status != GogInstallDirectoryStatus.OwnedDirectory)
+                return snapshot;
+            item.CustomFields = new Dictionary<string, string>(item.CustomFields, StringComparer.Ordinal)
+            {
+                [CustomFieldKeyHelper.StoreInstalledVersion] = version
+            };
+            Workspace.MarkLibraryDirtyAndSaveSoon();
+            return snapshot with { InstalledVersion = version };
+        });
     }
 
     private GogInstalledSnapshot? CreateInstalledGogSnapshot(MediaItem item)
@@ -204,7 +228,9 @@ internal sealed partial class DesktopGogWorkflow
     {
         var changed = await UiThreadHelper.InvokeAsync(() =>
         {
-            if (!IsCurrentGogInstallation(item, snapshot))
+            if (!IsCurrentGogInstallation(item, snapshot) ||
+                metadata.CheckedUtc is { } at && ReadGogUpdateTimestamp(item.CustomFields,
+                    CustomFieldKeyHelper.StoreUpdateLastCheckedUtc) > at)
                 return false;
 
             var fields = new Dictionary<string, string>(item.CustomFields, StringComparer.Ordinal);
@@ -243,6 +269,49 @@ internal sealed partial class DesktopGogWorkflow
 
         if (changed)
             Workspace.MarkLibraryDirtyAndSaveSoon();
+    }
+
+    internal async Task ApplyObservedOfferAsync(MediaItem item, GogObservedOffer observed)
+    {
+        if (!GogMediaItemStateHelper.CanCheckUpdates(item) || CreateInstalledGogSnapshot(item) is not { } snapshot ||
+            snapshot.Platform != observed.Offer.Platform ||
+            snapshot.VerifiedInstallerLanguage != null && snapshot.VerifiedInstallerLanguage != observed.Offer.Language)
+            return;
+
+        if (snapshot.StoreGameId == observed.Product.Id)
+        {
+            snapshot = await RecoverInstalledVersionAsync(item, snapshot, CancellationToken.None);
+            if (snapshot.VerifiedInstallerLanguage != null ||
+                observed.Offer.Language is "en" or "neutral" ||
+                GogInstallerFingerprint.BuildSignature(observed.ToPackage()) == snapshot.InstalledSignature)
+            {
+                var (_, metadata) = GogUpdateCheckService.EvaluateOffer(snapshot, observed.ToPackage(), observed.CheckedAt);
+                await ApplyGogUpdateCheckMetadataAsync(item, snapshot, metadata, notifyUpdateFound: false);
+            }
+            return;
+        }
+
+        if (snapshot.StoreGameId != observed.Product.BaseProductId ||
+            !snapshot.InstalledDlcs.Any(dlc => dlc.ProductId == observed.Product.Id))
+            return;
+
+        var states = snapshot.InstalledDlcs.Where(dlc => dlc.Platform == GogInstallerArchive.GetPlatformName(snapshot.Platform))
+            .Select(dlc =>
+            {
+                var known = _gogInstallService.FindUpdateOffer(dlc.ProductId, snapshot.Platform, snapshot.VerifiedInstallerLanguage);
+                if (known == null || known.Product.BaseProductId != snapshot.StoreGameId) return GogDlcUpdateState.Unknown;
+                var package = known.ToPackage();
+                var signature = GogInstallerFingerprint.BuildSignature(package);
+                if (snapshot.VerifiedInstallerLanguage == null && signature != dlc.InstalledProviderSignature &&
+                    known.Offer.Language is not ("en" or "neutral")) return GogDlcUpdateState.Unknown;
+                return GogDlcUpdateComparer.Evaluate(dlc, new(snapshot.Platform, package.Version, "")
+                    { ProviderSignature = signature });
+            }).ToArray();
+        if (IsCurrentGogInstallation(item, snapshot))
+        {
+            if (states.Contains(GogDlcUpdateState.UpdateAvailable)) SetGogDlcUpdateAvailability(item, true);
+            else if (states.All(state => state == GogDlcUpdateState.UpToDate)) SetGogDlcUpdateAvailability(item, false);
+        }
     }
 
     private void SetGogDlcUpdateAvailability(MediaItem item, bool updateAvailable)

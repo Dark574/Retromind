@@ -58,6 +58,31 @@ internal static class GogArchiveDownloadPlanning
         return result;
     }
 
+    // A streaming comparison has already established the assignment and checked the
+    // provider package. The queue's existing execution checks revalidate the target.
+    internal static IEnumerable<GogArchiveDownload> ObservedUpdates(GogArchiveInventory inventory,
+        DownloadSettings settings, GogArchiveOverview overview, GogArchiveComparison comparison)
+    {
+        if (inventory.ArchiveAccount(comparison.AccountGeneration) is not { } account)
+            yield break;
+        var products = comparison.AccountProducts.ToDictionary(product => product.Id, StringComparer.Ordinal);
+        foreach (var row in comparison.Variants)
+        {
+            if (row is not { Status: GogArchiveUpdateStatus.UpdateAvailable, Plan: { Kind: GogArchivePlanKind.ReplaceDifferentPackage } plan } ||
+                plan.RelativeDirectory is not { } path || plan.Offer.GroupId is not { Length: > 0 } group ||
+                !products.TryGetValue(plan.ProductId, out var product) || product.BaseProductId != plan.BaseProductId ||
+                plan.ArchiveId != overview.Manifest.ArchiveId)
+                continue;
+            var offer = plan.Offer;
+            var job = new GogArchiveDownload(GogArchiveTarget.Capture(settings), account, product,
+                plan.BaseProductId == null ? null : products.GetValueOrDefault(plan.BaseProductId),
+                path, offer.Platform, offer.Language, group, GogArchiveOfferBasis.Revision(product.Id, offer),
+                plan.GenerationIds, GogArchiveDownloadReason.UpdateVariant, settings.CleanupConsentFor(plan.ArchiveId),
+                ImportedCleanupConsent: settings.ConfirmedGogImportedCleanupConsent);
+            if (job.IsValid) yield return job;
+        }
+    }
+
     internal static async Task<bool> IsCurrentAsync(GogArchiveInventory inventory, GogArchiveManifestStore store,
         GogArchiveOfferSnapshot snapshot, DownloadSettings settings, CancellationToken ct) =>
         snapshot.Settings == settings && ReferenceEquals(snapshot.Comparison.AccountGeneration, inventory.ComparisonAccountGeneration) &&

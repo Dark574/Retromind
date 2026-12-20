@@ -180,6 +180,33 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                 }
             }
 
+            if (offlineOnly && order != null && archive != null && registeredArchive != null &&
+                request.SharedArchiveStaging is { Staging: not null } shared)
+            {
+                GogPreparedInstallSource? source = null;
+                try { source = GogPreparedInstallSource.OpenStaging(shared); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    // The other queue entry may have released or invalidated its source.
+                }
+                using (source)
+                {
+                    if (source != null && GogInstallerFingerprint.HasProviderIdentity(source.Package) &&
+                        GogInstallerArchive.GetRevision(source.Package) == revision && source.Package.GroupId == package.GroupId &&
+                        source.Package.BaseProductId == package.BaseProductId)
+                    {
+                        // Publish using the existing source evidence. Its owning plan
+                        // retains staging and controls its eventual release.
+                        publishing = true;
+                        await installer.ArchivePackageAsync(package, archive, source.Files, ct,
+                            archiveVolume: archiveVolume, registeredArchive: registeredArchive, order: order,
+                            accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
+                            publishedReceipt: RecordReceipt).ConfigureAwait(false);
+                        return Ready(true, revision, shared.Payload, publishedGeneration);
+                    }
+                }
+            }
+
             if (needsPlan && pendingPayload != null && FindPreparedStaging(pendingPayload) is { } retained)
                 return WithPreparedPlan(Ready(false, revision, pendingPayload, null, deferredArchive), retained);
             if (needsPlan && GogInstallerFingerprint.HasProviderIdentity(package) && pendingPayload != revision &&

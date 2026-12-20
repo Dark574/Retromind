@@ -10,6 +10,29 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
+    internal Task RecordObservedOffersAsync(DownloadSettings selection, string account, IReadOnlyList<GogObservedOffer> offers) =>
+        Task.Run(() =>
+        {
+            if (checks == null || !GogArchiveTarget.Capture(selection).IsConfirmed) return;
+            try
+            {
+                using var archive = Open(selection);
+                var manifest = Read(archive, verifyDirectories: false);
+                if (manifest.Status != GogArchiveManifestStatus.Ready) return;
+                var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
+                var observations = offers.Where(item => assignments.TryGetValue(item.Product.Id, out var assignment) &&
+                    assignment.BaseProductId == item.Product.BaseProductId).Select(item =>
+                {
+                    var offer = item.Offer;
+                    return new GogArchiveOfferObservation(item.Product.Id, offer.Platform, offer.Language, offer.GroupId,
+                        offer.VersionLabel, GogArchiveOfferBasis.Revision(item.Product.Id, offer), "", [], null,
+                        GogArchiveUpdateStatus.Unchecked, item.CheckedAt, item.CheckedAt, Offer: offer);
+                });
+                checks.RecordOffers(GogArchiveTarget.Capture(selection), ObserveCheckBinding(archive), account, observations);
+            }
+            catch (Exception ex) when (IsFileError(ex)) { checks.ReportObservationFailure(ex); }
+        });
+
     private static GogArchiveContentObservation? VerifiedContent(GogArchivePackageReceipt receipt, EntryIdentity directory,
         IReadOnlyDictionary<string, FileStamp> verifiedParts, DateTimeOffset checkedAt)
     {

@@ -15,7 +15,7 @@ namespace Retromind.Tests.ViewModels;
 public sealed class GogArchiveCombinedSearchTests
 {
     [Fact]
-    public async Task RepeatedSearchRefreshesAnOpenOverviewAndRetainsUnchangedContentEvidence()
+    public async Task LibrarySearchDoesNotScanArchiveAndSeparateChecksRetainUnchangedContentEvidence()
     {
         using var root = new TemporaryDirectory();
         var savedChecks = new GogArchiveCheckStore(root.RootPath);
@@ -51,8 +51,9 @@ public sealed class GogArchiveCombinedSearchTests
             await model.LoadAssignments.ExecuteAsync(null);
             using var installerOpens = new GogArchiveManifestTests.OpenMonitor([old, exe, bin, dlc, unknown, fresh]);
             var first = await workflow.CheckUpdatesAsync(new InlineProgress<DownloadUpdateProgress>(phases.Enqueue), default);
-            var metadata = Assert.IsType<DownloadUpdateCheck>(first).LocalArchive!;
-            var offers = Assert.IsType<GogArchiveOfferSnapshot>(first.Archive);
+            Assert.Empty(phases);
+            Assert.Empty(first.Games);
+            var (metadata, offers) = await CheckArchiveSeparately();
             Assert.Same(metadata.Overview, offers.Overview);
             Assert.Equal(3, metadata.ProductCount);
             Assert.Equal(GogArchiveLocalStatus.Complete, metadata.Status);
@@ -72,16 +73,17 @@ public sealed class GogArchiveCombinedSearchTests
             var current = model.InstallerPresence;
             Assert.Contains(current["11"], set => set.Platform == GogInstallPlatform.Windows && set.State == GogArchivePresenceState.Complete);
             var second = await workflow.CheckUpdatesAsync(new InlineProgress<DownloadUpdateProgress>(phases.Enqueue), default);
-            Assert.Contains(second.LocalArchive!.Findings, item => item.Kind == GogArchiveLocalFindingKind.MissingInstaller && item.Path == "Game/setup-1.bin");
-            Assert.Contains(second.LocalArchive.Findings, item => item.Kind == GogArchiveLocalFindingKind.ChangedInstaller && item.Path == "Game/old.sh");
-            var currentOffers = Assert.IsType<GogArchiveOfferSnapshot>(second.Archive);
+            Assert.Empty(second.Games);
+            var (secondLocal, currentOffers) = await CheckArchiveSeparately();
+            Assert.Contains(secondLocal.Findings, item => item.Kind == GogArchiveLocalFindingKind.MissingInstaller && item.Path == "Game/setup-1.bin");
+            Assert.Contains(secondLocal.Findings, item => item.Kind == GogArchiveLocalFindingKind.ChangedInstaller && item.Path == "Game/old.sh");
             await model.ApplyUpdateSearchAsync(setup.Settings, currentOffers.Overview, currentOffers, health.ArchiveChecks, default);
             Assert.Contains(model.InstallerPresence["11"], set => set.Platform == GogInstallPlatform.Windows && set.State == GogArchivePresenceState.Incomplete);
             Assert.Contains(GogArchiveStrings.Get("Integrity.Confirmed", ""), NativeContent(model));
 
             var loaded = await new GogArchiveCheckStore(root.RootPath).ReadAsync(target, default);
             Assert.Equal(content.AttemptedAt, Assert.Single(loaded.Shards.SelectMany(shard => shard.Content)).AttemptedAt);
-            Assert.Equal(second.LocalArchive.CheckedAt, loaded.Local!.CompletedAt);
+            Assert.Equal(secondLocal.CheckedAt, loaded.Local!.CompletedAt);
             Assert.True(loaded.Shards.SelectMany(shard => shard.Offers).Any());
             using var restarted = ArchiveModel(api, setup.Settings, new(), null);
             await restarted.LoadAssignments.ExecuteAsync(null);
@@ -90,6 +92,14 @@ public sealed class GogArchiveCombinedSearchTests
             Assert.Equal(NativeContent(model), NativeContent(restarted));
             Assert.False(afterOpens.HasActivity());
         });
+
+        async Task<(GogArchiveLocalCheck Local, GogArchiveOfferSnapshot Offers)> CheckArchiveSeparately()
+        {
+            var local = await health.CheckArchiveAsync(setup.Settings, default);
+            var overview = local.Overview!;
+            var comparison = await api.Inventory.CompareArchiveAsync(setup.Store, setup.Settings, overview);
+            return (local, new(setup.Settings, overview, comparison));
+        }
 
         string NativeContent(GogArchiveInventoryViewModel model) =>
             model.OverviewProducts.Single(row => row.Id == "11").InstallerSets
@@ -148,11 +158,14 @@ public sealed class GogArchiveCombinedSearchTests
         await OnUi(async () =>
         {
             var result = await workflow.CheckUpdatesAsync(new InlineProgress<DownloadUpdateProgress>(_ => { }), default);
-            var report = Assert.IsType<GogArchiveLocalCheck>(result.LocalArchive);
+            Assert.Empty(result.Games);
+            var report = await health.CheckArchiveAsync(setup.Settings, default);
+            var overview = await setup.Store.LoadOverviewAsync(setup.Settings);
+            var comparison = await api.Inventory.CompareArchiveAsync(setup.Store, setup.Settings, overview);
             Assert.Equal(GogArchiveLocalStatus.Partial, report.Status);
             Assert.Contains(report.Findings, finding => finding.Path == "Unassigned/setup.sh" &&
                 finding.Kind == GogArchiveLocalFindingKind.Unreadable);
-            Assert.Equal(GogArchiveComparisonStatus.Complete, result.Archive!.Comparison.Status);
+            Assert.Equal(GogArchiveComparisonStatus.Complete, comparison.Status);
             var stored = await checks.ReadAsync(GogArchiveTarget.Capture(setup.Settings), default);
             Assert.Equal(GogArchiveLocalStatus.Partial, stored.Local!.Status);
             Assert.Contains(stored.Shards.SelectMany(shard => shard.Offers), offer => offer.ProductId == "11");
@@ -160,42 +173,31 @@ public sealed class GogArchiveCombinedSearchTests
         });
     }
 
-    [Theory]
-    [InlineData(nameof(DownloadUpdatePhase.ArchiveLocal))]
-    [InlineData(nameof(DownloadUpdatePhase.ArchiveComparison))]
-    public async Task CancellingACombinedSearchKeepsOnlyCompletedEvidenceAndAllowsAnotherSearch(string phase)
+    [Fact]
+    public async Task CancellingArchiveSearchKeepsCompletedProductAndUnexaminedProductsAreNotRecorded()
     {
         using var root = new TemporaryDirectory();
         var checks = new GogArchiveCheckStore(root.RootPath);
-        using var api = new Api(["11"], ["11"], checkStore: checks);
-        api.AddProduct("11", "Game", []);
-        root.CreateDirectory("archive", "Game");
-        var setup = await Prepare(root, api, new GogArchiveAssignment("11", "Game", "Game"));
-        var health = new LibraryHealthService(root.RootPath, root.GetPath("Library"), checks);
-        var workflow = Workflow(api, setup.Settings, health);
+        using var api = new Api(["11", "22"], ["11", "22"], checkStore: checks);
+        api.AddProduct("11", "Game", [], api.Group("linux", "en", "one", "1", api.Part("setup.sh", "first")));
+        api.AddProduct("22", "Other", [], api.Group("linux", "en", "two", "1", api.Part("setup.sh", "second")));
+        root.CreateFile("archive/Game/setup.sh", "first");
+        root.CreateFile("archive/Other/setup.sh", "second");
+        var setup = await Prepare(root, api, new("11", "Game", "Game"), new("22", "Other", "Other"));
+        Assert.Equal(2, (await Adopt(api, setup)).Items.Count(item => item.Status == GogArchiveAdoptionStatus.Saved));
+        var overview = await setup.Store.LoadOverviewAsync(setup.Settings);
         using var cancellation = new CancellationTokenSource();
-        var cancelAt = Enum.Parse<DownloadUpdatePhase>(phase);
-        var target = GogArchiveTarget.Capture(setup.Settings);
-        var before = api.MetadataRequests;
-        await OnUi(async () =>
-        {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => workflow.CheckUpdatesAsync(
-                new InlineProgress<DownloadUpdateProgress>(value => { if (value.Phase == cancelAt) cancellation.Cancel(); }),
-                cancellation.Token));
-            var cancelled = await checks.ReadAsync(target, default);
-            if (cancelAt == DownloadUpdatePhase.ArchiveLocal)
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => api.Inventory.CompareArchiveAsync(
+            setup.Store, setup.Settings, overview, ct: cancellation.Token,
+            updateScope: new HashSet<string> { "11", "22" }, productCompared: _ =>
             {
-                Assert.Equal(GogArchiveLocalStatus.Cancelled, cancelled.Local!.Status);
-                Assert.Null(cancelled.Local.Observation);
-            }
-            else
-                Assert.Equal(GogArchiveLocalStatus.Complete, cancelled.Local!.Status);
-            Assert.Equal(before, api.MetadataRequests);
-            Assert.Empty(cancelled.Shards);
-            var restarted = await workflow.CheckUpdatesAsync(new InlineProgress<DownloadUpdateProgress>(_ => { }), default);
-            Assert.Equal(GogArchiveLocalStatus.Complete, restarted.LocalArchive!.Status);
-            Assert.Equal(GogArchiveComparisonStatus.Complete, restarted.Archive!.Comparison.Status);
-        });
+                cancellation.Cancel();
+                return Task.CompletedTask;
+            }));
+        var saved = await checks.ReadAsync(GogArchiveTarget.Capture(setup.Settings), default);
+        Assert.Equal("11", Assert.Single(saved.Shards.SelectMany(shard => shard.Offers)).ProductId);
+        var restarted = await api.Inventory.CompareArchiveAsync(setup.Store, setup.Settings, overview);
+        Assert.Equal(GogArchiveComparisonStatus.Complete, restarted.Status);
     }
 
     [Fact]
@@ -221,17 +223,16 @@ public sealed class GogArchiveCombinedSearchTests
             var remounted = false;
             await OnUi(async () =>
             {
-                var result = await workflow.CheckUpdatesAsync(new InlineProgress<DownloadUpdateProgress>(value =>
+                var result = await health.CheckArchiveAsync(setup.Settings, default, new InlineProgress<GogArchiveLocalProgress>(value =>
                 {
-                    if (value.Phase != DownloadUpdatePhase.ArchiveLocal || remounted)
+                    if (!value.CheckingFiles || remounted)
                         return;
                     GogArchiveManifestTests.MountCommand("umount", "-l", mount);
                     GogArchiveManifestTests.MountCommand("mount", "--bind", foreign, mount);
                     remounted = true;
-                }), default);
+                }));
                 Assert.True(remounted);
-                Assert.Contains(result.LocalArchive!.Status, new[] { GogArchiveLocalStatus.Changed, GogArchiveLocalStatus.Unavailable });
-                Assert.Null(result.Archive);
+                Assert.Contains(result.Status, new[] { GogArchiveLocalStatus.Changed, GogArchiveLocalStatus.Unavailable });
                 Assert.Equal(requests, api.MetadataRequests);
                 Assert.False(installerOpens.HasActivity());
                 Assert.Null((await checks.ReadAsync(GogArchiveTarget.Capture(setup.Settings), default)).Local!.Observation);

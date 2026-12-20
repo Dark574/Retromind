@@ -1550,14 +1550,18 @@ using their own current handles, package receipts and approval documents.
 - The desktop download workflow binds the central queue to library IDs, store workflows, settings,
   and the existing game-session guard. `DownloadManagerService` owns queue transitions, timing,
   cancellation and recovery. The download view displays snapshots and submits commands.
-  The explicit update action in the Download Manager presents installed-game updates separately from
-  GOG archive updates. It uses the installed-game provider checkers, the shared read-only local archive
-  scan and the archive offer comparison. The local scan reuses assigned directory listings from receipt
-  discovery and shares the validated receipt overview with the comparison, which rechecks its currency.
-  The local and provider results persist independently through the archive check store. The archive check
-  does not require library items. One action queues the
-  selected updates through the existing queue. Archive orders have no installation request. For the
-  same verifiable package, GOG jobs reuse the existing download staging or the verified archive copy.
+  The Download Manager checks installed games through their existing provider checkers. The Game archive
+  has its own global and product-scoped GOG update action. It runs in the desktop download workflow,
+  survives archive window closure, persists completed comparisons and adds confirmed variant replacements
+  to the existing queue as they are found. Archive orders do not request installation.
+  Exact, URL-free provider observations are shared with installed-game checks. The archived and installed
+  revisions are evaluated independently. The profile's archive check store preserves the date and identity
+  of the last successful observation when later requests fail, and re-evaluates it against the current
+  receipts after publication and predecessor retirement. Successful offer observations do not expire
+  solely with age. Local metadata and content checks remain independent.
+  An archived update can become a manually installable managed queue entry with the same queue identity
+  after all sources required by the existing installed family have been confirmed. The prepared plan
+  pins those sources and uses the existing offline installation and recovery workflow.
   The installer picker, update search, and managed game downloads use the same publication lifecycle.
   New queue entries identify this policy with `PublicationBased`. An explicit variant update pins
   its observed predecessor, and an implicit download requires an unambiguous active variant tip.

@@ -70,7 +70,7 @@ internal static class GogMediaItemStateHelper
         IsTruthyCustomField(raw);
 
     public static bool HasAnyUpdateAvailable(MediaItem? item) =>
-        TryGetGameId(item) != null && HasAnyUpdateAvailable(item!.CustomFields);
+        IsInstalled(item) && HasAnyUpdateAvailable(item!.CustomFields);
 
     internal static (bool IsGog, bool HasUpdate) GetSearchState(IReadOnlyDictionary<string, string>? fields) =>
         (string.Equals(fields?.GetValueOrDefault(CustomFieldKeyHelper.StoreProviderId)?.Trim(),

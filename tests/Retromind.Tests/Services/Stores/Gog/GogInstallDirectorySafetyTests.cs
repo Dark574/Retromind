@@ -40,6 +40,22 @@ public sealed class GogInstallDirectorySafetyTests
     }
 
     [Fact]
+    public void F1LocalVersionUsesOnlyVerifiedProductMetadata()
+    {
+        using var temp = new TemporaryDirectory();
+        temp.CreateFile("linux/start.sh", "launcher");
+        temp.CreateFile("linux/support/gog_com.shlib", "support");
+        temp.CreateDirectory("linux", "game");
+        temp.CreateFile("linux/gameinfo", "Hand of Fate 2\n1.9.11\n123456\nen-US\n12345\n12345\n");
+        Assert.Equal("1.9.11", GogInstallDirectorySafety.ReadInstalledVersion(temp.GetPath("linux"), "12345", GogInstallPlatform.Linux));
+        Assert.Null(GogInstallDirectorySafety.ReadInstalledVersion(temp.GetPath("linux"), "99999", GogInstallPlatform.Linux));
+        temp.CreateFile("windows/goggame-12345.info", """{"gameId":"12345","version":"1.0","buildId":"42"}""");
+        Assert.Equal("1.0", GogInstallDirectorySafety.ReadInstalledVersion(temp.GetPath("windows"), "12345", GogInstallPlatform.Windows));
+        temp.CreateFile("windows/goggame-12345.info", """{"gameId":"12345","buildId":"42"}""");
+        Assert.Null(GogInstallDirectorySafety.ReadInstalledVersion(temp.GetPath("windows"), "12345", GogInstallPlatform.Windows));
+    }
+
+    [Fact]
     public void Assess_UserHome_ReturnsDangerousPath()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

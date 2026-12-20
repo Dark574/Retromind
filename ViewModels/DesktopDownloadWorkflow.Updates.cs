@@ -20,7 +20,6 @@ internal sealed partial class DesktopDownloadWorkflow
 {
     private Window? _updateWindow;
     private Window? _installerPicker;
-    private GogArchiveOfferSnapshot? _knownArchiveUpdates;
 
     private void ShowUpdates(Window owner)
     {
@@ -104,52 +103,7 @@ internal sealed partial class DesktopDownloadWorkflow
         ct.ThrowIfCancellationRequested();
         var itchChecks = await CheckItchUpdatesAsync(items, force: true, ct, progress);
         incomplete |= itchChecks.Any(check => check.Result.IsIncomplete);
-        if (gogArchive == null || workspace.Settings.Downloads is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
-            return new(games, null, incomplete, ItchChecks: itchChecks);
-
-        ct.ThrowIfCancellationRequested();
-        progress.Report(new(DownloadUpdatePhase.ArchiveMetadata));
-        var local = await _archiveHealth.CheckArchiveAsync(settings, ct, new LocalArchiveUpdateProgress(progress));
-        var overview = local.Overview ?? await _cleanupArchive.LoadOverviewAsync(settings, ct);
-        if (!overview.CanCompare)
-            return await FinishArchiveAsync(null,
-                GogArchiveStrings.Get("Manifest." + overview.Manifest.Status, overview.Manifest.Status.ToString()));
-        if (overview.Manifest.Assignments.IsEmpty)
-            return await FinishArchiveAsync(null,
-                GogArchiveStrings.Get("Updates.NoArchiveProducts", "There are no registered archive products."));
-        if (workspace.Settings.Downloads != settings)
-            return new(games, null, incomplete, GogArchiveStrings.Get("Comparison.ArchiveChanged", "The archive changed."), itchChecks, local);
-
-        ct.ThrowIfCancellationRequested();
-        progress.Report(new(DownloadUpdatePhase.ArchiveComparison));
-        var resultArchive = await gogArchive.CompareArchiveAsync(_cleanupArchive, settings, overview,
-            progress: new ArchiveUpdateProgress(progress), ct: ct);
-        ct.ThrowIfCancellationRequested();
-        var statusText = GogArchiveStrings.Get("Comparison." + resultArchive.Status, resultArchive.Status.ToString());
-        if (resultArchive.RetryAt is { } retry)
-            statusText += " · " + string.Format(GogArchiveStrings.Get("ComparisonRetryAfter", "Retry after {0:g}"), retry.ToLocalTime());
-        var snapshot = resultArchive.Status is GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial &&
-            ReferenceEquals(resultArchive.AccountGeneration, gogArchive.ComparisonAccountGeneration) ?
-            new GogArchiveOfferSnapshot(settings, overview, resultArchive) : null;
-        return await FinishArchiveAsync(snapshot, statusText);
-
-        async Task<DownloadUpdateCheck> FinishArchiveAsync(GogArchiveOfferSnapshot? offers, string status)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (workspace.Settings.Downloads == settings)
-            {
-                _knownArchiveUpdates = offers;
-                if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
-                    await archive.ApplyUpdateSearchAsync(settings, overview, offers, _archiveHealth.ArchiveChecks, ct);
-                ct.ThrowIfCancellationRequested();
-                if (workspace.Settings.Downloads != settings ||
-                    offers != null && !ReferenceEquals(offers.Comparison.AccountGeneration, gogArchive.ComparisonAccountGeneration))
-                    offers = null;
-            }
-            else
-                offers = null;
-            return new(games, offers, incomplete, status, itchChecks, local);
-        }
+        return new(games, incomplete, ItchChecks: itchChecks);
 
         async ValueTask YieldIfNeededAsync()
         {
@@ -159,21 +113,6 @@ internal sealed partial class DesktopDownloadWorkflow
             ct.ThrowIfCancellationRequested();
             uiSlice.Restart();
         }
-    }
-
-    private sealed class LocalArchiveUpdateProgress(IProgress<DownloadUpdateProgress> progress) : IProgress<GogArchiveLocalProgress>
-    {
-        public void Report(GogArchiveLocalProgress value) =>
-            progress.Report(value.CheckingFiles
-                ? new(DownloadUpdatePhase.ArchiveLocal, value.Directories, Title: value.ProductTitle)
-                : new(DownloadUpdatePhase.ArchiveMetadata));
-    }
-
-    private sealed class ArchiveUpdateProgress(IProgress<DownloadUpdateProgress> progress) : IProgress<GogArchiveComparisonProgress>
-    {
-        public void Report(GogArchiveComparisonProgress value) =>
-            progress.Report(new(DownloadUpdatePhase.ArchiveComparison, value.ProductsCompared, value.ProductsToCompare,
-                value.ProductTitle, value.Requests));
     }
 
     private static InstalledUpdateOffer? InstalledOffer(MediaItem item)
@@ -190,29 +129,15 @@ internal sealed partial class DesktopDownloadWorkflow
     private async Task<int> QueueUpdatesAsync(Window owner, DownloadUpdateCheck result,
         IReadOnlyList<DownloadUpdatesViewModel.Row> chosen, CancellationToken ct)
     {
-        var jobs = Array.Empty<GogArchiveDownload>();
-        if (gogArchive != null && result.Archive is { } snapshot && workspace.Settings.Downloads == snapshot.Settings)
-            jobs = (await GogArchiveDownloadPlanning.PrepareAsync(gogArchive, _cleanupArchive, snapshot,
-                chosen.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>(), ct, updateOnly: true))
-                .Select(item => item.Download).ToArray();
-
         var installed = chosen.Select(row => row.Game).OfType<InstalledUpdateOffer>().ToArray();
         var itchItems = chosen.Select(row => row.Itch).OfType<ItchUpdateCheckRow>()
             .Where(offer => offer.CanQueue).Select(offer => offer.Item!).ToArray();
-        if (installed.Length + jobs.Length == 0)
+        if (installed.Length == 0)
             return await QueueSelectedItchAsync();
-        var archivePaths = string.Join(Environment.NewLine, jobs.Take(8)
-            .Select(job => $"{job.Product.Title} · {job.Platform} · {job.Language} → {job.RelativeDirectory}"));
-        var prompt = string.Format(GogArchiveStrings.Get("Updates.QueueConfirm", "Queue {0} game updates and {1} installer updates?"),
-            installed.Length, jobs.Length);
-        if (archivePaths.Length != 0)
-            prompt += Environment.NewLine + archivePaths;
+        var prompt = string.Format(GogArchiveStrings.Get("Updates.QueueGames", "Queue {0} game updates?"), installed.Length);
         if (!await DesktopDialogs.ShowConfirmAsync(owner, prompt) || ct.IsCancellationRequested)
             return 0;
 
-        var archiveCurrent = jobs.Length != 0 && gogArchive != null && result.Archive is { } checkedArchive &&
-            workspace.Settings.Downloads is { } current &&
-            await GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, checkedArchive, current, ct);
         var added = 0;
         foreach (var game in installed)
         {
@@ -223,8 +148,6 @@ internal sealed partial class DesktopDownloadWorkflow
                     added++;
             }
         }
-        if (archiveCurrent)
-            added += manager.EnqueueArchives(jobs);
         return added + await QueueSelectedItchAsync();
 
         async Task<int> QueueSelectedItchAsync()
