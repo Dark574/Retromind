@@ -16,7 +16,7 @@ internal enum GogArchiveCleanupStatus
 internal enum GogArchiveCleanupReason
 {
     None, NoReplacement, InsufficientEvidence, RestoredReceipt, RetentionDisabled, NoCurrentConsent,
-    AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles, AwaitingInstallation,
+    AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles,
     UncertainOutcome, ReplacementInUse, OriginalDecisionProtected, RecordedOfferMatch
 }
 
@@ -71,7 +71,6 @@ internal sealed record GogArchiveCleanupPreview(GogArchiveOverview Overview, IRe
     Guid? Consent, long PotentialBytes, TimeSpan Elapsed, ArchiveFileReferences References)
 {
     internal IReadOnlyList<GogOriginalSet> OriginalSets { get; init; } = [];
-    internal IReadOnlyList<GogArchivePackageReceipt> VerifiedReplacementOptions { get; init; } = [];
     internal IReadOnlyList<GogOriginalCleanupStatus> Originals { get; init; } = [];
     internal IReadOnlyList<GogArchiveManualCleanupRow> ManualRows { get; init; } = [];
     internal IReadOnlySet<GogOriginalKey> RemovedOriginals { get; init; } = new HashSet<GogOriginalKey>();

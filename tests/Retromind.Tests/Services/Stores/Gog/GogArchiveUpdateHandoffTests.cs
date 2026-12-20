@@ -23,27 +23,22 @@ public sealed partial class GogArchiveCleanupTests
                 parent: id == "11" ? null : "11", installerFileName: id + "-old.sh"));
         var full = fixture.Store.CheckLocalInventory(fixture.Settings, default, captureObservation: true);
         fixture.Checks.RecordLocal(full);
-        var completions = new List<GogArchiveLibraryCompletion>();
         var installed = new List<GogArchivePackageReceipt>();
         foreach (var previous in old)
         {
             var id = previous.Assignment.ProductId;
-            var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
+            var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid(), publicationBased: true)!;
             var next = await fixture.Publish(id, "2", "replacement " + id, platform: previous.Platform, parent: previous.Assignment.BaseProductId,
                 installedRevision: previous.PackageRevision, installAuthorization: authorization, installerFileName: id + "-new.sh");
             installed.Add(next);
-            Assert.False(next.InstallCleanup!.Completed);
-            var proof = GogArchiveInstallCompletion.From(next, authorization)!;
-            var library = new StoreInstallationReceipt(Guid.NewGuid().ToString("N"), next.PackageRevision,
-                StoreInstallationReceipt.Hash(fixture.Root.GetPath("Game")));
-            completions.Add(new(proof, "game", library, IsDlc: id != "11", Published: true));
+            Assert.Null(next.InstallCleanup);
         }
 
         var queuePath = fixture.Root.GetPath("queue", "downloads.json");
         using (var queue = new DownloadQueueStore(queuePath))
         {
             _ = queue.Load();
-            queue.Save([], pendingArchiveInstalls: completions);
+            queue.Save([]);
         }
         var handoff = new TaskCompletionSource<GogArchiveCompletionRun>(TaskCreationOptions.RunContinuationsAsynchronously);
         var manager = new DownloadManagerService(queuePath, new RecordingErrorService(), TimeProvider.System);
@@ -65,7 +60,7 @@ public sealed partial class GogArchiveCleanupTests
                 });
             var run = await handoff.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(GogArchiveCleanupRun.Finished, run.Status);
-            Assert.Equal(completions, run.Installations);
+            Assert.Empty(run.Installations);
         }
         finally { await manager.StopAsync(); manager.Release(); }
         Assert.All(old, receipt => Assert.False(File.Exists(fixture.PartPath(receipt))));
@@ -79,11 +74,10 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(new[] { "11", "21", "22" }, display!.Checked.Order());
         Assert.Empty(display.Stale);
         Assert.Equal(full.CheckedAt, history.Local!.CompletedAt);
-        Assert.All(preview.Overview.Receipts.Where(receipt => receipt.InstallCleanup != null),
-            receipt => Assert.True(receipt.InstallCleanup!.Completed));
+        Assert.All(preview.Overview.Receipts, receipt => Assert.Null(receipt.InstallCleanup));
         using var saved = new DownloadQueueStore(queuePath);
-        Assert.Empty(saved.Load().PendingArchiveInstalls!);
-        output.WriteLine($"Three completed installations, {listings.Count} local directory listings and one normal verification open per replacement.");
+        Assert.Empty(saved.Load().PendingArchiveInstalls ?? []);
+        output.WriteLine($"Three published packages, {listings.Count} local directory listings and one file observation per replacement without an extra hash.");
     }
 
     [Theory]
@@ -94,7 +88,6 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("deferred", false, false)]
     [InlineData("deferred", true, false)]
     [InlineData("transfer-only", false, false)]
-    [InlineData("journal-sync-failed", false, false)]
     [InlineData("rename-before-sync", false, false)]
     [InlineData("external-beleg", false, false)]
     [InlineData("external-bytes", false, false)]
@@ -143,7 +136,19 @@ public sealed partial class GogArchiveCleanupTests
         var download = await api.Installer.DownloadInstallerPackageAsync(package, stage, null, null, null, default,
             archiveDirectory: archivePath, archiveVolume: archive.Volume, registeredArchive: archive,
             protectArchiveStaging: true, queueJobId: job.Id);
-        await Publish();
+        GogArchivePackageReceipt? legacy = null;
+        await Publish(receipt => legacy = receipt);
+        var historical = Assert.IsType<GogArchivePackageReceipt>(legacy) with
+        {
+            SchemaVersion = GogArchivePackageReceipt.PublicationSchema,
+            Predecessors = [GogArchivePredecessor.From(old)],
+            CleanupConsent = job.ArchiveInstallConsent,
+            InstallCleanup = new(job.Id),
+            DownloadCompletion = null
+        };
+        File.WriteAllText(ReceiptPath(fixture, historical), JsonSerializer.Serialize(historical,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
         GogArchivePackageReceipt? selected = null;
         GogStagingArchiveProof? captured = null;
         // The installation preflight confirms an existing package and takes a fresh local observation.
@@ -213,8 +218,7 @@ public sealed partial class GogArchiveCleanupTests
             if (checkpoint == GogArchiveManifestCheckpoint.BeforeRename && file == replacement.FileName)
                 Interlocked.Increment(ref receiptWrites);
             if (checkpoint == GogArchiveManifestCheckpoint.BeforeDirectorySync && !failed &&
-                (scenario == "rename-before-sync" && file == replacement.FileName ||
-                 scenario == "journal-sync-failed" && file == old.FileName))
+                (scenario == "rename-before-sync" && file == replacement.FileName))
             {
                 failed = true;
                 throw new IOException("synthetic archive directory sync failure");
@@ -223,7 +227,7 @@ public sealed partial class GogArchiveCleanupTests
 
         var firstRun = await RunManager(writer, consume: false, injectQueueFailure: scenario == "queue-sync-failed",
             expectStageBeforeWrite: !held && scenario != "archive-busy");
-        if (scenario is "rename-before-sync" or "journal-sync-failed" or "queue-sync-failed")
+        if (scenario is "rename-before-sync" or "queue-sync-failed")
             Assert.Equal(GogArchiveCleanupRun.PersistenceFailed, firstRun);
         else
             Assert.Equal(GogArchiveCleanupRun.Finished, firstRun);
@@ -274,9 +278,9 @@ public sealed partial class GogArchiveCleanupTests
             Assert.False(Directory.Exists(stage));
         Assert.Equal(requests, api.RequestPaths.Count);
         Assert.All(recordedPaths, pair => Assert.Equal(pair.Value, LinuxFileSystemHelper.ReadEntryIdentity(pair.Key)));
-        Assert.Equal(!windows, File.Exists(fixture.PartPath(old)));
+        Assert.True(File.Exists(fixture.PartPath(old)));
         var partOpens = opens.CountOpens().Values.Sum();
-        Assert.Equal(windows ? parts.Length : 0, partOpens);
+        Assert.Equal(0, partOpens);
         output.WriteLine($"{scenario} / {platformName}: {partOpens} archived installer opens after preflight. Extra provider requests: {api.RequestPaths.Count - requests}.");
 
         var after = await fixture.Checks.ReadAsync(target, default);
@@ -298,18 +302,14 @@ public sealed partial class GogArchiveCleanupTests
         var final = await fixture.Store.LoadOverviewAsync(fixture.Settings);
         if (scenario != "external-bytes")
         {
-            Assert.True(Assert.Single(final.Receipts, item => item.GenerationId == replacement.GenerationId).InstallCleanup!.Completed);
+            Assert.Null(Assert.Single(final.Receipts, item => item.GenerationId == replacement.GenerationId).InstallCleanup);
             var previous = Assert.Single(final.Receipts, item => item.GenerationId == old.GenerationId);
-            if (!windows && scenario != "transfer-only")
-            {
-                Assert.False(previous.Cleanup!.OriginalApproved);
-                Assert.Empty(previous.Cleanup.Steps);
-            }
+            Assert.Null(previous.Cleanup);
         }
 
         Task<string> Publish(Action<GogArchivePackageReceipt>? receipt = null, Action<GogStagingArchiveProof>? confirmed = null) =>
             api.Installer.ArchivePackageAsync(package, archivePath, download, default, archiveVolume: archive.Volume,
-                registeredArchive: archive, installedRevision: old.PackageRevision, installAuthorization: job.ArchiveInstallAuthorization,
+                registeredArchive: archive, installAuthorization: job.ArchiveInstallAuthorization,
                 publishedReceipt: receipt, confirmedStaging: confirmed, queueJobId: job.Id);
 
         async Task<GogArchiveLocalDisplay> Display(GogArchiveManifestStore store)

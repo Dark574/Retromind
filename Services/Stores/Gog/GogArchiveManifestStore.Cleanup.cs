@@ -49,7 +49,6 @@ internal sealed partial class GogArchiveManifestStore
             Guid? importedConsent = null;
             HashSet<string>? visited = null;
             var currentConsent = consent != null;
-            var awaitingInstallation = false;
             while (edges[previous.GenerationId].Any())
             {
                 visited ??= new(StringComparer.Ordinal) { receipt.GenerationId };
@@ -70,7 +69,10 @@ internal sealed partial class GogArchiveManifestStore
                     break;
                 previous = candidates[0].receipt;
                 currentConsent &= previous.EffectiveCleanupConsent == consent && previous.OriginalPublication?.OriginalsOnly != true;
-                awaitingInstallation |= previous.InstallCleanup is { IsOpen: true };
+                // Legacy administrative evidence is not a reason to start a new
+                // removal. An existing journal can still use its historical grant.
+                currentConsent &= previous.UsesPublicationCleanup ? previous.DownloadCompletion != null :
+                    receipt.Cleanup?.HasRemoval == true;
                 if (previous.UsesPublicationCleanup)
                 {
                     currentConsent &= previous.DownloadCompletion?.Predecessors.Contains(receipt.GenerationId) == true;
@@ -79,6 +81,8 @@ internal sealed partial class GogArchiveManifestStore
             }
 
             var replacement = ReferenceEquals(previous, receipt) ? null : previous;
+            if (replacement is { UsesPublicationCleanup: false })
+                currentConsent &= receipt.Cleanup is { HasRemoval: true } journal && journal.Replacement == replacement.GenerationId;
             if (receipt.Cleanup?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Uncertain) == true ||
                 receipt.RemovalHistory is { UncertainParts.IsDefaultOrEmpty: false })
             {
@@ -112,12 +116,11 @@ internal sealed partial class GogArchiveManifestStore
                         importedConsent = granted;
                     reason = selection.GogRetention == GogInstallerRetention.KeepAll ? GogArchiveCleanupReason.RetentionDisabled :
                         !currentConsent ? GogArchiveCleanupReason.NoCurrentConsent :
-                        awaitingInstallation ? GogArchiveCleanupReason.AwaitingInstallation :
                         receipt.Origin != GogArchiveReceiptOrigin.Downloaded && importedConsent == null &&
                         !(receipt.Cleanup is { OriginalApproved: true } approved && approved.Consent == consent &&
                             approved.Replacement == replacement.GenerationId) ? GogArchiveCleanupReason.AdoptedConsentRequired :
                         GogArchiveCleanupReason.None;
-                    canCheck = reason != GogArchiveCleanupReason.AwaitingInstallation;
+                    canCheck = true;
                     if (reason == GogArchiveCleanupReason.None)
                         status = GogArchiveCleanupStatus.Pending;
                 }

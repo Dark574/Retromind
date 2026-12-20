@@ -15,13 +15,13 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("interrupted")]
     [InlineData("legacy paused")]
     [InlineData("completed")]
-    public async Task OriginalApprovalIsCapturedAtFirstExecutionAndSurvivesRestart(string scenario)
+    public async Task HistoricalFirstStartDoesNotCreateApprovalAndSurvivesRestart(string scenario)
     {
         using var f = new Fixture();
         var path = f.Root.GetPath("queue", "downloads.json");
         var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        // A persisted pre-E8.6c job still follows its original first-start policy.
+        // A persisted pre-E8.6c job retains its queue state without activating its old approval.
         var legacy = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update, "", false, false, false,
             DownloadState.Queued, StoreGameId: "11", ArchiveTarget: GogArchiveTarget.Capture(f.Settings),
             ArchiveInstallConsent: f.Settings.GogCleanupConsent, AwaitingFirstStart: true);
@@ -41,7 +41,8 @@ public sealed partial class GogArchiveCleanupTests
         {
             var queued = Assert.Single(manager.Snapshot()).Job;
             id = queued.Id;
-            Assert.True(queued.AwaitingFirstStart);
+            Assert.False(queued.AwaitingFirstStart);
+            Assert.True(queued.PublicationBased);
             if (scenario is "paused after start" or "interrupted")
             {
                 manager.ToggleQueuePause();
@@ -62,7 +63,7 @@ public sealed partial class GogArchiveCleanupTests
             store.Save([stored with { AwaitingFirstStart = false, State = scenario == "completed" ?
                 DownloadState.Completed : DownloadState.Paused }], isPaused: true);
         }
-        var approval = await ApproveParts(f);
+        await ApproveParts(f);
         var observed = new TaskCompletionSource<DownloadJob>(TaskCreationOptions.RunContinuationsAsynchronously);
         manager.Start(f.Settings, (execution, _) =>
         {
@@ -84,9 +85,8 @@ public sealed partial class GogArchiveCleanupTests
             var job = await observed.Task.WaitAsync(TimeSpan.FromSeconds(8));
             Assert.False(job.AwaitingFirstStart);
             Assert.Equal(DownloadState.Downloading, job.State);
-            if (scenario is "queued" or "paused before start")
-                Assert.Equal(Assert.Single(approval.Claims), Assert.Single(job.OriginalScope!.Claims));
-            else Assert.Null(job.OriginalScope);
+            Assert.Null(job.OriginalScope);
+            Assert.Null(job.ArchiveInstallConsent);
         }
         finally { await manager.StopAsync(); manager.Release(); }
     }
@@ -94,7 +94,7 @@ public sealed partial class GogArchiveCleanupTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task FirstArchiveStartBindsLateApprovalsToTheSelectedGameUpdate(bool combined)
+    public async Task FirstArchiveStartKeepsSelectedGameUpdateIndependentOfHistoricalApproval(bool combined)
     {
         using var f = new Fixture();
         var path = f.Root.GetPath("queue", "downloads.json");
@@ -120,19 +120,15 @@ public sealed partial class GogArchiveCleanupTests
         });
         try
         {
-            Guid? partner = null;
-            if (combined)
-            {
-                partner = manager.Snapshot().Single().Job.Id;
-            }
-            Assert.Equal(1, manager.EnqueueArchives([plan], combined ? new HashSet<(string, string, string)> { ("game", "11", revision) } : null));
-            var approval = await ApproveParts(f);
+            Assert.Equal(1, manager.EnqueueArchives([plan]));
+            await ApproveParts(f);
             manager.ToggleQueuePause();
             var order = await started.Task.WaitAsync(TimeSpan.FromSeconds(8));
             Assert.True(order.IsValid);
-            Assert.Equal(partner, order.CleanupInstallation);
-            Assert.Equal(f.Settings.GogCleanupConsent, order.CleanupConsent);
-            Assert.Equal(Assert.Single(approval.Claims), Assert.Single(order.OriginalScope!.Claims));
+            Assert.Null(order.CleanupInstallation);
+            Assert.Null(order.CleanupConsent);
+            Assert.Null(order.OriginalScope);
+            Assert.True(order.PublicationBased);
         }
         finally { await manager.StopAsync(); manager.Release(); }
     }
@@ -169,7 +165,7 @@ public sealed partial class GogArchiveCleanupTests
                 Assert.True(await manager.EnqueueAsync("game", DownloadStore.Gog, DownloadKind.Update, storeGameId: "11"));
             var job = Assert.Single(manager.Snapshot()).Job;
             id = job.Id;
-            Assert.Equal(archive, job.AwaitingFirstStart);
+            Assert.False(job.AwaitingFirstStart);
             Assert.Null(job.ArchiveFirstStartConsent);
             if (pauseJob)
                 Assert.True(manager.Change(id, DownloadAction.Pause));
@@ -212,7 +208,7 @@ public sealed partial class GogArchiveCleanupTests
             ArchiveTarget: GogArchiveTarget.Capture(renewed),
             ArchiveInstallConsent: previousConsent ? f.Settings.ConfirmedGogCleanupConsent : null);
         Assert.NotEqual(job.ArchiveInstallConsent, renewed.ConfirmedGogCleanupConsent);
-        Assert.Equal(default, GogArchiveManifestStore.CapturePreparedInstallation(renewed, job, []));
+        Assert.Equal(default, HistoricalPrepared(renewed, job, []));
         Assert.True(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
     }
 
@@ -228,7 +224,7 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("lost payload")]
     [InlineData("save pending")]
     [InlineData("unavailable approvals")]
-    public async Task PreparedInstallationUsesOnlyItsOwnPinnedReplacementAndDurableSuccess(string scenario)
+    public async Task PreparedInstallationKeepsHistoricalOriginalsRegardlessOfItsOutcome(string scenario)
     {
         using var f = new Fixture();
         var parent = scenario == "dlc" ? "22" : null;
@@ -264,13 +260,9 @@ public sealed partial class GogArchiveCleanupTests
             Assert.True(manager.Change(job.Id, DownloadAction.Install));
             await reached.Task.WaitAsync(TimeSpan.FromSeconds(5));
             captured = ReadQueueJob(path);
-            Assert.Equal(scenario != "revoked before start", captured.PreparedOriginals != null);
-            Assert.Equal(f.Settings.GogCleanupConsent, captured.ArchiveInstallConsent);
-            if (captured.PreparedOriginals is { } prepared)
-            {
-                Assert.Equal(replacement.GenerationId, prepared.Generation);
-                Assert.NotEqual(scope.Claims[0].Revision, prepared.Scope.Claims.Single().Revision);
-            }
+            Assert.Null(captured.PreparedOriginals);
+            Assert.Null(captured.ArchiveInstallConsent);
+            Assert.True(captured.PublicationBased);
         }
         finally { await manager.StopAsync(); manager.Release(); }
         if (scenario == "revoked")
@@ -321,34 +313,13 @@ public sealed partial class GogArchiveCleanupTests
             }
         }
         finally { await manager.StopAsync(); manager.Release(); }
-        if (scenario == "unavailable approvals")
-        {
-            var file = Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile);
-            var held = f.Root.GetPath("decisions");
-            File.Move(file, held);
-            var deferred = await f.Store.RunCompletionCleanupAsync(f.Settings, [finished], [], () => true);
-            Assert.Empty(deferred.Jobs);
-            Assert.True(File.Exists(original));
-            File.Move(held, file);
-            var confirmed = await f.Store.RunCompletionCleanupAsync(f.Settings, [finished], [], () => true);
-            Assert.Equal(finished, Assert.Single(confirmed.Jobs));
-        }
-        else
-            await f.Store.RunCleanupAsync(f.Settings, [finished], () => true);
-        var eligible = scenario is "successful" or "dlc" or "save pending" or "unavailable approvals";
-        Assert.Equal(!eligible, File.Exists(original));
-        Assert.Equal(!eligible, File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));
+        await f.Store.RunCompletionCleanupAsync(f.Settings, [finished], [], () => true);
+        Assert.True(File.Exists(original));
+        Assert.True(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));
         Assert.True(File.Exists(f.PartPath(replacement)));
         var receipt = Assert.Single((await f.Store.LoadOverviewAsync(f.Settings)).Receipts);
-        Assert.Equal(eligible ? 1 : 0, receipt.OriginalPublications().Count());
-        if (eligible)
-        {
-            var proof = Assert.Single(receipt.PreparedPublications);
-            Assert.Equal(captured.PreparedOriginals!.Scope.Operation, proof.Operation);
-            Assert.All(proof.Originals.Single().Progress!.Steps, step => Assert.Equal(GogArchiveCleanupStepState.Removed, step.State));
-            Assert.Null(receipt.CleanupConsent);
-            Assert.Null(receipt.InstallCleanup);
-        }
+        Assert.Empty(receipt.OriginalPublications());
+        Assert.Null(receipt.InstallCleanup);
     }
 
     [Fact]
@@ -362,19 +333,19 @@ public sealed partial class GogArchiveCleanupTests
         Assert.True(replacement.OriginalPublication!.OriginalsOnly);
         Assert.Single(replacement.Replaces);
         await f.Store.RunCleanupAsync(f.Settings, [job], () => true);
-        Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
+        Assert.True(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
         Assert.True(File.Exists(f.PartPath(earlier)));
         Assert.True(File.Exists(f.PartPath(replacement)));
     }
 
     [Fact]
-    public async Task PreparedInstallationAndCombinedArchiveOrderShareOneReplacementCheck()
+    public async Task HistoricalCombinedAndPreparedClaimsAreRetiredWithoutReadingInstallerContents()
     {
         using var f = new Fixture();
         await ApproveParts(f, twice: true);
         var later = (await f.Store.ReadOriginalsAsync(f.Settings)).Single(s => s.Key.Installer.FileName != OriginalExe);
         await f.Store.SaveOriginalsAsync(f.Settings, [new(later, GogOriginalDecisionKind.Revoked)]);
-        var plan = GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), ["11"])!;
+        var plan = HistoricalScope(f.Settings, Guid.NewGuid(), ["11"])!;
         Assert.Single(plan.Claims);
         var order = plan with { Operation = Guid.NewGuid() };
         var receipt = await f.Publish("11", "new", "replacement", originalOrder: order, combinedInstallation: plan.Operation);
@@ -382,7 +353,7 @@ public sealed partial class GogArchiveCleanupTests
         var installJob = Installed(f, receipt, plan, "11") with { PayloadReady = true, PayloadRevision = receipt.PayloadRevision };
         later = (await f.Store.ReadOriginalsAsync(f.Settings)).Single(s => s.Key == later.Key);
         await f.Store.SaveOriginalsAsync(f.Settings, [new(later, GogOriginalDecisionKind.Approved, OriginalVariant)]);
-        var prepared = GogArchiveManifestStore.CapturePreparedInstallation(f.Settings, installJob with { State = DownloadState.InstallationPending }, []).Base!;
+        var prepared = HistoricalPrepared(f.Settings, installJob with { State = DownloadState.InstallationPending }, []).Base!;
         Assert.Equal(2, prepared.Scope.Claims.Length);
         installJob = installJob with { PreparedOriginals = prepared.Confirm(new(installJob.ItemId, installJob.Store, "11",
             receipt.PackageRevision, "windows", Receipt: new(Guid.NewGuid().ToString("N"), receipt.PackageRevision, new string('A', 64)),
@@ -393,22 +364,16 @@ public sealed partial class GogArchiveCleanupTests
         {
             if (eventId == GogArchiveManifestCheckpoint.CleanupFileChecked) reads.Add(file);
         });
-        await store.RunCleanupAsync(f.Settings, [archiveJob], () => true);
-        Assert.Empty(reads);
-        await store.RunCleanupAsync(f.Settings, [archiveJob, installJob], () => true);
+        await store.RunCompletionCleanupAsync(f.Settings, [archiveJob, installJob], [], () => true);
         var saved = Assert.Single((await store.LoadOverviewAsync(f.Settings)).Receipts);
-        var batches = saved.OriginalPublications().ToArray();
-        Assert.Equal(2, batches.Length);
-        Assert.All(batches, batch => Assert.All(Assert.Single(batch.Originals).Progress!.Steps,
-            step => Assert.Equal(GogArchiveCleanupStepState.Removed, step.State)));
-        Assert.NotEqual(batches[0].Originals[0].Revision, batches[1].Originals[0].Revision);
-        Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
-        Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + later.Key.Installer.FileName)));
+        Assert.Empty(saved.OriginalPublications());
+        Assert.Null(saved.InstallCleanup);
+        Assert.True(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
+        Assert.True(File.Exists(f.Root.GetPath("Archive/Game/" + later.Key.Installer.FileName)));
         Assert.True(File.Exists(f.PartPath(saved)));
-        Assert.Equal(6, reads.Count);
-        Assert.Equal(6, reads.Distinct().Count());
-        await store.RunCleanupAsync(f.Settings, [archiveJob, installJob], () => true);
-        Assert.Equal(6, reads.Count);
+        Assert.Empty(reads);
+        await store.RunCompletionCleanupAsync(f.Settings, [archiveJob, installJob], [], () => true);
+        Assert.Empty(reads);
     }
 
     [Fact]
@@ -435,25 +400,13 @@ public sealed partial class GogArchiveCleanupTests
             model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == primary);
             var selected = Assert.IsType<Retromind.ViewModels.GogArchiveInventoryViewModel.OriginalApprovalRow>(model.SelectedOriginalApproval);
             Assert.Null(selected.Set.ProvenVariant);
-            Assert.True(selected.HasVerifiedReplacement);
-            Assert.Equal(current.GenerationId, selected.Replacement!.GenerationId);
-            Assert.Contains("5.44c+december_ee_updates", selected.ReplacementLabel);
-            Assert.True(model.CanApproveOriginal);
-            await model.ApproveOriginal.ExecuteAsync(null);
-            Assert.Contains(primary, confirmation);
-            Assert.Contains(part, confirmation);
-            Assert.Contains(selected.RestrictionLabel, confirmation);
+            Assert.Contains(model.SelectedInstallerSets, row => row.Receipt?.GenerationId == current.GenerationId);
+            Assert.False(model.CanRevokeOriginal);
+            Assert.Null(confirmation);
             Assert.Null(Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings)).Decision);
             Assert.False(monitor.HasActivity());
         }
 
-        accept = true;
-        await model.ApproveOriginal.ExecuteAsync(null);
-        var approved = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings));
-        Assert.True(approved.Approved);
-        Assert.Equal(current.Platform, approved.Decision!.Variant!.Platform);
-        Assert.Null(approved.Decision.Variant.Language);
-        Assert.Null(approved.Decision.Variant.Group);
         Assert.True(File.Exists(old));
         Assert.True(File.Exists(bin));
         Assert.True(File.Exists(f.PartPath(current)));
@@ -470,6 +423,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await f.Store.SaveAsync(f.Settings, await f.Store.LoadAsync(f.Settings),
             new("22", "Game 22", "Game", InstallerSets: [new("Game", Path.GetFileName(baseFile))]))).Status);
         var receipt = await f.Publish("11", "replacement", "new", parent: "22", originalOrder: scope);
+        receipt = await SeedHistoricalOriginalIntentAsync(f, receipt);
         var old = f.Root.GetPath("Archive/Game/" + OriginalExe);
         var other = f.Root.GetPath("Archive/Game/setup_game_11_1.2.exe");
         string? retry = null;
@@ -490,7 +444,6 @@ public sealed partial class GogArchiveCleanupTests
             model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == OriginalExe);
             Assert.True(model.CanRevokeOriginal);
             Assert.True(model.CanRetryCleanup);
-            Assert.False(model.CanApproveOriginal);
             Assert.False(monitor.HasActivity());
         }
 
@@ -499,15 +452,13 @@ public sealed partial class GogArchiveCleanupTests
         await model.RevokeOriginal.ExecuteAsync(null);
         await model.LoadAssignments.ExecutionTask!;
         Assert.Equal(Path.GetFileName(other), model.SelectedOverviewGeneration?.Name);
-        Assert.True(model.CanApproveOriginal);
+        Assert.False(model.CanRevokeOriginal);
         Assert.False(model.CanRetryCleanup);
         Assert.Equal("11", model.SelectedArchiveRow?.Product.Id);
         Assert.Equal(2, model.ArchiveRows.Count);
-        await model.ApproveOriginal.ExecuteAsync(null);
         Assert.Contains(Path.GetFileName(other), confirmation);
         Assert.DoesNotContain(OriginalExe, confirmation);
-        Assert.True(model.SelectedOriginalApproval!.Set.Approved);
-        await model.LoadAssignments.ExecutionTask!;
+        Assert.Equal(GogOriginalDecisionKind.Revoked, model.SelectedOriginalApproval!.Set.Decision!.Kind);
 
         model.TitleSearch = "Game 11";
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(row => row.Name == OriginalExe);

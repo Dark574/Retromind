@@ -155,8 +155,8 @@ public sealed partial class GogArchiveCleanupTests
     public async Task CurrentRemoval_DamagedDigestRetiresOnlyClearlyBoundPackage()
     {
         using var f = new Fixture(enableCleanup: false);
-        var old = await f.Publish("11", "1", "previous", platform: GogInstallPlatform.Linux);
-        var current = await f.Publish("11", "2", "new", platform: GogInstallPlatform.Linux, installerFileName: "new.sh");
+        var old = await f.Publish("11", "1", "previous", platform: GogInstallPlatform.Linux, historicalReceipt: true);
+        var current = await f.Publish("11", "2", "new", platform: GogInstallPlatform.Linux, installerFileName: "new.sh", group: "independent-group");
         var reference = new GogArchiveInstallerReference(old.SourceDirectory, old.Files[0].RelativePath);
         if (!(await f.Store.LoadAsync(f.Settings)).Assignments.Single().BoundInstallers.Contains(reference))
             await BindUnverified(f, old.Assignment, reference.FileName, present: false);
@@ -222,7 +222,7 @@ public sealed partial class GogArchiveCleanupTests
             var index = new GogArchiveManifestStore.RemovalIndex(await ReadRemovalOverview(f));
             var plan = index.Prepare(f.Settings, "11", selected.GenerationId, queue.Manager.GetManualArchiveUse);
             Assert.True(plan.CanPlan, plan.Block.ToString());
-            Assert.Equal(ArchiveUse.Completion, queue.Manager.GetArchiveUse(plan.Key));
+            Assert.Equal(ArchiveUse.None, queue.Manager.GetArchiveUse(plan.Key));
             if (persistenceFailure)
             {
                 File.Move(path, path + ".saved");

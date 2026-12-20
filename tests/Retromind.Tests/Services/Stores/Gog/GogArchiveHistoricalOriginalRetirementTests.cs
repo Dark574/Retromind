@@ -17,20 +17,30 @@ public sealed partial class GogArchiveCleanupTests
     {
         var scope = await ApproveParts(f);
         var b = await f.Publish("11", "2.5.3 r25983", "B", originalOrder: prepared ? null : scope,
-            installerFileName: "middle.exe");
-        var job = Installed(f, b, scope, "11") with { PayloadReady = true, PayloadRevision = b.PayloadRevision };
-        if (prepared)
+            installerFileName: "middle.exe", historicalReceipt: true);
+        var consent = f.Settings.GogCleanupConsent!.Value;
+        // Recreate a durable completed physical journal from the historical
+        // version. The current version must not manufacture these old claims.
+        var originalSets = (await f.Store.ReadOriginalsAsync(f.Settings)).Where(set =>
+            set.Decision != null && scope.Claims.Any(claim => claim.Revision == set.Decision.Revision)).ToArray();
+        var links = originalSets.Select(set =>
         {
-            var captured = GogArchiveManifestStore.CapturePreparedInstallation(f.Settings,
-                job with { State = DownloadState.InstallationPending }, []).Base!;
-            job = job with { PreparedOriginals = captured.Confirm(new(job.ItemId, job.Store, "11", b.PackageRevision, "windows",
-                Receipt: new(Guid.NewGuid().ToString("N"), b.PackageRevision, new string('A', 64)),
-                PreparedOriginalOperation: captured.Scope.Operation)) };
-        }
-        Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings,
-            [prepared ? job : ArchiveProof(f, b, scope)], () => true));
-        Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalExe)));
-        Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + OriginalBin)));
+            foreach (var part in set.Parts)
+                File.Delete(Path.Combine(f.Archive, set.Key.Installer.Directory, part.Name));
+            var revision = set.Decision!.Revision;
+            return new GogOriginalReplacement(revision, set.Key.Installer, set.Generation, set.Parts.Length,
+                new(scope.Operation, b.GenerationId, consent, false,
+                    [.. set.Parts.Select((part, index) => new GogArchiveCleanupStep(index,
+                        GogArchiveCleanupStepState.Removed, OriginalFile: part.Name))], OriginalRevision: revision));
+        }).ToArray();
+        var oldPublication = new GogOriginalPublication(scope.Operation,
+            prepared ? GogOriginalCompletion.PreparedInstallation : GogOriginalCompletion.ArchiveOrder, [.. links],
+            QueueCompleted: true, PreparedConsent: prepared ? consent : null);
+        b = prepared ? b with { PreparedPublications = [oldPublication] } :
+            b with { OriginalPublication = oldPublication, CleanupConsent = consent };
+        File.WriteAllText(ReceiptPath(f, b), JsonSerializer.Serialize(b,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
         b = Assert.Single((await f.Store.LoadOverviewAsync(f.Settings)).Receipts);
         Assert.All(Assert.Single(b.OriginalPublications()).Originals, link =>
             Assert.All(link.Progress!.Steps, step => Assert.Equal(GogArchiveCleanupStepState.Removed, step.State)));
@@ -42,8 +52,10 @@ public sealed partial class GogArchiveCleanupTests
         var c = await f.Publish("11", "2.5.4 r26035", "C", [b], installerFileName: "current.exe");
         if (changed)
         {
-            Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings,
-                [Completion(f.Settings, c, b)], () => true));
+            var journal = new GogArchiveCleanupProgress(Guid.NewGuid(), c.GenerationId, f.Settings.GogCleanupConsent!.Value,
+                false, [.. b.Files.Select((_, index) => new GogArchiveCleanupStep(index, GogArchiveCleanupStepState.Changed))]);
+            EditReceipt(f, b, json => json["cleanup"] = JsonSerializer.SerializeToNode(journal,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             var state = (await ReadRemovalOverview(f)).Receipts.Single(r => r.GenerationId == b.GenerationId);
             Assert.Equal(2, state.Cleanup!.Steps.Length);
             Assert.All(state.Cleanup.Steps, step =>
@@ -102,18 +114,21 @@ public sealed partial class GogArchiveCleanupTests
             await f.Store.LoadAsync(f.Settings), assignment)).Status);
         var selected = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), set => set.Key.ProductId == product);
         await f.Store.SaveOriginalsAsync(f.Settings, [new(selected, GogOriginalDecisionKind.Approved, OriginalVariant)]);
-        var scope = GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), ["11"])!;
+        var scope = HistoricalScope(f.Settings, Guid.NewGuid(), ["11"])!;
         var auth = new GogArchiveInstallAuthorization(scope.Operation, GogArchiveTarget.Capture(f.Settings),
             f.Settings.GogCleanupConsent!.Value, scope, GogOriginalCompletion.ReappliedDlc);
         var old = await f.Publish(product, "2.5.3 r25983", "middle dlc " + product, parent: "11",
             installerFileName: "middle-" + product + ".exe", binParts: 0, installAuthorization: auth);
-        var proof = new GogArchiveLibraryCompletion(GogArchiveInstallCompletion.From(old, auth)!, "game",
-            new(Guid.NewGuid().ToString("N"), old.PackageRevision, new string('A', 64)), IsDlc: true, Published: true);
-        Assert.Equal(proof, Assert.Single((await f.Store.RunCompletionCleanupAsync(f.Settings, [], [proof], () => true)).Installations));
-        Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings,
-            [Installed(f, old, scope, "11")], () => true));
-        Assert.False(File.Exists(f.Root.GetPath("Archive/Game/" + name)));
-        old = (await f.Store.LoadOverviewAsync(f.Settings)).Receipts.Single(r => r.GenerationId == old.GenerationId);
+        var original = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), set => set.Key.ProductId == product && set.Decision != null);
+        var publication = Assert.IsType<GogOriginalPublication>(old.OriginalPublication);
+        var link = Assert.Single(publication.Originals);
+        foreach (var part in original.Parts) File.Delete(Path.Combine(f.Archive, original.Key.Installer.Directory, part.Name));
+        var progress = new GogArchiveCleanupProgress(publication.Operation, old.GenerationId, auth.Consent, false,
+            [.. original.Parts.Select((part, index) => new GogArchiveCleanupStep(index, GogArchiveCleanupStepState.Removed, OriginalFile: part.Name))],
+            OriginalRevision: link.Revision);
+        old = old with { OriginalPublication = publication with { Originals = [link with { Progress = progress }], QueueCompleted = false },
+            InstallCleanup = old.InstallCleanup! with { Completed = true } };
+        File.WriteAllText(ReceiptPath(f, old), JsonSerializer.Serialize(old, JsonOptionsForAbandonment));
         old = await HistoricalCarrier(f, old, 2, true);
         var next = await f.Publish(product, "2.5.4 r26035", "current dlc " + product,
             previous: linked ? [old] : null, parent: "11", binParts: 0,
@@ -155,7 +170,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.All(PartPaths(f, b), path => Assert.False(File.Exists(path)));
         Assert.Single(overview.Manifest.Assignments.Single().BoundInstallers);
         Assert.DoesNotContain(overview.Manifest.Assignments.Single().BoundInstallers, r => r.FileName == OriginalExe);
-        Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), ["11"]));
+        Assert.Null(HistoricalScope(f.Settings, Guid.NewGuid(), ["11"]));
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile)));
         Assert.Equal((int)GogOriginalDecisionKind.Consumed, Assert.Single(document.RootElement.GetProperty("entries").EnumerateArray()).GetProperty("kind").GetInt32());
         Assert.Equal(File.ReadAllBytes(Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile)),
@@ -221,6 +236,8 @@ public sealed partial class GogArchiveCleanupTests
         {
             json.AsObject().Remove("predecessors");
             json.AsObject().Remove("cleanupConsent");
+            json.AsObject().Remove("downloadCompletion");
+            json.AsObject().Remove("importedCleanupConsent");
         });
         if (presentCompanion) f.Root.CreateFile("Archive/Game/" + OriginalBin, "foreign");
         var key = new GogOriginalKey("11", new("Game", OriginalExe));
@@ -274,7 +291,7 @@ public sealed partial class GogArchiveCleanupTests
         }
         var final = await f.Store.LoadOverviewAsync(f.Settings);
         Assert.Equal(3, final.Receipts.Count);
-        Assert.True(final.Receipts.Single(r => r.Assignment.ProductId == "22").InstallCleanup!.Abandoned);
+        Assert.Null(final.Receipts.Single(r => r.Assignment.ProductId == "22").InstallCleanup);
         Assert.Null(final.Receipts.Single(r => r.Assignment.ProductId == "23").InstallCleanup);
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile)));
         Assert.All(document.RootElement.GetProperty("entries").EnumerateArray(), entry =>
@@ -341,9 +358,10 @@ public sealed partial class GogArchiveCleanupTests
         {
             var set = Assert.Single(await f.Store.ReadOriginalsAsync(f.Settings), s => s.Key.Installer.FileName != OriginalExe);
             await f.Store.SaveOriginalsAsync(f.Settings, [new(set, GogOriginalDecisionKind.Revoked)]);
-            scope = GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), ["11"])!;
+            scope = HistoricalScope(f.Settings, Guid.NewGuid(), ["11"])!;
         }
         var middle = await f.Publish("11", "2", "middle", originalOrder: scope, installerFileName: "middle.exe");
+        middle = await SeedHistoricalOriginalIntentAsync(f, middle);
         Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings, [ArchiveProof(f, middle, scope)], () => true));
         var current = await f.Publish("11", "3", "current", [middle], installerFileName: "current.exe");
         var oldDecisions = File.ReadAllBytes(Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile));
@@ -358,7 +376,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(revokeSecond ? 1 : 2, entries.Count(e => e.GetProperty("kind").GetInt32() == (int)GogOriginalDecisionKind.Consumed));
         Assert.Equal(revokeSecond ? 1 : 0, entries.Count(e => e.GetProperty("kind").GetInt32() == (int)GogOriginalDecisionKind.Revoked));
         File.WriteAllBytes(Path.Combine(f.Archive, GogArchiveManifestStore.OriginalsFile), oldDecisions);
-        Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), ["11"]));
+        Assert.Null(HistoricalScope(f.Settings, Guid.NewGuid(), ["11"]));
         Assert.True(File.Exists(f.PartPath(current)));
     }
 

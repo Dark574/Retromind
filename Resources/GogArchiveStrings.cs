@@ -10,27 +10,18 @@ public static class GogArchiveStrings
         Strings.ResourceManager.GetString("GogArchive." + key, Strings.Culture) ?? fallback;
 
     public static string OverviewInstallerSets => Get("Manager.InstallerSets", "Installer sets");
-    public static string ApproveAutomaticRemoval => Get("Original.AutomaticRemoval", "Approve automatic removal");
     public static string RevokeAutomaticRemoval => Get("Original.RevokeAutomaticRemoval", "Revoke removal approval");
     public static string CleanupAll => Get("Cleanup.All", "All cleanup statuses");
-    public static string ApproveOriginalFamily => Get("Original.ApproveFamily", "Approve including DLCs");
     public static string OriginalProposedReplacement => Get("Original.ProposedReplacement", "Verified replacement in the archive");
-    public static string ConfirmOriginalApproval => Get("Original.ConfirmApproval", "Allow automatic removal of the listed files once a verified replacement for the same GOG product, platform and specified variant has been archived and any required installation has succeeded?");
     public static string ConfirmOriginalRevocation => Get("Original.ConfirmRevocation", "Revoke automatic removal approval for this installer set?");
     public static string OriginalCleanupHistory => Get("Original.CleanupHistory", "Cleanup history");
     public static string OriginalVariant => Get("Original.Variant", "Allowed replacement variant");
-    public static string OriginalAnyLanguage => Get("Original.AnyLanguage", "Any language");
-    public static string OriginalAnyGroup => Get("Original.AnyGroup", "Any installer group");
-    public static string OriginalFixedGroup => Get("Original.FixedGroup", "Specified installer group");
-    public static string OriginalDifferentVariant => Get("Original.DifferentVariant", "Different platform, language or installer group");
     public static string OriginalCancel => Get("Original.Cancel", "Cancel operation");
     public static string OriginalProtected => Get("Original.Protected", "Protected");
     public static string OriginalChanged => Get("Original.Changed", "Approval no longer applies");
-    public static string OriginalReconfirmationRequired => Get("Original.ReconfirmationRequired", "Confirm the historical approval again before removal.");
-    public static string OriginalReconfirm => Get("Original.Reconfirm", "Confirm removal approval again");
+    public static string OriginalReconfirmationRequired => Get("Original.ReconfirmationRequired", "Historical approval requires review.");
     public static string OriginalSaving => Get("Original.Saving", "Saving decision…");
     public static string OriginalSaved => Get("Original.Saved", "Decision saved.");
-    public static string OriginalFamilySaving => Get("Original.FamilySaving", "Saving approvals…");
     public static string OriginalInterrupted => Get("Original.Interrupted", "Operation cancelled.");
     public static string OriginalError => Get("Original.Error", "Could not read or save the approval. Check the archive medium, file changes and access, then reload the archive overview.");
 

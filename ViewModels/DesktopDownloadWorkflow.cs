@@ -33,7 +33,7 @@ internal sealed partial class DesktopDownloadWorkflow(
     private AutomaticUpdateMode _automaticUpdateMode;
     private readonly GogArchiveManifestStore _cleanupArchive = new(checks: gogArchive?.CheckStore,
         installerDirectoryInUse: (archive, directory) => manager?.IsGogArchiveSourceInUse(archive, directory) == true,
-        reserveCleanup: (key, completed, installations, replacement, plan) => manager?.ReserveRemoval(key, completed, installations, replacement, plan),
+        reserveCleanup: (key, completed, replacement, plan) => manager?.ReserveRemoval(key, completed, replacement, plan),
         archiveUse: key => manager?.GetArchiveUse(key) ?? Services.ArchiveRemoval.ArchiveUse.QueueUnavailable,
         finishRemoval: plan => manager?.FinishArchiveRemoval(plan) == true);
     private readonly LibraryHealthService _archiveHealth = libraryHealth ??
@@ -100,7 +100,6 @@ internal sealed partial class DesktopDownloadWorkflow(
         gog.InstallationCompleted += manager.CompleteInstalledUpdate;
         epic.InstallationCompleted += manager.CompleteInstalledUpdate;
         gog.InstallationApplied += manager.RecordAppliedInstallation;
-        gog.ArchiveInstallationApplied += manager.StageArchiveInstallation;
         gog.StageDirectStaging = manager.StageDirectGogStaging;
         gogDownloads.ArchivePublished += manager.RequestArchiveCleanup;
         epic.InstallationApplied += manager.RecordAppliedInstallation;
@@ -176,7 +175,6 @@ internal sealed partial class DesktopDownloadWorkflow(
         gog.InstallationCompleted -= manager.CompleteInstalledUpdate;
         epic.InstallationCompleted -= manager.CompleteInstalledUpdate;
         gog.InstallationApplied -= manager.RecordAppliedInstallation;
-        gog.ArchiveInstallationApplied -= manager.StageArchiveInstallation;
         gog.StageDirectStaging = null;
         gogDownloads.ArchivePublished -= manager.RequestArchiveCleanup;
         epic.InstallationApplied -= manager.RecordAppliedInstallation;

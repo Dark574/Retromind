@@ -77,7 +77,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.False(replacement.InstallCleanup!.Completed);
         RemoveRecordedModes(fixture, old, 2);
         RemoveRecordedModes(fixture, replacement, 3);
-        Assert.Equal(GogArchiveCleanupReason.AwaitingInstallation, Find(await fixture.Store.PreviewReviewedCleanupAsync(
+        Assert.Equal(GogArchiveCleanupReason.NoCurrentConsent, Find(await fixture.Store.PreviewReviewedCleanupAsync(
             fixture.Settings, default), old).Reason);
 
         var settings = fixture.Settings.ProtectExistingInstallers();
@@ -338,8 +338,13 @@ public sealed partial class GogArchiveCleanupTests
         var replacement = await fixture.Publish(product, "alpha 1.12.0.20", "new", [old], withCleanupConsent: false);
         if (replacementMissing)
             RemoveRecordedModes(fixture, replacement, 3);
-        if (oldMissing && !observation)
-            EditReceipt(fixture, old, json => json.AsObject().Remove("modeObservation"));
+        if (observation)
+        {
+            var historical = new GogArchiveModeObservation(DateTimeOffset.UtcNow, replacement.GenerationId,
+                [.. old.Files.Select(file => new GogArchiveObservedMode(file.RelativePath, file.FileIdentity.Mode))]);
+            EditReceipt(fixture, old, json => json["modeObservation"] = JsonSerializer.SerializeToNode(historical,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
         return (old, replacement);
     }
 

@@ -8,6 +8,15 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests
 {
+    private static void SeedHistoricalPreflight(Fixture fixture, GogArchivePackageReceipt previous,
+        GogArchivePackageReceipt replacement, Guid operation)
+    {
+        var cleanup = new GogArchiveCleanupProgress(operation, replacement.GenerationId,
+            fixture.Settings.GogCleanupConsent!.Value, false,
+            [.. previous.Files.Select((_, index) => new GogArchiveCleanupStep(index, GogArchiveCleanupStepState.Changed))]);
+        EditReceipt(fixture, previous, json => json["cleanup"] = JsonSerializer.SerializeToNode(cleanup, JsonOptionsForAbandonment));
+    }
+
     [Theory]
     [InlineData(2, false)]
     [InlineData(3, false)]
@@ -32,8 +41,7 @@ public sealed partial class GogArchiveCleanupTests
         var norseNext = await f.Publish("2066958942", mixedVersions ? "3.18" : "2.5.4 r26035", "norse next", parent: "1943177518",
             installerFileName: "norse-new.exe", binParts: 0);
 
-        Assert.Equal(GogArchiveCleanupRun.Finished,
-            await f.Store.RunCleanupAsync(f.Settings, [NeutralJob(f, replacement, operation)], () => true));
+        SeedHistoricalPreflight(f, main, replacement, operation);
         var overview = await ReadRemovalOverview(f);
         Assert.Empty(overview.Issues);
         var observed = Assert.Single(overview.Receipts, r => r.GenerationId == main.GenerationId);
@@ -59,11 +67,9 @@ public sealed partial class GogArchiveCleanupTests
         var remaining = await ReadRemovalOverview(f);
         Assert.Empty(remaining.Issues);
         var retired = Assert.Single(remaining.Receipts, r => r.GenerationId == callNext.GenerationId);
-        Assert.True(retired.InstallCleanup!.Abandoned);
-        Assert.False(retired.InstallCleanup.Completed);
+        Assert.Null(retired.InstallCleanup);
         Assert.True(retired.CleanupAuthorityRetired);
         Assert.Null(retired.EffectiveCleanupConsent);
-        Assert.Equal(operation, retired.InstallCleanup.Operation);
         Assert.Equal(None, await Delete(f, norse));
         Assert.All(new[] { replacement, callNext, norseNext }.SelectMany(r => PartPaths(f, r)), path => Assert.True(File.Exists(path)));
     }
@@ -110,7 +116,7 @@ public sealed partial class GogArchiveCleanupTests
         var old = await f.Publish("11", "1", "previous", parent: "22", installerFileName: "dlc-old.exe");
         var auth = GogArchiveInstallAuthorization.Capture(f.Settings, Guid.NewGuid())!;
         var next = await f.Publish("11", "2", "next", [old], parent: "22", installerFileName: "dlc-new.exe", combinedInstallation: auth.Operation);
-        var proof = GogArchiveInstallCompletion.ForUse(next, auth with { Operation = Guid.NewGuid() }, f.Settings)!;
+        var proof = GogArchiveInstallCompletionTestExtensions.HistoricalSeparateCompletion(next, auth with { Operation = Guid.NewGuid() }, f.Settings)!;
         Assert.True(proof.Supersedes);
         var library = new GogArchiveLibraryCompletion(proof, "game",
             new(Guid.NewGuid().ToString("N"), next.PackageRevision, new string('A', 64)), true, Published: true);
@@ -133,10 +139,8 @@ public sealed partial class GogArchiveCleanupTests
         if (separateInstall) Assert.Equal(library, Assert.Single(result.Installations));
         else Assert.Equal(abandon, Assert.Single(result.Jobs));
         var receipt = await ReadHandoffReceipt(f, next);
-        Assert.True(receipt.InstallCleanup!.Abandoned);
-        Assert.False(receipt.InstallCleanup.Completed);
+        Assert.Null(receipt.InstallCleanup);
         Assert.True(receipt.CleanupAuthorityRetired);
-        Assert.Equal(separateInstall ? Guid.ParseExact(library.Installation.Token, "N") : (Guid?)null, receipt.InstallCleanup.SupersededBy);
         Assert.Null(receipt.EffectiveCleanupConsent);
         Assert.False(monitor.HasActivity());
         Assert.All(PartPaths(f, old), path => Assert.True(File.Exists(path)));
@@ -154,7 +158,7 @@ public sealed partial class GogArchiveCleanupTests
         var old = await f.Publish("11", "1", "previous", legacyLayout: true);
         RemoveRecordedModes(f, old, 3);
         var next = await f.Publish("11", "2", "next", [old], combinedInstallation: operation);
-        await f.Store.RunCleanupAsync(f.Settings, [NeutralJob(f, next, operation)], () => true);
+        SeedHistoricalPreflight(f, old, next, operation);
         Assert.True(Plan(f, await ReadRemovalOverview(f), old).SupersedesCleanup);
         await InterruptRemoval(f, old, checkpoint);
         await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
@@ -207,13 +211,10 @@ public sealed partial class GogArchiveCleanupTests
         {
             var state = queueStore.Load();
             Assert.Empty(state.Jobs);
-            var pending = Assert.Single(state.PendingArchiveJobs!, j => j.HasArchiveAbandonment);
-            Assert.Equal(dlc.GenerationId, pending.InstalledArchiveGeneration);
-            Assert.Equal(dlc.Assignment.ProductId, pending.StoreGameId);
-            Assert.Equal(operation, pending.Id);
+            Assert.Empty(state.PendingArchiveJobs!);
         }
         await using var reopened = new RemovalQueue(f.Root.RootPath, f.Settings);
-        Assert.Equal(ArchiveUse.Completion, reopened.Manager.GetArchiveUse(new(DownloadStore.Gog, dlc.ArchiveId,
+        Assert.Equal(ArchiveUse.None, reopened.Manager.GetArchiveUse(new(DownloadStore.Gog, dlc.ArchiveId,
             dlc.Assignment.ProductId, dlc.GenerationId, dlc.PackageRevision)));
     }
 
@@ -223,8 +224,8 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         var previous = await f.Publish("11", "1", "previous", legacyLayout: true);
         RemoveRecordedModes(f, previous, 3);
-        var next = await f.Publish("11", "2", "next", [previous]);
-        await f.Store.RunCleanupAsync(f.Settings, [Completion(f.Settings, next, previous)], () => true);
+        var next = await f.Publish("11", "2", "next", [previous], historicalReceipt: true);
+        SeedHistoricalPreflight(f, previous, next, Guid.NewGuid());
         // Model the historically undifferentiated Changed state: file stamps
         // match the persisted observation, but the verified digests do not.
         var path = f.PartPath(previous);
@@ -256,17 +257,19 @@ public sealed partial class GogArchiveCleanupTests
         var old = await f.Publish("11", "1", "previous", parent: "22", installerFileName: "dlc-old.exe");
         var auth = GogArchiveInstallAuthorization.Capture(f.Settings, Guid.NewGuid())!;
         var next = await f.Publish("11", "2", "next", [old], parent: "22", installerFileName: "dlc-new.exe", combinedInstallation: auth.Operation);
-        var proof = GogArchiveInstallCompletion.ForUse(next, auth with { Operation = Guid.NewGuid() }, f.Settings)!;
+        var proof = GogArchiveInstallCompletionTestExtensions.HistoricalSeparateCompletion(next, auth with { Operation = Guid.NewGuid() }, f.Settings)!;
         var library = new GogArchiveLibraryCompletion(proof, "game",
             new(Guid.NewGuid().ToString("N"), next.PackageRevision, new string('A', 64)), true, Published: true);
-        var retired = next.RetireInstallationIntent();
+        var retired = next with { InstallCleanup = next.InstallCleanup! with { Abandoned = true }, CleanupAuthorityRetired = true };
         File.WriteAllText(ReceiptPath(f, next), JsonSerializer.Serialize(retired, JsonOptionsForAbandonment));
-        var before = File.ReadAllBytes(ReceiptPath(f, next));
         await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
         var store = new GogArchiveManifestStore(reserveCleanup: q.Manager.ReserveRemoval, archiveUse: q.Manager.GetArchiveUse);
         var result = await store.RunCompletionCleanupAsync(f.Settings, [], [library], () => true, transferOnly: true);
         Assert.Equal(library, Assert.Single(result.Installations));
-        Assert.Equal(before, File.ReadAllBytes(ReceiptPath(f, next)));
+        var compact = await ReadHandoffReceipt(f, next);
+        Assert.Null(compact.InstallCleanup);
+        Assert.Null(compact.EffectiveCleanupConsent);
+        Assert.True(compact.CleanupAuthorityRetired);
         Assert.All(PartPaths(f, old).Concat(PartPaths(f, next)), path => Assert.True(File.Exists(path)));
     }
 
@@ -279,7 +282,7 @@ public sealed partial class GogArchiveCleanupTests
         var old = await f.Publish("11", "1", "previous", legacyLayout: true);
         RemoveRecordedModes(f, old, 3);
         var next = await f.Publish("11", "2", "next", [old], combinedInstallation: operation);
-        await f.Store.RunCleanupAsync(f.Settings, [NeutralJob(f, next, operation)], () => true);
+        SeedHistoricalPreflight(f, old, next, operation);
         var recorded = old.SourceIdentity!.Value.MountId;
         f.Unmount();
         f.Remount();
@@ -321,8 +324,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Empty(first.PendingArchiveJobs!);
         Assert.Empty(first.PendingArchiveInstalls!);
         var receipt = await ReadHandoffReceipt(f, next);
-        Assert.True(receipt.InstallCleanup!.Abandoned);
-        Assert.False(receipt.InstallCleanup.Completed);
+        Assert.Null(receipt.InstallCleanup);
         var bytes = File.ReadAllBytes(ReceiptPath(f, next));
         SeedHandoffs(f, separate && !both ? [] : [job], proofs: separate ? [library] : []);
         await RunHandoffProcess(f);

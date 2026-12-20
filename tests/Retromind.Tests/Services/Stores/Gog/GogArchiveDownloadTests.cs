@@ -22,7 +22,7 @@ public sealed partial class GogArchiveDownloadTests
     [InlineData(true, false, false)]
     [InlineData(false, false, true)]
     [InlineData(false, true, false)]
-    public async Task QueueUpdateAddsAnObservationToTheLinkedHistoricalReceipt(bool automatic, bool archiveOrder, bool cleanup)
+    public async Task QueueUpdateDoesNotHashTheLinkedHistoricalReceipt(bool automatic, bool archiveOrder, bool cleanup)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
@@ -59,11 +59,11 @@ public sealed partial class GogArchiveDownloadTests
         var outcome = await service.DownloadAsync(execution, "11", GogInstallPlatform.Linux, null,
             archiveOrder ? null : baseline.ResolvedRevision, default, "Game");
         Assert.Equal(archiveOrder ? DownloadState.Completed : DownloadState.InstallationPending, outcome.State);
-        Assert.True(observed.HasActivity());
+        Assert.False(observed.HasActivity());
         var receipts = (await store.LoadOverviewAsync(settings)).Receipts;
         var current = Assert.Single(receipts, receipt => receipt.PackageRevision == outcome.ResolvedRevision);
         var previous = Assert.Single(receipts, receipt => receipt.GenerationId == historical.GenerationId);
-        Assert.Equal(current.GenerationId, previous.ModeObservation!.ReplacementGeneration);
+        Assert.Null(previous.ModeObservation);
         Assert.Equal(historical.VerifiedUtc, previous.VerifiedUtc);
         Assert.False(Assert.Single(previous.Files).RecordedFileIdentity.HasMode);
         Assert.True(Assert.Single(current.Files).RecordedFileIdentity.HasMode);
@@ -106,8 +106,8 @@ public sealed partial class GogArchiveDownloadTests
         var service = new GogQueuedDownloadService(api.Installer);
         await api.SignInAsync();
 
-        var (_, previous) = await DownloadAsync(1, "one", "initial", null);
-        var (job, update) = await DownloadAsync(2, "two", "replacement", previous.ResolvedRevision);
+        var (_, previous) = await DownloadAsync(1, "1.0", "initial", null);
+        var (job, update) = await DownloadAsync(2, "2.0", "replacement", previous.ResolvedRevision);
         var overview = await store.LoadOverviewAsync(settings);
         var current = Assert.Single(overview.Receipts, receipt => receipt.PackageRevision == update.ResolvedRevision);
         var retired = Assert.Single(overview.Receipts, receipt => receipt.PackageRevision == previous.ResolvedRevision);
@@ -115,7 +115,7 @@ public sealed partial class GogArchiveDownloadTests
         Assert.Equal(settings.GogCleanupConsent, current.CleanupConsent);
         var oldPath = root.GetPath("Offline", retired.SourceDirectory, file);
         await store.RunCleanupAsync(settings, [job with { State = update.State }], () => true);
-        Assert.True(File.Exists(oldPath));
+        Assert.Equal(!cleanup, File.Exists(oldPath));
 
         var requests = api.RequestPaths.Count;
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
@@ -139,7 +139,7 @@ public sealed partial class GogArchiveDownloadTests
             Serve(api, part, file, contents);
             var game = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update, "", false, false, false,
                 DownloadState.Queued, Platform: "linux", StoreGameId: "11", ArchiveTarget: GogArchiveTarget.Capture(settings),
-                ArchiveInstallConsent: settings.GogCleanupConsent);
+                ArchiveInstallConsent: settings.GogCleanupConsent, PublicationBased: true);
             var request = new DownloadExecution(game,
                 settings, false, _ => { }, () => false);
             var result = await service.DownloadAsync(request, "11", GogInstallPlatform.Linux, null, installed, default, "Game");
@@ -199,7 +199,7 @@ public sealed partial class GogArchiveDownloadTests
         manager.Start(configured, (work, ct) => service.DownloadAsync(work, "11", GogInstallPlatform.Linux, null, null, ct));
         try
         {
-            Assert.True(manager.Change(failed.Id, DownloadAction.Retry, (failed, target)));
+            Assert.True(manager.Change(failed.Id, DownloadAction.Retry, (Assert.Single(manager.Snapshot()).Job, target)));
             var retried = await finished.Task.WaitAsync(TimeSpan.FromSeconds(8));
             Assert.Equal(target, retried.ArchiveTarget);
             Assert.Null(retried.PublishedArchiveGeneration);

@@ -157,7 +157,7 @@ public sealed partial class GogArchiveInventoryViewModel
             ResolveImportTitle, ResolveImportDlcs, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
             IgnoreSelectedImports, RestoreIgnoredImports, CompareProductInstallers, VerifySelectedInstaller, RunLocalArchiveCheck };
         if (includeApprovals)
-            commands = [.. commands, ApproveOriginal, RevokeOriginal, ApproveOriginalFamily];
+            commands = [.. commands, RevokeOriginal];
         var running = commands.Where(command => command.ExecutionTask is { IsCompleted: false }).ToArray();
         foreach (var command in running)
             command.Cancel();

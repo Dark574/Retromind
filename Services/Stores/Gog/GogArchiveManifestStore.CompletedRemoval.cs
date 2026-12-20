@@ -102,7 +102,7 @@ internal sealed partial class GogArchiveManifestStore
             completion = rest.IsEmpty ? null : completion with { Predecessors = rest };
         }
         var settledInstallation = links.IsEmpty && receipt.OriginalPublication == null && receipt.InstallCleanup is { IsOpen: false };
-        var consent = links.IsEmpty && receipt.OriginalPublication == null && !settledInstallation ? null : receipt.CleanupConsent;
+        var consent = links.IsEmpty && receipt.OriginalPublication == null ? null : receipt.CleanupConsent;
         return receipt with
         {
             Predecessors = links.IsEmpty ? default : links,
@@ -189,7 +189,7 @@ internal sealed partial class GogArchiveManifestStore
                 receipts.GetValueOrDefault(completedCleanup.Replacement) is { UsesPublicationCleanup: true } publication &&
                 publication.DownloadCompletion?.Operation == completedCleanup.JobId ? publication : null;
             var usage = replacementReceipt != null ? PublicationRemovalPlan(archive, receipt) : null;
-            using var reservation = reserveCleanup(key, [], [], replacementReceipt, usage);
+            using var reservation = reserveCleanup(key, [], replacementReceipt, usage);
             if (reservation == null) continue;
             if (usage == null && archiveUse(key) != ArchiveUse.None) continue;
             RequireCurrent();
@@ -338,7 +338,7 @@ internal sealed partial class GogArchiveManifestStore
             var affected = previous == null ? owners : owners.Append(previous).DistinctBy(r => r.GenerationId).ToArray();
             var keys = affected.Select(r => new ArchivePackageKey(DownloadStore.Gog, archive.Id, r.Assignment.ProductId,
                 r.GenerationId, r.PackageRevision)).ToArray();
-            using var reservation = reserveCleanup!(keys[0], [], [], null, null);
+            using var reservation = reserveCleanup!(keys[0], [], null, null);
             if (reservation == null || keys.Any(k => archiveUse!(k) != ArchiveUse.None)) continue;
             var scope = affected.Select(r => r.Assignment.RelativePath).Distinct(StringComparer.Ordinal).ToArray();
             if (archive.FindDirectory(original.Installer.Directory) == null &&
@@ -511,7 +511,7 @@ internal sealed partial class GogArchiveManifestStore
         var receipt = journal.Receipt!;
         var key = new ArchivePackageKey(DownloadStore.Gog, archive.Id, receipt.Assignment.ProductId,
             receipt.GenerationId, receipt.PackageRevision);
-        using var reservation = reserveCleanup!(key, [], [], null, null);
+        using var reservation = reserveCleanup!(key, [], null, null);
         if (reservation == null) return false;
         var overview = ReadOverview(archive, ct, false, localDirectories: path => Overlaps(path, receipt.Assignment.RelativePath),
             showRemoval: true);

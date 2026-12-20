@@ -47,7 +47,7 @@ public sealed partial class GogArchiveCleanupTests
         var savedSet = Assert.Single(reopened.OriginalSets);
         Assert.False(savedSet.Approved);
         Assert.True(savedSet.Protected);
-        Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(fixture.Settings, Guid.NewGuid(), ["11"]));
+        Assert.Null(HistoricalScope(fixture.Settings, Guid.NewGuid(), ["11"]));
         Assert.Equal(reference.FileName, Assert.Single(remaining.Files).Name);
         Assert.Equal(replacement.GenerationId, remaining.Replacement.GenerationId);
         Assert.Contains(reopened.Originals, row => row.Key?.Installer == reference &&
@@ -332,10 +332,10 @@ public sealed partial class GogArchiveCleanupTests
                 InstallerSets: [new(folder, file)]))).Status);
         var set = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings));
         await fixture.Store.SaveOriginalsAsync(fixture.Settings, [new(set, GogOriginalDecisionKind.Approved, set.ApprovalVariant)]);
-        var scope = GogArchiveManifestStore.CaptureOriginalScope(fixture.Settings, Guid.NewGuid(), [product]);
+        var scope = HistoricalScope(fixture.Settings, Guid.NewGuid(), [product]);
         Assert.NotNull(scope);
         var replacement = await fixture.Publish(product, "gog-2", payload, platform: GogInstallPlatform.Linux,
-            group: "installer_linux_en", installerFileName: file, originalOrder: scope);
+            group: "installer_linux_en", installerFileName: file, historicalReceipt: true);
         Assert.Null(replacement.OriginalPublication);
         await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
         Assert.True(File.Exists(old));

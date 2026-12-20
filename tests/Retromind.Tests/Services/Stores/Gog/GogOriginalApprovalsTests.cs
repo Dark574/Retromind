@@ -97,7 +97,7 @@ public sealed class GogOriginalApprovalsTests
 
         if (protection != null)
         {
-            Assert.NotEqual(Retromind.Resources.GogArchiveStrings.OriginalProtected, new GogArchiveInventoryViewModel.OriginalApprovalRow(original, []).Status);
+            Assert.NotEqual(Retromind.Resources.GogArchiveStrings.OriginalProtected, new GogArchiveInventoryViewModel.OriginalApprovalRow(original).Status);
             await Assert.ThrowsAsync<IOException>(() => setup.Store.SaveOriginalsAsync(setup.Settings,
                 [new(original, GogOriginalDecisionKind.Approved, English)]));
         }
@@ -116,7 +116,7 @@ public sealed class GogOriginalApprovalsTests
     }
 
     [Fact]
-    public async Task InstallerDetailsApproveWithoutLookingUpVariantsAndPreserveOtherDecisions()
+    public async Task InstallerDetailsShowHistoricalDecisionsWithoutLookingUpVariants()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -157,11 +157,10 @@ public sealed class GogOriginalApprovalsTests
         Assert.Empty(api.RequestPaths);
 
         var original = model.SelectedOriginalApproval!;
-        Assert.True(model.ApproveOriginal.CanExecute(null));
-        Assert.Null(original.Restriction.Language);
-        Assert.Null(original.Restriction.Group);
-        await model.ApproveOriginal.ExecuteAsync(null);
-        Assert.Equal(original.Restriction, model.SelectedOriginalApproval!.Set.Decision!.Variant);
+        Assert.False(model.CanRevokeOriginal);
+        Assert.Null(original.Set.ApprovalVariant.Language);
+        Assert.Null(original.Set.ApprovalVariant.Group);
+        Assert.Null(model.SelectedOriginalApproval!.Set.Decision);
         foreach (var other in (await setup.Store.ReadOriginalsAsync(setup.Settings)).Where(set => set.Key != original.Set.Key))
             Assert.Equal(saved[other.Key]?.Revision, other.Decision?.Revision);
         Assert.Empty(api.RequestPaths);
@@ -216,16 +215,14 @@ public sealed class GogOriginalApprovalsTests
             _ => Task.FromResult(true), setup.Store);
         await model.LoadAssignments.ExecuteAsync(null);
         var before = model.SelectedOriginalApproval!;
-        Assert.Null(before.Restriction.Language);
-        Assert.Null(before.Restriction.Group);
-        Assert.Equal(requests, api.RequestPaths);
-        Assert.False(before.HasVerifiedReplacement);
-        await model.ApproveOriginal.ExecuteAsync(null);
+        Assert.Null(before.Set.ApprovalVariant.Language);
+        Assert.Null(before.Set.ApprovalVariant.Group);
+        Assert.False(model.CanRevokeOriginal);
         Assert.Equal(requests, api.RequestPaths);
         var adopted = model.SelectedOriginalApproval!.Set;
-        Assert.True(adopted.Approved);
-        Assert.Equal(receipt.GenerationId, adopted.Decision?.Generation);
-        Assert.Empty(adopted.Decision!.LocalParts);
+        Assert.False(adopted.Approved);
+        Assert.Equal(receipt.GenerationId, adopted.Generation);
+        Assert.Null(adopted.Decision);
         Assert.False(monitor.HasActivity());
     }
 
@@ -387,7 +384,7 @@ public sealed class GogOriginalApprovalsTests
     }
 
     [Fact]
-    public async Task AStoredExclusionSurvivesOpeningTheArchiveAndCanBeExplicitlyChanged()
+    public async Task AStoredExclusionSurvivesOpeningTheArchive()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -403,14 +400,12 @@ public sealed class GogOriginalApprovalsTests
         {
             await model.LoadAssignments.ExecuteAsync(null);
             Assert.Equal(GogOriginalDecisionKind.Excluded, model.SelectedOriginalApproval!.Set.Decision?.Kind);
-            Assert.True(model.CanApproveOriginal);
-            Assert.Null(model.SelectedOriginalApproval.Restriction.Language);
-            Assert.Null(model.SelectedOriginalApproval.Restriction.Group);
+            Assert.False(model.CanRevokeOriginal);
+            Assert.Null(model.SelectedOriginalApproval.Set.Decision!.Variant);
             Assert.Equal(excluded.Revision, Assert.Single(await setup.Store.ReadOriginalsAsync(setup.Settings)).Decision?.Revision);
             Assert.False(watch.HasActivity());
         }
-        await model.ApproveOriginal.ExecuteAsync(null);
-        Assert.True(model.SelectedOriginalApproval!.Set.Approved);
+        Assert.Equal(GogOriginalDecisionKind.Excluded, model.SelectedOriginalApproval!.Set.Decision?.Kind);
     }
 
     [Theory]

@@ -308,8 +308,13 @@ public sealed partial class GogArchiveCleanupTests
         var replacement = await fixture.Publish(product, "42.23.0", "new", [old], platform, group: group,
             installerFileName: multipart ? "setup_project_zomboid_42_23_0_96015.exe" : "project_zomboid_42_23_0_96015.sh");
         RemoveRecordedModes(fixture, replacement, 3);
-        if (!observation)
-            EditReceipt(fixture, old, json => json.AsObject().Remove("modeObservation"));
+        if (observation)
+        {
+            var historical = new GogArchiveModeObservation(DateTimeOffset.UtcNow, replacement.GenerationId,
+                [.. old.Files.Select(file => new GogArchiveObservedMode(file.RelativePath, file.FileIdentity.Mode))]);
+            EditReceipt(fixture, old, json => json["modeObservation"] = JsonSerializer.SerializeToNode(historical,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
         return (old, replacement);
     }
 }

@@ -61,23 +61,5 @@ internal sealed record GogPreparedOriginalInstall(Guid Consent, string? Generati
 }
 
 
-// The queue captures these claims before starting the prepared base installer. Each DLC
-// publishes and confirms its own replacement using the regular installation receipt path.
-internal sealed record GogPreparedDlcApprovals(Guid Consent, GogOriginalScope Scope)
-{
-    internal GogArchiveInstallAuthorization? Authorize(GogInstallerPackage package, string baseProduct,
-        DownloadSettings settings, GogArchiveInstallAuthorization? originalAuthorization)
-    {
-        if (package.GameId == baseProduct || package.BaseProductId != null && package.BaseProductId != baseProduct ||
-            !GogInstallerFingerprint.HasProviderIdentity(package) ||
-            Scope.For(package.GameId, new(package.Platform, GogInstallerFingerprint.NormalizeLanguage(package.Language),
-                package.GroupId ?? string.Empty)) is not { } allowed)
-            return null;
-
-        return new(Scope.Operation, GogArchiveTarget.Capture(settings), Consent,
-            allowed with { OriginalsOnly = originalAuthorization?.Consent != Consent ||
-                originalAuthorization.OriginalScope?.OriginalsOnly == true },
-            GogOriginalCompletion.ReappliedDlc,
-            originalAuthorization?.Consent == Consent ? originalAuthorization.ImportedCleanupConsent : null);
-    }
-}
+// Reader for historical queue snapshots.
+internal sealed record GogPreparedDlcApprovals(Guid Consent, GogOriginalScope Scope);

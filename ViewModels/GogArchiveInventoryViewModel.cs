@@ -99,7 +99,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
                      FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
                      IgnoreSelectedImports, RestoreIgnoredImports,
-                     CheckCleanup, RetryCleanup, RemoveReviewedInstaller, ApproveOriginal, RevokeOriginal, ApproveOriginalFamily,
+                     CheckCleanup, RetryCleanup, RemoveReviewedInstaller, RevokeOriginal,
                      CheckIntegrity, CheckInstallerIntegrity, RebindIntegrity, CompareProductInstallers,
                      RunLocalArchiveCheck, VerifySelectedInstaller })
             command.PropertyChanged += (_, _) =>

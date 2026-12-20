@@ -50,8 +50,7 @@ internal sealed record GogInstallerWorkflowRequest(
     Func<string, Task<bool>>? IsInstallDirectoryReferenced = null,
     StoreDirectoryDeletionHelper.DirectoryIdentity? ConfirmedDirectory = null,
     string? PreparedPayloadRevision = null,
-    string? InstalledArchiveRevision = null,
-    GogArchiveInstallAuthorization? ArchiveInstallAuthorization = null, Guid? PreparedOriginalOperation = null,
+    GogArchiveInstallAuthorization? ArchiveInstallAuthorization = null,
     Guid? QueuedJob = null, int QueuedRecoveryAttempt = 0)
 {
     internal bool IsDlc => !string.Equals(StoreGameId, InstallerPackage.GameId, StringComparison.Ordinal);
@@ -66,7 +65,7 @@ internal sealed record GogInstallerWorkflowResult(
     bool? PackageFilesVerified = null,
     bool PayloadMayBeIncomplete = false,
     StoreDirectoryDeletionHelper.DirectoryIdentity? InstallDirectory = null,
-    GogInstallerStagingUse? StagingUse = null, GogArchiveInstallCompletion? ArchiveCompletion = null,
+    GogInstallerStagingUse? StagingUse = null, string? ArchiveGeneration = null,
     Guid QueuedStagingEvidenceId = default, GogQueuedStagingRelease? QueuedStagingRelease = null);
 
 /// <summary>
@@ -300,7 +299,7 @@ public sealed partial class GogInstallerWorkflowService
 
         GogDownloadedInstallerPackage downloadedPackage;
         var archivePending = false;
-        GogArchiveInstallCompletion? archiveCompletion = null;
+        string? archiveGeneration = null;
         GogStagingArchiveProof? confirmedArchive = null;
         Guid queuedEvidenceId = Guid.Empty;
         try
@@ -311,7 +310,7 @@ public sealed partial class GogInstallerWorkflowService
                 downloadedPackage = preparedSource.Files;
                 queuedEvidenceId = downloadedPackage.StagingEvidenceId ?? Guid.Empty;
                 if (preparedSource.Receipt is { } receipt)
-                    archiveCompletion = GogArchiveInstallCompletion.ForUse(receipt, request.ArchiveInstallAuthorization, settings);
+                    archiveGeneration = receipt.GenerationId;
             }
             else
             {
@@ -366,11 +365,8 @@ public sealed partial class GogInstallerWorkflowService
                         : null;
                     var archivedDirectory = existing ?? await _installService.ArchivePackageAsync(package, archive, downloadedPackage,
                         cancellationToken, archiveVolume: archiveVolume, registeredArchive: registeredArchive,
-                        installedRevision: request.InstalledArchiveRevision,
-                        installAuthorization: request.ArchiveInstallAuthorization, publicationBased: request.PreparedOriginalOperation != null ? false : null,
-                        preparedOperation: request.RequireCachedPayload ? request.PreparedOriginalOperation : null,
-                        publishedReceipt: receipt => archiveCompletion =
-                            GogArchiveInstallCompletion.ForUse(receipt, request.ArchiveInstallAuthorization, settings),
+                        installAuthorization: request.ArchiveInstallAuthorization,
+                        publishedReceipt: receipt => archiveGeneration = receipt.GenerationId,
                         confirmedStaging: proof => confirmedArchive = proof).ConfigureAwait(false);
                     appendLog($"[Storage] Offline installer archive: {archivedDirectory}");
                 }
@@ -453,7 +449,7 @@ public sealed partial class GogInstallerWorkflowService
                 archivePending ? null : confirmedArchive, settings, awaitingArchive: archivePending)
             : null;
         return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending, StagingUse = stagingUse,
-            ArchiveCompletion = executionResult.Success && !archivePending ? archiveCompletion : null,
+            ArchiveGeneration = executionResult.Success && !archivePending ? archiveGeneration : null,
             QueuedStagingEvidenceId = queuedEvidenceId, QueuedStagingRelease = queuedRelease };
 
         void VerifyPreparedSource()

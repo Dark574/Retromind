@@ -132,7 +132,7 @@ public sealed partial class GogArchiveCleanupTests
     public async Task PublicationCleanup_CompleteHistoricalPublicationEvidenceNeedsNoAdditionalRead()
     {
         using var f = new Fixture();
-        var old = await f.Publish("11", "1.0", "older", platform: GogInstallPlatform.Linux);
+        var old = await f.Publish("11", "1.0", "older", platform: GogInstallPlatform.Linux, historicalReceipt: true);
         Assert.Equal(GogArchivePackageReceipt.PublicationSchema, old.SchemaVersion);
         var next = await f.Publish("11", "2.0", "new", previous: [old], platform: GogInstallPlatform.Linux, publicationBased: true);
         using var opens = new GogArchiveManifestTests.OpenMonitor([f.PartPath(old), f.PartPath(next)]);

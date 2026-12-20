@@ -63,7 +63,7 @@ public sealed class GogOriginalDecisionCompatibilityTests
             Assert.False(Assert.Single(first.Decision!.LocalParts).RecordedStamp.HasMode);
             Assert.Equal(GogOriginalApprovalStatus.Revoked, preview.OriginalSets.Single(s => s.Key.Installer.FileName == Second).ApprovalStatus);
             Assert.Equal(GogOriginalApprovalStatus.Valid, preview.OriginalSets.Single(s => s.Key.Installer.FileName == Third).ApprovalStatus);
-            Assert.Equal(GogArchiveStrings.OriginalReconfirmationRequired, new GogArchiveInventoryViewModel.OriginalApprovalRow(first, []).Status);
+            Assert.Equal(GogArchiveStrings.OriginalReconfirmationRequired, new GogArchiveInventoryViewModel.OriginalApprovalRow(first).Status);
             Assert.Equal(historicBytes, File.ReadAllBytes(path));
             Assert.False(watch.HasActivity());
         }

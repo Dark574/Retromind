@@ -15,7 +15,7 @@ public sealed partial class DownloadManagerService
     private ArchivePackageKey? _removing;
 
     // Reserve before taking the nonblocking archive lease. No queue lock over archive I/O.
-    internal IDisposable? ReserveRemoval(ArchivePackageKey key) => ReserveRemoval(key, [], [], null);
+    internal IDisposable? ReserveRemoval(ArchivePackageKey key) => ReserveRemoval(key, [], null);
 
     internal IDisposable? ReserveRemovalPlan(ArchiveRemovalPlan plan)
     {
@@ -34,7 +34,7 @@ public sealed partial class DownloadManagerService
     {
         lock (_gate)
         {
-            var use = GetArchiveUse(ManualUsageKey(plan), [], [], replacement, manual: true);
+            var use = GetArchiveUse(ManualUsageKey(plan), [], replacement, manual: true);
             if (use != ArchiveUse.None) return use;
             if (plan.Key.Provider == DownloadStore.Itch)
             {
@@ -72,11 +72,11 @@ public sealed partial class DownloadManagerService
     // A transfer acknowledged under the archive lease no longer needs the source.
     // The durable receipt already carries its completion, even before the queue is saved.
     internal IDisposable? ReserveRemoval(ArchivePackageKey key, IReadOnlyCollection<DownloadJob> acknowledged,
-        IReadOnlyCollection<GogArchiveLibraryCompletion> installations, GogArchivePackageReceipt? replacement, ArchiveRemovalPlan? plan = null)
+        GogArchivePackageReceipt? replacement, ArchiveRemovalPlan? plan = null)
     {
         lock (_gate)
         {
-            if ((plan != null ? GetRemovalUse(plan, replacement) : GetArchiveUse(key, acknowledged, installations, replacement)) != ArchiveUse.None ||
+            if ((plan != null ? GetRemovalUse(plan, replacement) : GetArchiveUse(key, acknowledged, replacement)) != ArchiveUse.None ||
                 TryBeginExclusiveInstallAccess(null) is not { } access)
                 return null;
             _removing = key;
@@ -89,9 +89,9 @@ public sealed partial class DownloadManagerService
          job.ArchiveDownload?.Generations.Contains(key.Package) == true);
 
     // Also called under the lease. Callers holding _gate must never wait for an archive lock.
-    internal ArchiveUse GetArchiveUse(ArchivePackageKey key) => GetArchiveUse(key, [], [], null);
+    internal ArchiveUse GetArchiveUse(ArchivePackageKey key) => GetArchiveUse(key, [], null);
 
-    internal ArchiveUse GetManualArchiveUse(ArchivePackageKey key) => GetArchiveUse(key, [], [], null, manual: true);
+    internal ArchiveUse GetManualArchiveUse(ArchivePackageKey key) => GetArchiveUse(key, [], null, manual: true);
 
     // Even when a damaged receipt cannot supply the visible package key, its
     // exact metadata filename identifies existing queue references to that generation.
@@ -110,7 +110,7 @@ public sealed partial class DownloadManagerService
     }
 
     private ArchiveUse GetArchiveUse(ArchivePackageKey key, IReadOnlyCollection<DownloadJob> acknowledged,
-        IReadOnlyCollection<GogArchiveLibraryCompletion> installations, GogArchivePackageReceipt? replacement, bool manual = false)
+        GogArchivePackageReceipt? replacement, bool manual = false)
     {
         var publication = replacement?.UsesPublicationCleanup == true;
         lock (_gate)
@@ -118,18 +118,12 @@ public sealed partial class DownloadManagerService
             if (!_loaded || _persistenceFailed || _stopping) return ArchiveUse.QueueUnavailable;
             if (key.Provider == DownloadStore.Gog)
             {
-                foreach (var proof in _pendingArchiveInstalls)
-                    if ((!manual || !proof.Published) && !installations.Contains(proof) && Matches(proof.Archive.Target) && proof.Archive.Generation == key.Package)
-                        return proof.Published ? ArchiveUse.Completion : ArchiveUse.SavePending;
-
-                // A handoff acknowledges receipt metadata. Never use the active-job
-                // product fallback for a historic installation without a generation.
-                // An unfinished InstallCleanup operation is protected by the receipt itself.
-                if (!manual && _pendingArchiveJobs.Any(job => !acknowledged.Contains(job) && (ExactReference(job) ||
-                    (job.HasPreparedOriginalCompletion && job.PreparedOriginals?.Generation == null ||
-                        job.HasArchiveAbandonment && job.InstalledArchiveGeneration == null) &&
-                    Matches(job.ArchiveTarget) && SameRevision(job.StoreGameId, job.Revision))))
-                    return ArchiveUse.Completion;
+                // Administrative claims no longer reserve a file. An actual
+                // unfinished archive/staging handoff still protects its source.
+                if (_pendingArchiveJobs.Any(job => job.CanRetryGogArchive && !acknowledged.Contains(job) &&
+                    (ExactReference(job) || job.InstalledArchiveGeneration == null &&
+                        Matches(job.ArchiveTarget) && SameRevision(job.StoreGameId, job.Revision))))
+                    return ArchiveUse.ArchiveRetry;
                 if (_pendingGogStaging.Any(r => r.Archive is { } a && Matches(a.Target) &&
                     (a.RelativeReceipt == null ? SameRevision(r.GameId, r.Revision) :
                         a.RelativeReceipt.EndsWith(GogArchivePackageReceipt.Prefix + key.Package + ".json", StringComparison.Ordinal)) ||
@@ -179,8 +173,7 @@ public sealed partial class DownloadManagerService
         bool NeedsUnboundSource(DownloadJob job)
         {
             if (!Matches(job.ArchiveTarget ?? job.ArchiveDownload?.Target) ||
-                job.PublishedArchiveGeneration != null || job.InstalledArchiveGeneration != null ||
-                job.PreparedOriginals?.Generation != null) return false;
+                job.PublishedArchiveGeneration != null || job.InstalledArchiveGeneration != null) return false;
             if (job.GogArchivePendingAfterInstall) return SameRevision(job.StoreGameId, job.Revision);
             if (job.ArchiveDownload is { } download)
                 return download.Generations.IsEmpty && SameRevision(download.Product.Id, download.ProviderRevision);
@@ -203,13 +196,10 @@ public sealed partial class DownloadManagerService
             (job.PayloadRevision == replacement.PayloadRevision || job.PayloadRevision == replacement.PackageRevision);
 
         bool ExactReference(DownloadJob job) =>
-            UsesPreparedSource(job, key.Archive, generation: key.Package, actualOnly: publication) ||
-            (!publication || job.GogPlan == null || job.GogArchivePendingAfterInstall || job.HasUnconfirmedGogInstallation) &&
+            UsesPreparedSource(job, key.Archive, generation: key.Package, actualOnly: true) ||
+            (job.GogPlan == null || job.GogArchivePendingAfterInstall || job.HasUnconfirmedGogInstallation) &&
             Matches(job.ArchiveTarget ?? job.ArchiveDownload?.Target) &&
-            (job.PublishedArchiveGeneration == key.Package || job.InstalledArchiveGeneration == key.Package ||
-             job.PreparedOriginals?.Generation == key.Package ||
-             job.ArchiveDownload is { } download && (!manual || !publication && !download.PublicationBased) &&
-                 download.Generations.Contains(key.Package));
+            (job.PublishedArchiveGeneration == key.Package || job.InstalledArchiveGeneration == key.Package);
     }
 
     // A completed, authorized retirement supersedes only administrative acknowledgements

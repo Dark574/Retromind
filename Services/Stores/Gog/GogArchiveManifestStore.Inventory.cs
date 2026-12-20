@@ -63,8 +63,6 @@ internal sealed partial class GogArchiveManifestStore
                                 .. fresh.OriginalSets.Where(o => products.Contains(o.Key.ProductId))],
                             Originals = [.. previous.Originals.Where(o => o.Key != null && !products.Contains(o.Key.ProductId)),
                                 .. fresh.Originals.Where(o => o.Key == null || products.Contains(o.Key.ProductId))],
-                            VerifiedReplacementOptions = [.. previous.VerifiedReplacementOptions
-                                .Where(r => !products.Contains(r.Assignment.ProductId)), .. fresh.VerifiedReplacementOptions],
                             RemovedOriginals = previous.RemovedOriginals.Where(o => !products.Contains(o.ProductId))
                                 .Concat(fresh.RemovedOriginals).ToHashSet(),
                             RemovedGenerations = previous.RemovedGenerations.Where(id => merged.Receipts.Any(r =>

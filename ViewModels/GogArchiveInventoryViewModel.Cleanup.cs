@@ -25,12 +25,11 @@ public sealed partial class GogArchiveInventoryViewModel
         Task<GogArchiveCleanupRun>>? _runCleanup;
 
     public IAsyncRelayCommand CheckCleanup { get; private set; } = null!;
-    public IAsyncRelayCommand ApproveOriginal { get; private set; } = null!;
     public IAsyncRelayCommand RevokeOriginal { get; private set; } = null!;
     public IAsyncRelayCommand RetryCleanup { get; private set; } = null!;
     public IAsyncRelayCommand RemoveReviewedInstaller { get; private set; } = null!;
     public bool CanCheckCleanup => SelectedOverviewGeneration is { HasUncertainCleanup: true } or { HasCleanupWorkspace: true } ||
-        SelectedOverviewGeneration?.Cleanup is { CanCheck: true, Previous.IsFullyRemoved: false };
+        SelectedOverviewGeneration?.Receipt?.Cleanup is { Steps.IsEmpty: false };
     public string CleanupCheckLabel => SelectedOverviewGeneration is { HasUncertainCleanup: true } or { HasCleanupWorkspace: true }
         ? GogArchiveStrings.Get("Cleanup.RecheckJournal", "Recheck cleanup status") : GogArchiveStrings.CleanupCheck;
     public bool CanRetryCleanup => _removal?.CanReturn == true || _cleanupPreview?.Overview.Manifest.Document?.Removal == null &&
@@ -101,11 +100,7 @@ public sealed partial class GogArchiveInventoryViewModel
         _runCleanup = runCleanup;
         _confirmRemoval = confirmRemoval;
         CheckCleanup = new AsyncRelayCommand(CheckCleanupAsync, () => CanEditCleanup() && CanCheckCleanup);
-        ApproveOriginal = new AsyncRelayCommand(ct => SaveSelectedOriginalAsync(GogOriginalDecisionKind.Approved, ct),
-            () => CanEditCleanup() && CanApproveOriginal);
-        ApproveOriginalFamily = new AsyncRelayCommand(ApproveFamilyAsync, () => CanEditCleanup() && CanApproveOriginalFamily);
-        RevokeOriginal = new AsyncRelayCommand(ct => SaveSelectedOriginalAsync(GogOriginalDecisionKind.Revoked, ct),
-            () => CanEditCleanup() && CanRevokeOriginal);
+        RevokeOriginal = new AsyncRelayCommand(RevokeSelectedOriginalAsync, () => CanEditCleanup() && CanRevokeOriginal);
         RetryCleanup = new AsyncRelayCommand(RetryCleanupAsync, () => CanEditCleanup() && CanRetryCleanup);
         RemoveReviewedInstaller = new AsyncRelayCommand(DeleteInstallerAsync, CanDeleteInstaller);
     }

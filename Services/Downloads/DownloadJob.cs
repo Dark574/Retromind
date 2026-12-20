@@ -46,7 +46,9 @@ internal sealed record DownloadJob(
     bool RepairRequested = false, string? StoreGameId = null, string? PayloadRevision = null,
     StoreInstallationReceipt? PendingInstallation = null, GogArchiveTarget? ArchiveTarget = null,
     GogArchiveDownload? ArchiveDownload = null, DateTimeOffset? RetryAt = null,
-    string? PublishedArchiveGeneration = null, Guid? ArchiveInstallConsent = null, bool ArchiveInstallApplied = false, GogOriginalScope? OriginalScope = null,
+    string? PublishedArchiveGeneration = null, Guid? ArchiveInstallConsent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ArchiveInstallApplied = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogOriginalScope? OriginalScope = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AwaitingFirstStart = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedOriginalInstall? PreparedOriginals = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CombinedInstallation = null,
@@ -79,10 +81,34 @@ internal sealed record DownloadJob(
         Revision.Length: 64, PayloadRevision.Length: 64, ArchiveDownload: null
     };
 
+    // Legacy approvals describe a discontinued installation lifecycle. Retain the
+    // actual prepared sources and installation/staging checkpoints, but never
+    // turn those approvals into authorization for a new publication.
+    internal DownloadJob WithoutHistoricalAuthorization()
+    {
+        if (Store != DownloadStore.Gog || PublicationBased)
+            return this;
+        return this with
+        {
+            PublicationBased = true,
+            ArchiveDownload = ArchiveDownload?.WithoutHistoricalAuthorization(),
+            ArchiveInstallConsent = null,
+            ArchiveImportedCleanupConsent = null,
+            ArchiveInstallApplied = false,
+            OriginalScope = null,
+            AwaitingFirstStart = false,
+            PreparedOriginals = null,
+            CombinedInstallation = null,
+            PreparedDlcs = null,
+            ArchiveFirstStartConsent = null,
+            ArchiveInstallAbandoned = false,
+            PublishedArchiveGeneration = ArchiveDownload != null ? PublishedArchiveGeneration : null
+        };
+    }
+
     internal GogArchiveInstallAuthorization? ArchiveInstallAuthorization =>
-        ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
-            ? new(Id, target, consent, OriginalScope, Kind == DownloadKind.OfflineInstaller && !InstallRequested ?
-                GogOriginalCompletion.QueuedDownload : GogOriginalCompletion.QueuedInstallation, ArchiveImportedCleanupConsent, PublicationBased) : null;
+        PublicationBased && ArchiveInstallConsent is { } consent && ArchiveTarget is { IsConfirmed: true } target
+            ? new(Id, target, consent, ImportedCleanupConsent: ArchiveImportedCleanupConsent, PublicationBased: true) : null;
 
     internal bool HasPreparedOriginalCompletion => PreparedOriginals?.Applied is { IsValid: true } proof && proof.Revision == Revision &&
         State == DownloadState.Completed && Reason == DownloadReason.None && PendingInstallation == null;
@@ -102,7 +128,7 @@ internal sealed record DownloadJob(
         ArchiveInstallApplied: false, GogPlan: null, PendingInstallation: null
     };
 
-    internal bool HasCleanupCompletion => HasArchiveAbandonment ||
+    internal bool HasCleanupCompletion => CanRetryGogArchive || HasArchiveAbandonment ||
         !PublicationBased && State == DownloadState.Completed && Reason == DownloadReason.None && PublishedArchiveGeneration != null &&
         (ArchiveDownload?.CleanupConsent != null || ArchiveInstallConsent != null && OriginalScope != null) ||
         HasArchiveInstallCompletion || HasPreparedOriginalCompletion;

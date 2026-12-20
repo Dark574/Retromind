@@ -30,7 +30,6 @@ internal sealed partial class DesktopGogWorkflow
     }
 
     internal sealed record QueuedGogPayload(GogInstallPlatform Platform, string Revision, string PayloadRevision,
-        GogPreparedOriginalInstall? Originals = null, GogPreparedDlcApprovals? Dlcs = null,
         Guid? Job = null, int RecoveryAttempt = 0);
 
     internal enum GogInstallationPhase
@@ -181,11 +180,9 @@ internal sealed partial class DesktopGogWorkflow
         {
             KeepGogInstallers = installRequest.KeepOfflineInstallers
         };
-        await using var directPlan = fromQueue ? null :
+        var directPlan = fromQueue ? null :
             GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid(), publicationBased: true);
         var archiveAuthorization = fromQueue ? queuedArchiveAuthorization : directPlan;
-        var previousArchiveRevision = GogMediaItemStateHelper.HasRetromindManagedInstallMetadata(item)
-            ? InstalledGogArchiveRevision(item) : null;
         if (operation == GogInstallOperation.Reinstall &&
             installRequest.CleanInstall &&
             installRequest.DlcProductIdsToReinstall != null)
@@ -244,7 +241,6 @@ internal sealed partial class DesktopGogWorkflow
             return new(GogInstallationPhase.PayloadRequiresDownload);
 
         var selectedInstallerPackage = installerPackage;
-        var preparedOperation = queuedPayload?.Originals?.Match(selectedInstallerPackage);
         var platformFolder = installRequest.Platform == GogInstallPlatform.Windows ? "windows" : "linux";
         var stagingRoot = Path.Combine(
             installRequest.InstallPath,
@@ -315,9 +311,7 @@ internal sealed partial class DesktopGogWorkflow
                         IsInstallDirectoryReferenced: destination.IsReferenced,
                         ConfirmedDirectory: destination.Directory,
                         PreparedPayloadRevision: queuedPayload?.PayloadRevision,
-                        InstalledArchiveRevision: previousArchiveRevision,
                         ArchiveInstallAuthorization: archiveAuthorization,
-                        PreparedOriginalOperation: queuedPayload?.Originals?.Generation == null ? preparedOperation : null,
                         QueuedJob: queuedPayload?.Job, QueuedRecoveryAttempt: queuedPayload?.RecoveryAttempt ?? 0),
                     line => AppendProcessLog(progressLogVm, line),
                     progressLogVm.Token,
@@ -522,11 +516,9 @@ internal sealed partial class DesktopGogWorkflow
                             AppendProcessLog(progressLogVm, FormatStagingCleanup(staged.Release()));
                     }
                     : null;
-                if (workflowResult.ArchivePending)
-                    preparedOperation = null;
                 var saved = await SaveGogInstallationAsync(item, selectedInstallerPackage, preferredPlatform,
-                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release, preparedOperation: preparedOperation,
-                    archiveCompletion: workflowResult.ArchiveCompletion, fromQueue: fromQueue, preparedInstall: installPlan != null,
+                    confirmsRepair: operation == GogInstallOperation.Reinstall, release: release,
+                    archiveGeneration: workflowResult.ArchiveGeneration, fromQueue: fromQueue, preparedInstall: installPlan != null,
                     installationToken: operationToken, beforeSave: applied =>
                     {
                         if (family != null && (applied.Receipt == null || checkpointComponent?.Invoke(storeGameId,
@@ -540,8 +532,7 @@ internal sealed partial class DesktopGogWorkflow
                             out directTransferred);
                     });
                 var installation = StoreInstallationReceipt.Read(item);
-                if (installation != null) installation = installation with { PreparedOriginalOperation = preparedOperation,
-                    ArchiveGeneration = fromQueue ? workflowResult.ArchiveCompletion?.Generation : null,
+                if (installation != null) installation = installation with { ArchiveGeneration = fromQueue ? workflowResult.ArchiveGeneration : null,
                     CanMatchUpdateRevision = GogInstallerFingerprint.HasProviderIdentity(selectedInstallerPackage) };
                 if (!saved)
                 {
@@ -604,8 +595,7 @@ internal sealed partial class DesktopGogWorkflow
                         downloadSettings,
                         windowsPrefix,
                         destination.IsReferenced,
-                        archiveAuthorization,
-                        queuedPayload?.Dlcs);
+                        archiveAuthorization);
                 }
             }
             finally

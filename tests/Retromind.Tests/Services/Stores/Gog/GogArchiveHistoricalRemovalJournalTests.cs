@@ -164,9 +164,15 @@ public sealed partial class GogArchiveCleanupTests
             installedRevision: old.PackageRevision, installAuthorization: authorization, installerFileName: "odd_realm_1_2_3_96070.sh");
         Assert.Equal(GogArchivePackageReceipt.PublicationSchema, replacement.SchemaVersion);
         Assert.Equal(GogArchivePublicationLayout.Flat, replacement.Layout);
-        Assert.True(await fixture.Store.CompleteInstallCleanupAsync(fixture.Settings, authorization, product, replacement.PackageRevision));
+        // A historical journal was written by the previous application version.
+        // Seed that persisted preflight directly instead of executing the removed
+        // installation-dependent handoff.
+        EditReceipt(fixture, replacement, json => json["installCleanup"]!["completed"] = true);
         WriteHistoricalFixture(fixture, old, schema);
-        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
+        var journal = new GogArchiveCleanupProgress(authorization.Operation, replacement.GenerationId,
+            authorization.Consent, false, []);
+        EditReceipt(fixture, old, json => json["cleanup"] = JsonSerializer.SerializeToNode(journal,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         var before = Find(await fixture.Store.PreviewCleanupAsync(fixture.Settings), old).Previous;
         var recorded = Assert.IsType<GogArchiveCleanupProgress>(before.Cleanup);
         Assert.Equal(authorization.Operation, recorded.JobId);

@@ -214,20 +214,17 @@ internal sealed partial class DesktopDownloadWorkflow
             workspace.Settings.Downloads is { } current &&
             await GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, checkedArchive, current, ct);
         var added = 0;
-        var selectedGameUpdates = new HashSet<(string ItemId, string ProductId, string Revision)>();
         foreach (var game in installed)
         {
             if (workspace.FindParentNode(game.Item) != null && InstalledOffer(game.Item) is { } offer &&
                 offer.Revision == game.Revision && offer.Store == game.Store && offer.StoreId == game.StoreId)
             {
-                if (game.Store == DownloadStore.Gog)
-                    selectedGameUpdates.Add((game.Item.Id, game.StoreId, game.Revision));
                 if (await manager.EnqueueAsync(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
                     added++;
             }
         }
         if (archiveCurrent)
-            added += manager.EnqueueArchives(jobs, selectedGameUpdates);
+            added += manager.EnqueueArchives(jobs);
         return added + await QueueSelectedItchAsync();
 
         async Task<int> QueueSelectedItchAsync()

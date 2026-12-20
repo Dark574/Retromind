@@ -930,16 +930,9 @@ public sealed partial class GogArchiveInventoryViewModel
         public string CleanupDetails => string.Join(Environment.NewLine,
             new[]
             {
-                Receipt?.InstallCleanup is { Abandoned: true, SupersededBy: not null }
-                    ? GogArchiveStrings.Get("Cleanup.SeparateCompletion", "A later separate installation settled the earlier operation. Its deletion permission is retired.")
-                    : Receipt?.InstallCleanup is { Abandoned: true }
-                        ? GogArchiveStrings.Get("Cleanup.AbandonedInstallation", "The earlier installation intent was retired without confirming its execution.")
-                        : Receipt?.InstallCleanup is { IsOpen: true }
-                            ? GogArchiveStrings.Get("Cleanup.Reason.AwaitingInstallation", "Awaiting installation")
-                            : Receipt?.InstallCleanup is { Completed: true }
-                                ? GogArchiveStrings.Get("Cleanup.ConfirmedInstallation", "The installation was durably confirmed.") : null,
                 HasManualApproval ? GogArchiveStrings.Get("Cleanup.ManualApproval", "Manual removal was confirmed.") : null,
-                HasManualApproval && Approval?.Set.ApprovalStatus == GogOriginalApprovalStatus.Missing ? null : Approval?.DecisionStatus,
+                (HasManualApproval || Receipt?.ImportCleanupConsent != null) && Approval?.Set.ApprovalStatus == GogOriginalApprovalStatus.Missing
+                    ? null : Approval?.DecisionStatus,
                 CleanupInterruption, CleanupSummary
             }
                 .Concat(new[] { Receipt?.Cleanup?.Workspace }.Concat(History.Select(row => row.Progress?.Workspace))
@@ -948,14 +941,9 @@ public sealed partial class GogArchiveInventoryViewModel
                 .Concat(DescribeProtection(ProtectionReasons, Name))
                 .Where(line => !string.IsNullOrEmpty(line)).Distinct());
 
-        public string ReceiptModeDetails => string.Join(Environment.NewLine, new[]
-        {
-            Receipt?.ModeObservation is { } observation
-                ? Format("ModeObservation.Verified", "File permissions observed on {0:g} after a SHA-256 check during an archive update.",
-                    observation.ObservedUtc.ToLocalTime()) : null,
-            Receipt != null && GogArchiveManifestStore.LastModeObservationIssue(Receipt) is { } issue
-                ? GogArchiveStrings.Get("ModeObservation." + issue, "The optional check of the predecessor receipt did not finish.") : null
-        }.Where(line => line != null));
+        public string ReceiptModeDetails => Receipt?.ModeObservation is { } observation
+            ? Format("ModeObservation.Verified", "File permissions observed on {0:g} after a SHA-256 check during an archive update.",
+                observation.ObservedUtc.ToLocalTime()) : string.Empty;
 
         internal string? CleanupInterruption => HasUncertainCleanup
             ? GogArchiveStrings.Get("Cleanup.Reason.UncertainOutcome", "Removal result uncertain. Further removal is blocked.")
@@ -981,8 +969,6 @@ public sealed partial class GogArchiveInventoryViewModel
                 if (Receipt?.Cleanup?.Workspace?.Progress is { Phase: RemovalPhase.Prepared or RemovalPhase.Deleting } &&
                     Cleanup?.Reason == GogArchiveCleanupReason.None)
                     return GogArchiveStrings.Get("Cleanup.PreparedWorkspace", "Installer files are prepared. Resume cleanup.");
-                if (HasManualRemoval && History.All(row => row.State == "Waiting"))
-                    return GogArchiveStrings.Get("Cleanup.ManualCandidate", "Review for manual removal");
                 if (History.Count > 0) return string.Join(Environment.NewLine, History.Select(row =>
                     GogArchiveStrings.Get("Original.Cleanup." + row.State, row.State) +
                     (row.Reason == null ? string.Empty : " · " + GogArchiveStrings.Get(row.Reason, row.Reason))).Distinct());

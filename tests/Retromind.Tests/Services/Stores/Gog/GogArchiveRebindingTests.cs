@@ -88,7 +88,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(revokedRevision, decisions.Single(set => set.Key == before.Key).Decision!.Revision);
         var volume = GogArchiveVolume.Validate(settings);
         var newConsent = volume.AllowFutureCleanup(settings);
-        Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(newConsent, oldApproval.Operation, ["11"]));
+        Assert.Null(HistoricalScope(newConsent, oldApproval.Operation, ["11"]));
         Assert.All(check.Files.Where(file => file.Finding != GogArchiveIntegrityFinding.Removed), file =>
             Assert.True(File.Exists(Path.Combine(target, file.RelativePath))));
     }
@@ -231,6 +231,7 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         var scope = await ApproveParts(f);
         var replacement = await f.Publish("11", "1", "replacement", originalOrder: scope);
+        replacement = await SeedHistoricalOriginalIntentAsync(f, replacement);
         Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings, [ArchiveProof(f, replacement, scope)], () => true));
         Assert.False(File.Exists(f.Root.GetPath("Archive", "Game", OriginalExe)));
         CopyArchiveForRebinding(f.Archive, f.Root.GetPath("copy"));
@@ -277,7 +278,7 @@ public sealed partial class GogArchiveCleanupTests
         var destination = await f.Store.ResolveDestinationAsync(settings, volume, new("11", "Game 11", null), null, default);
         var order = new GogArchiveDownload(GogArchiveTarget.Capture(settings), new string('A', 64), destination.Product,
             null, destination.RelativePath, package.Platform, "en", "fixture-group", GogInstallerArchive.GetRevision(package),
-            [current.GenerationId], GogArchiveDownloadReason.UpdateVariant, settings.GogCleanupConsent);
+            [current.GenerationId], GogArchiveDownloadReason.UpdateVariant, settings.GogCleanupConsent, PublicationBased: true);
         var published = await f.Store.PublishDownloadAsync(destination, package, new(Path.GetDirectoryName(staged)!, staged, [staged]),
             order, null, default);
         var replacement = Assert.Single((await f.Store.LoadOverviewAsync(settings)).Receipts,
@@ -285,7 +286,10 @@ public sealed partial class GogArchiveCleanupTests
         Assert.True(File.Exists(currentPath));
         Assert.Equal(GogArchiveCleanupRun.Finished,
             await f.Store.RunCleanupAsync(settings, [Completion(settings, replacement, current)], () => true));
-        Assert.False(File.Exists(currentPath));
+        // Rebinding removes historical edges. The two retained variants are ambiguous,
+        // even with a newly authorized download. Current manual removal remains possible.
+        Assert.True(File.Exists(currentPath));
+        Assert.Null(replacement.CleanupConsent);
         Assert.True(File.Exists(Path.Combine(copy, old.SourceDirectory, "setup.sh")));
         Assert.Equal("new installer", File.ReadAllText(Path.Combine(published, "setup.sh")));
     }

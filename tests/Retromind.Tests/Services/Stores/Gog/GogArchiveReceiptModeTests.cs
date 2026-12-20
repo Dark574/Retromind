@@ -72,7 +72,7 @@ public sealed class GogArchiveReceiptModeTests
             () => Task.FromResult<string?>(null), _ => Task.FromResult(true), setup.Store);
         await model.LoadAssignments.ExecuteAsync(null);
         var row = Assert.Single(model.SelectedInstallerSets);
-        Assert.False(model.CanApproveOriginal);
+        Assert.False(model.CanRevokeOriginal);
         Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
         if (explicitZero)
             Assert.Contains(Label("InstallerSet.ChangedFile"), row.InstallerStatus);
@@ -178,7 +178,7 @@ public sealed class GogArchiveReceiptModeTests
         Assert.Contains(Label("Original.Protection.MissingRecordedMode"), row.CleanupDetails);
         Assert.Contains(Label("Original.Protection.ChangedFile"), row.CleanupDetails);
         Assert.DoesNotContain(primary, row.CleanupDetails);
-        Assert.False(model.CanApproveOriginal);
+        Assert.False(model.CanRevokeOriginal);
         Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
     }
 

@@ -57,7 +57,11 @@ internal sealed partial class GogArchiveManifestStore
     {
         var saved = ReadDecisionDocument(archive.Directory, archive.Id, OriginalAuthorityFile, out authority, out var savedChecksum);
         var decisions = ReadDecisionDocument(archive.Directory, archive.Id, OriginalsFile, out stamp, out var checksum);
-        return authority == null || checksum == savedChecksum ? decisions : ProtectHistoricalDecisions(decisions, saved);
+        if (authority != null && checksum != savedChecksum)
+            decisions = ProtectHistoricalDecisions(decisions, saved);
+        foreach (var item in decisions.Values.Where(item => !item.DirectPlans.IsDefaultOrEmpty).ToArray())
+            decisions[item.Key] = item with { DirectPlans = default };
+        return decisions;
     }
 
     private static Dictionary<GogOriginalKey, GogOriginalDecision> ProtectHistoricalDecisions(
@@ -124,153 +128,6 @@ internal sealed partial class GogArchiveManifestStore
         return result;
     }
 
-    internal static GogOriginalScope? CaptureOriginalScope(DownloadSettings settings, Guid operation,
-        IReadOnlyCollection<string> products)
-    {
-        if (!GogArchiveVolume.TryReadConfirmedIdentity(settings, out var id, out _) ||
-            settings.CleanupConsentFor(id) == null || products.Count == 0) return null;
-        try
-        {
-            using var archive = Open(settings);
-            // Planning only captures identities. A stable read is possible even when cleanup
-            // holds the lease. Publication and removal both revalidate under an exclusive lease.
-            var manifestStamp = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
-            var decisions = ReadDecisions(archive, out var stamp, out var authority);
-            var claims = PlannedClaims(archive, settings, products, decisions);
-            archive.Verify();
-            return !claims.IsEmpty && archive.Directory.ObserveFile(OriginalsFile) == stamp &&
-                archive.Directory.ObserveFile(OriginalAuthorityFile) == authority &&
-                archive.Directory.ObserveFile(GogArchiveManifest.FileName) == manifestStamp ? new(operation, claims) : null;
-        }
-        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
-    }
-
-    internal static (GogPreparedOriginalInstall? Base, GogPreparedDlcApprovals? Dlcs) CapturePreparedInstallation(
-        DownloadSettings settings, DownloadJob job, IReadOnlyCollection<string> reapplyProducts)
-    {
-        if (job is not { State: DownloadState.InstallationPending, StoreGameId: { } product, Revision.Length: 64, PayloadRevision: not null, PayloadReady: true } ||
-            job.ArchiveTarget != GogArchiveTarget.Capture(settings) ||
-            GogArchiveInstallAuthorization.Capture(settings, Guid.NewGuid()) is not { } authorization ||
-            job.ArchiveInstallConsent != authorization.Consent ||
-            CaptureOriginalScope(settings, authorization.Operation, [product]) is not { } scope) return default;
-
-        var dlcs = job.Kind == DownloadKind.Update ? scope.Claims.Where(c => c.ProductId != product &&
-            reapplyProducts.Contains(c.ProductId) &&
-            (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(c.Variant.Platform))).ToImmutableArray() : [];
-        return (scope.Claims.Any(c => c.ProductId == product)
-                ? CapturePreparedOriginals(settings, job, product, authorization.Consent, scope) : null,
-            dlcs.IsEmpty ? null : new(authorization.Consent, scope with { Claims = dlcs }));
-    }
-
-    private static GogPreparedOriginalInstall? CapturePreparedOriginals(DownloadSettings settings, DownloadJob job,
-        string product, Guid consent, GogOriginalScope scope)
-    {
-        try
-        {
-            using var archive = Open(settings);
-            var manifest = Read(archive);
-            if (manifest.Status != GogArchiveManifestStatus.Ready ||
-                manifest.Assignments.FirstOrDefault(a => a.ProductId == product) is not { } assignment) return null;
-            var receipts = new List<GogArchivePackageReceipt>();
-            var issues = new List<GogArchiveReceiptIssue>();
-            ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, issues, CancellationToken.None);
-            // Provider-backed queued payloads may be pinned by the provider revision or the local payload digest.
-            var matches = receipts.Where(r => r.Assignment.ProductId == product && r.PackageRevision == job.Revision &&
-                (job.PayloadRevision == r.PackageRevision || job.PayloadRevision == r.PayloadRevision) &&
-                (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(r.Platform)) &&
-                r.Evidence == GogArchiveReceiptEvidence.Provider && IsManagedPublishedGeneration(r) &&
-                r.Cleanup == null && IsCurrentReceiptAssignment(archive, manifest, r)).ToArray();
-            if (issues.Count != 0) return null;
-            if (matches.Length == 0 && !receipts.Any(r => r.Assignment.ProductId == product && r.PackageRevision == job.Revision))
-            {
-                var possible = scope.Claims.Where(c => c.ProductId == product &&
-                    (job.Platform == null || job.Platform == GogInstallerArchive.GetPlatformName(c.Variant.Platform))).ToImmutableArray();
-                return possible.IsEmpty ? null : new(consent, null, null, scope with { Claims = possible });
-            }
-            if (matches.Length != 1 || matches[0] is not { GroupId: { } group } receipt ||
-                receipts.Any(r => r.Replaces.Any(link => link.GenerationId == receipt.GenerationId)) ||
-                scope.For(product, new(receipt.Platform, receipt.Language!, group)) is not { } applicable) return null;
-            var canRebind = settings.GogCleanupFileSystem != null &&
-                settings.GogCleanupFileSystem == archive.Directory.ReadExtFileSystemBinding();
-            if (settings.GogCleanupFileSystem != null && !canRebind) return null;
-            using var source = archive.OpenDirectory(receipt.SourceDirectory);
-            if (source == null || receipt.SourceIdentity is not { } expected || !SameCleanupEntry(expected, source.Identity, canRebind) ||
-                !MatchFiles(source, receipt, canRebind) || archive.FindDirectory(receipt.SourceDirectory) != source.Identity) return null;
-            archive.Verify();
-            return new(consent, receipt.GenerationId, receipt.VerifiedUtc, applicable);
-        }
-        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
-    }
-
-    private static ImmutableArray<GogOriginalClaim> PlannedClaims(Archive archive, DownloadSettings settings, IReadOnlyCollection<string> products,
-        Dictionary<GogOriginalKey, GogOriginalDecision> decisions)
-    {
-        if (decisions.Count == 0) return [];
-        var manifest = Read(archive);
-        if (manifest.Status != GogArchiveManifestStatus.Ready) return [];
-        var ids = manifest.Assignments.Where(a => products.Contains(a.ProductId) ||
-            a.BaseProductId != null && products.Contains(a.BaseProductId)).Select(a => a.ProductId).ToHashSet();
-        var candidates = decisions.Values.Where(d => d.CanAuthorize && ids.Contains(d.Key.ProductId)).ToArray();
-        // An adopted generation can have no local parts in the decision document.
-        // In that case the current full fingerprint determines which generation can be planned.
-        var checkedGenerations = candidates.Any(d => d.Generation != null) ?
-            OriginalSets(archive, settings, ReadOverview(archive, CancellationToken.None), decisions, CancellationToken.None, ids)
-                .Where(set => set.Approved).Select(set => set.Decision!.Revision).ToHashSet() : [];
-        return candidates.Where(d => d.Generation == null || checkedGenerations.Contains(d.Revision))
-            .Select(d => new GogOriginalClaim(d.Revision, d.Key.ProductId, d.Variant!)).ToImmutableArray();
-    }
-
-    // Interactive installs have no queue record. Pin their operation to the decision revisions
-    // before starting. Publication transfers the evidence to the new receipt. An abandoned plan
-    // alone can never authorize removal.
-    internal Task<GogOriginalScope?> RecordDirectPlanAsync(DownloadSettings settings, Guid operation,
-        IReadOnlyCollection<string> products) => Task.Run<GogOriginalScope?>(async () =>
-    {
-        try
-        {
-            using var archive = Open(settings);
-            if (settings.CleanupConsentFor(archive.Id) == null || archive.Directory.ObserveFile(OriginalsFile) == null)
-                return null;
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            FileStream? acquired;
-            while ((acquired = archive.TryExistingLease(true, out var exists)) == null)
-            {
-                if (!exists || clock.Elapsed >= TimeSpan.FromSeconds(5)) return null;
-                await Task.Delay(50).ConfigureAwait(false);
-            }
-            using var lease = acquired;
-            var decisions = ReadDecisions(archive, out var stamp);
-            var claims = PlannedClaims(archive, settings, products, decisions);
-            if (claims.IsEmpty) return null;
-            var included = claims.Select(c => c.Revision).ToHashSet();
-            foreach (var d in decisions.Values.Where(d => included.Contains(d.Revision)).ToArray())
-                decisions[d.Key] = d with { DirectPlans = d.DirectPlans.IsDefault ? [operation] : d.DirectPlans.Add(operation) };
-            WriteDecisions(archive, decisions, stamp, archive.VerifyLease);
-            return new(operation, claims);
-        }
-        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { return null; }
-    });
-
-    internal Task FinishDirectPlanAsync(GogArchiveInstallAuthorization authorization) => Task.Run(() =>
-    {
-        try
-        {
-            using var archive = Open(authorization.Target.ToSelection());
-            using var lease = archive.TryExistingLease(true, out _);
-            if (lease == null) return;
-            var decisions = ReadDecisions(archive, out var stamp);
-            var planned = decisions.Values.Where(d => !d.DirectPlans.IsDefault && d.DirectPlans.Contains(authorization.Operation)).ToArray();
-            if (planned.Length == 0) return;
-            foreach (var d in planned)
-            {
-                var remaining = d.DirectPlans.Remove(authorization.Operation);
-                decisions[d.Key] = d with { DirectPlans = remaining.IsEmpty ? default : remaining };
-            }
-            WriteDecisions(archive, decisions, stamp, archive.VerifyLease);
-        }
-        catch (Exception ex) when (IsFileError(ex) || ex is InvalidDataException) { /* Stale plan IDs grant no authority. */ }
-    });
-
     private void WriteDecisions(Archive archive, Dictionary<GogOriginalKey, GogOriginalDecision> decisions,
         LinuxFileSystemHelper.FileStamp? expected, Action check, bool establishAuthority = false)
     {
@@ -292,7 +149,7 @@ internal sealed partial class GogArchiveManifestStore
     {
         // Never publish an invalidated historical approval as part of a newly confirmed document.
         var entries = decisions.Values.Select(item => item.AuthorityProtected
-                ? Withdraw(item) with { Revision = item.Revision } : item)
+                ? Withdraw(item) with { Revision = item.Revision } : item with { DirectPlans = default })
             .OrderBy(x => x.Key.ProductId, StringComparer.Ordinal)
             .ThenBy(x => x.Key.Installer.Directory, StringComparer.Ordinal)
             .ThenBy(x => x.Key.Installer.FileName, StringComparer.Ordinal).ToImmutableArray();

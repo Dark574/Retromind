@@ -244,10 +244,10 @@ public sealed partial class GogArchiveCleanupTests
                 using var staged = GogPreparedInstallSource.OpenStaging(futurePart);
                 Assert.Equal("version 3.0", File.ReadAllText(staged.Files.EntryFilePath));
             }
-            var auth = GogArchiveInstallAuthorization.Capture(f.Settings, operation)!;
+            var auth = GogArchiveInstallAuthorization.Capture(f.Settings, operation, publicationBased: true)!;
             var replacement = await f.Publish(original.Assignment.ProductId, version, "version " + version,
                 platform: original.Platform, installedRevision: previous.PackageRevision, installAuthorization: auth);
-            Assert.False(replacement.InstallCleanup!.Completed);
+            Assert.Null(replacement.InstallCleanup);
             var job = new DownloadJob(operation, "installed", DownloadStore.Gog, DownloadKind.Update,
                 replacement.PackageRevision, false, false, false, DownloadState.InstallationPending,
                 PayloadReady: true, Platform: "linux", StoreGameId: replacement.Assignment.ProductId,
@@ -284,8 +284,7 @@ public sealed partial class GogArchiveCleanupTests
             using (var queue = new DownloadQueueStore(queuePath))
             {
                 var state = queue.Load();
-                Assert.Equal(operation, Assert.Single(state.PendingArchiveJobs!).Id);
-                Assert.Equal(replacement.GenerationId, state.PendingArchiveJobs![0].InstalledArchiveGeneration);
+                Assert.Empty(state.PendingArchiveJobs ?? []);
             }
             await RunHandoffProcess(f);
             Assert.All(PartPaths(f, previous), path => Assert.False(File.Exists(path)));
@@ -301,7 +300,7 @@ public sealed partial class GogArchiveCleanupTests
             }
             var overview = await f.Store.LoadOverviewAsync(f.Settings);
             Assert.True(overview.Receipts.Single(r => r.GenerationId == previous.GenerationId).IsFullyRemoved);
-            Assert.True(overview.Receipts.Single(r => r.GenerationId == replacement.GenerationId).InstallCleanup!.Completed);
+            Assert.Null(overview.Receipts.Single(r => r.GenerationId == replacement.GenerationId).InstallCleanup);
             previous = replacement;
         }
         Assert.Equal(requests, api.RequestPaths.Count);
@@ -327,7 +326,7 @@ public sealed partial class GogArchiveCleanupTests
                 installerFileName: id + "-new.sh");
             next.Add(replacement);
             if (id is "14" or "15") continue; // failed and explicitly skipped: no successful component receipt
-            var proof = GogArchiveInstallCompletion.From(replacement, auth)!;
+            var proof = GogArchiveInstallCompletionTestExtensions.HistoricalCompletion(replacement, auth)!;
             completions.Add(new(proof, "installed", new(Guid.NewGuid().ToString("N"),
                 replacement.PackageRevision, new string('C', 64)), parent != null, Published: true));
         }
@@ -340,7 +339,7 @@ public sealed partial class GogArchiveCleanupTests
         }
         await RunHandoffProcess(f);
         foreach (var receipt in old)
-            Assert.Equal(receipt.Assignment.ProductId is not ("11" or "12"), File.Exists(f.PartPath(receipt)));
+            Assert.True(File.Exists(f.PartPath(receipt)));
         Assert.All(next, receipt => Assert.True(File.Exists(f.PartPath(receipt))));
         Assert.Empty(Directory.GetDirectories(f.Archive, ".retromind-removal-*"));
         using var reopened = new DownloadQueueStore(path);

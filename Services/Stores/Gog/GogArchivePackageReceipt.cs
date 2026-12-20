@@ -113,19 +113,6 @@ internal sealed record GogArchivePackageReceipt(int SchemaVersion, string Archiv
     // Keep the historical consent as part of the exact completion proof. A neutral
     // handoff cannot turn it back into an executable deletion permission.
     internal Guid? EffectiveCleanupConsent => CleanupAuthorityRetired ? null : CleanupConsent;
-    internal bool CanRetireInstallationIntent => InstallCleanup is { IsOpen: true } &&
-        Cleanup == null && Pending == null && RemovalHistory == null && SourceIdentity != null &&
-        Evidence == GogArchiveReceiptEvidence.Provider &&
-        (OriginalPublication == null || OriginalPublication.Operation == InstallCleanup.Operation &&
-            OriginalPublication.Originals.All(link => link.Progress == null && link.Reviewed == null));
-
-    internal GogArchivePackageReceipt RetireInstallationIntent(Guid? successor = null) =>
-        this with
-        {
-            InstallCleanup = InstallCleanup! with { Abandoned = true, SupersededBy = successor },
-            CleanupAuthorityRetired = true,
-            OriginalPublication = OriginalPublication == null ? null : OriginalPublication with { CleanupAuthorityRetired = true }
-        };
     internal ImmutableArray<GogArchivePredecessor> Replaces => Predecessors.IsDefault ? [] : Predecessors;
     internal static bool SupportsSchema(int version) => version is PreviousSchema or CurrentSchema or PublicationSchema or ArchiveLifecycleSchema;
     internal IEnumerable<GogOriginalPublication> OriginalPublications()

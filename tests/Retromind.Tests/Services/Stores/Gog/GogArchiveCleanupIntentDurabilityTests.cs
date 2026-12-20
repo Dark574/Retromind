@@ -30,6 +30,7 @@ public sealed partial class GogArchiveCleanupTests
         {
             var scope = await ApproveParts(fixture);
             replacement = journal = await fixture.Publish("11", "2", "replacement", originalOrder: scope);
+            replacement = journal = await SeedHistoricalOriginalIntentAsync(fixture, replacement);
             jobs = [ArchiveProof(fixture, replacement, scope)];
             originals = [fixture.Root.GetPath("Archive", "Game", OriginalExe), fixture.Root.GetPath("Archive", "Game", OriginalBin)];
         }

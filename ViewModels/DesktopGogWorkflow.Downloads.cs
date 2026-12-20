@@ -57,7 +57,6 @@ internal sealed partial class DesktopGogWorkflow
         }
     }
 
-    internal event Action<GogArchiveLibraryCompletion>? ArchiveInstallationApplied;
     internal Func<GogQueuedStagingRelease, bool>? StageDirectStaging { get; set; }
 
     internal async Task<DownloadOutcome> RunQueuedDownloadAsync(GogQueuedDownloadService service, MediaItem item,
@@ -161,7 +160,7 @@ internal sealed partial class DesktopGogWorkflow
             };
             var queuedPayload = job.RepairRequested && plan == null
                 ? null
-                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!, job.PreparedOriginals, job.PreparedDlcs,
+                : new QueuedGogPayload(platform, job.Revision, job.PayloadRevision!,
                     job.Id, job.GogRecoveryAttempt);
             var result = await InstallGogItemAsync(item, operation: operation, fromQueue: true,
                 queuedPayload: queuedPayload, queuedSettings: execution.Settings,
@@ -232,8 +231,8 @@ internal sealed partial class DesktopGogWorkflow
     });
 
     internal async Task<bool> SaveGogInstallationAsync(MediaItem item, GogInstallerPackage package,
-        GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null, Guid? preparedOperation = null,
-        GogArchiveInstallCompletion? archiveCompletion = null, bool fromQueue = false, bool preparedInstall = false,
+        GogInstallPlatform? previousPlatform, bool confirmsRepair = false, Action? release = null,
+        string? archiveGeneration = null, bool fromQueue = false, bool preparedInstall = false,
         Guid? installationToken = null, Func<InstalledGameVersion, bool>? beforeSave = null)
     {
         var providerVerified = GogInstallerFingerprint.HasProviderIdentity(package);
@@ -241,9 +240,8 @@ internal sealed partial class DesktopGogWorkflow
             return await SaveInstalledGameAsync(item, new InstalledGameVersion(item.Id, DownloadStore.Gog,
                 package.GameId, GogInstallerArchive.GetRevision(package), GogInstallerArchive.GetPlatformName(package.Platform),
                 previousPlatform.HasValue ? GogInstallerArchive.GetPlatformName(previousPlatform.Value) : null,
-                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified, PreparedOriginalOperation: preparedOperation,
-                ArchiveGeneration: fromQueue ? archiveCompletion?.Generation : null), release,
-                onApplied: !fromQueue && archiveCompletion != null ? installed => StageArchiveInstallation(archiveCompletion, installed, isDlc: false) : null,
+                ConfirmsRepair: confirmsRepair, CanMatchUpdateRevision: providerVerified,
+                ArchiveGeneration: fromQueue ? archiveGeneration : null), release,
                 installationToken: installationToken, beforeSave: beforeSave);
 
         StampInstallation(item);
@@ -280,13 +278,4 @@ internal sealed partial class DesktopGogWorkflow
         return pending == null || StageDirectStaging(pending);
     }
 
-    private void StageArchiveInstallation(GogArchiveInstallCompletion archive, InstalledGameVersion? installed, bool isDlc)
-    {
-        if (installed?.Receipt is { } receipt)
-        {
-            var proof = new GogArchiveLibraryCompletion(archive, installed.ItemId, receipt, isDlc);
-            if (proof.IsValid && proof.Matches(installed))
-                ArchiveInstallationApplied?.Invoke(proof);
-        }
-    }
 }

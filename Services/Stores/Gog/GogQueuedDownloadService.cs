@@ -68,7 +68,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                 request.Job.Revision == revision ? request.Job.GogRecoveryAttempt : 0);
             var outcome = await installer.UseQueuedStagingAsync(package,
                 () => DownloadPackageAsync(request, package, revision, installPath, gameTitle, archiveSession, pinnedDestination, ct,
-                    installedRevision, attempt, next => attempt = next, hasInstalledDlcs)).ConfigureAwait(false);
+                    attempt, next => attempt = next, hasInstalledDlcs)).ConfigureAwait(false);
             return outcome with { GogRecoveryAttempt = attempt };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -119,7 +119,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
 
     private async Task<DownloadOutcome> DownloadPackageAsync(DownloadExecution request, GogInstallerPackage package,
         string revision, string? installPath, string? gameTitle, GogAuthService.CatalogSession? archiveSession,
-        GogArchiveDestination? registeredArchive, CancellationToken ct, string? installedRevision, int attempt,
+        GogArchiveDestination? registeredArchive, CancellationToken ct, int attempt,
         Action<int> recordAttempt, bool hasInstalledDlcs)
     {
         var archiveJob = request.Job.Kind == DownloadKind.OfflineInstaller;
@@ -221,8 +221,8 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                 await installer.ArchivePackageAsync(package, archive, downloaded, ct, releaseQueueStaging: !request.QueueManagesGogStaging,
                     archiveVolume: archiveVolume, registeredArchive: registeredArchive, order: order,
                     accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
-                    publishedReceipt: RecordReceipt, installedRevision: installedRevision,
-                    installAuthorization: request.Job.ArchiveInstallAuthorization, publicationBased: request.Job.PublicationBased,
+                    publishedReceipt: RecordReceipt,
+                    installAuthorization: request.Job.ArchiveInstallAuthorization,
                     stagingCleanup: cleanup => stagingCleanup = cleanup, queueJobId: request.Job.Id,
                     recoveryAttempt: attempt, confirmedStaging: request.QueueManagesGogStaging
                         ? proof => PrepareRelease(proof, downloaded.StagingEvidenceId ?? Guid.Empty)
@@ -230,7 +230,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
             }
 
             return WithPreparedPlan(Ready(offlineOnly, revision, downloaded.LocalPayload?.Revision ?? revision,
-                offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null, deferredArchive,
+                offlineOnly && order != null ? publishedGeneration : null, deferredArchive,
                 KeptStaging(stagingCleanup)) with { GogStagingRelease = stagingRelease }, CapturePlan(downloaded.LocalPayload?.Revision ?? revision));
         }
         catch (GogQueueCapacityException)
@@ -325,8 +325,8 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                         new(verified.Directory, files[0], files), ct, archiveVolume: archiveVolume,
                         registeredArchive: registeredArchive, order: order,
                         accountCurrent: archiveSession == null ? null : () => installer.IsArchiveAccountCurrent(archiveSession),
-                        publishedReceipt: RecordReceipt, installedRevision: installedRevision,
-                        installAuthorization: request.Job.ArchiveInstallAuthorization, publicationBased: request.Job.PublicationBased, confirmedStaging: proof => confirmed = proof)
+                        publishedReceipt: RecordReceipt,
+                        installAuthorization: request.Job.ArchiveInstallAuthorization, confirmedStaging: proof => confirmed = proof)
                         .ConfigureAwait(false);
                 }
                 if (confirmed != null)
@@ -347,7 +347,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                     return null;
                 }
                 return WithPreparedPlan(Ready(offlineOnly, revision, verified.PayloadRevision,
-                    offlineOnly && (order != null || request.Job.OriginalScope != null) ? publishedGeneration : null,
+                    offlineOnly && order != null ? publishedGeneration : null,
                     stagingProtected: KeptStaging(stagingCleanup)) with { GogStagingRelease = stagingRelease }, plan);
             }
             publishing = false;

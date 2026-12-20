@@ -298,6 +298,8 @@ public sealed class GogArchiveInstallerSetTests
                 [.. steps], OriginalRevision: revision);
             var withJournal = receipt with
             {
+                SchemaVersion = GogArchivePackageReceipt.PublicationSchema,
+                DownloadCompletion = null,
                 CleanupConsent = consent,
                 OriginalPublication = new(operation, GogOriginalCompletion.ArchiveOrder,
                     [new(revision, original, null, originalParts.Length, progress)], QueueCompleted: true)

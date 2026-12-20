@@ -17,8 +17,6 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("after-second-dlc-save", false, true, true)]
     [InlineData("before-queue-sync", false, true, true)]
     [InlineData("after-queue-sync", false, true, true)]
-    [InlineData("before-receipt-publish", false, true, true)]
-    [InlineData("after-receipt-sync", false, true, true)]
     [InlineData("after-base-save", true, false, false)]
     public async Task DesktopCompletionSurvivesProcessExitAtPersistenceBoundary(string boundary, bool direct,
         bool firstDlcSaved, bool secondDlcSaved)
@@ -55,10 +53,6 @@ public sealed partial class DesktopGogQueuedInstallationTests
             await process.WaitForExitAsync().WaitAsync(Timeout);
         }
 
-        // New direct installations never extend historical, unverified original approvals.
-        var expected = direct ? new HashSet<string>() : new HashSet<string> { RealRtcw };
-        if (firstDlcSaved) expected.Add(CursedSands);
-        if (secondDlcSaved) expected.Add(GermanVoicePack);
         using var restartedTransport = new RealRtcwResponses(false);
         using var restartedHttp = new HttpClient(restartedTransport);
         DownloadQueueStore.QueueState replay;
@@ -80,8 +74,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var stopped = ReadStoredJob(root);
                 Assert.True(stopped.GogPlan!.StopAfterCurrent);
                 Assert.True(stopped.KeepsPreparedGogSources);
-                Assert.Contains(JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!
-                    .PendingArchiveInstalls!, proof => !proof.Published && proof.Archive.ProductId == CursedSands);
+                Assert.Empty(JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!
+                    .PendingArchiveInstalls ?? []);
                 Assert.All(originals.Values, path => Assert.True(File.Exists(path)));
                 Assert.True(desktop.DecideRecovery(GogInstallDecision.Save));
                 using var saving = new CancellationTokenSource(Timeout);
@@ -90,13 +84,12 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var persisted = Assert.Single(Assert.Single(await new MediaDataService().LoadAsync()).Items);
                 Assert.Equal("2.0", persisted.GogDlcInstallations!.Single(dlc => dlc.ProductId == CursedSands).InstalledVersion);
                 Assert.Equal("1.0", persisted.GogDlcInstallations!.Single(dlc => dlc.ProductId == GermanVoicePack).InstalledVersion);
-                Assert.Contains(JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!
-                    .PendingArchiveInstalls!, proof => proof.Published && proof.Archive.ProductId == CursedSands);
-                expected.Add(CursedSands);
+                Assert.Empty(JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!
+                    .PendingArchiveInstalls ?? []);
             }
             replay = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;
             desktop.ResumeQueue();
-            await WaitForOriginalRemovalAsync(settings.Downloads, originals, expected);
+            Assert.All(originals.Values, path => Assert.True(File.Exists(path)));
         }
         Assert.Empty(restartedTransport.Downloads);
         var store = new GogArchiveManifestStore();
@@ -104,8 +97,9 @@ public sealed partial class DesktopGogQueuedInstallationTests
         foreach (var receipt in overview.Receipts)
         {
             Assert.All(receipt.Files, file => Assert.True(File.Exists(root.GetPath("Offline", receipt.SourceDirectory, file.RelativePath))));
-            Assert.Equal(expected.Contains(receipt.Assignment.ProductId),
-                HasCompletedOriginalRemoval(overview, receipt, originals[receipt.Assignment.ProductId]));
+            Assert.Null(receipt.InstallCleanup);
+            Assert.Null(receipt.OriginalPublication);
+            Assert.False(HasCompletedOriginalRemoval(overview, receipt, originals[receipt.Assignment.ProductId]));
         }
         using (var queue = new DownloadQueueStore(QueuePath(root)))
         {
@@ -143,52 +137,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
             await Task.Delay(TimeSpan.FromSeconds(6));
             Assert.All(originals.Values, path => Assert.True(File.Exists(path)));
         }
-        await WaitForOriginalRemovalAsync(settings.Downloads, originals, new HashSet<string> { RealRtcw, CursedSands });
-        // The last unlink can be visible before the queue has finished publishing its receipts.
-        using var timeout = new CancellationTokenSource(Timeout);
-        GogArchivePackageReceipt? voicePack;
-        do
-        {
-            var overview = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
-            voicePack = overview.Receipts.SingleOrDefault(receipt =>
-                receipt.Assignment.ProductId == GermanVoicePack && receipt.InstallCleanup?.Completed == true);
-            if (voicePack == null)
-                await Task.Delay(20, timeout.Token);
-        } while (voicePack == null);
-        Assert.True(File.Exists(originals[GermanVoicePack]));
-        Assert.Null(voicePack.OriginalPublication?.Originals.Single().Progress);
-    }
-
-    private static async Task WaitForOriginalRemovalAsync(DownloadSettings selection,
-        IReadOnlyDictionary<string, string> originals, IReadOnlySet<string> removed)
-    {
-        using var timeout = new CancellationTokenSource(Timeout);
-        var store = new GogArchiveManifestStore();
-        // A missing source name can now mean that the checked file is still in
-        // the private workspace. Wait for the durable removal result before
-        // disposing the desktop session and stopping its completion worker.
-        GogArchiveOverview? last = null;
-        while (!timeout.IsCancellationRequested)
-        {
-            var overview = last = await store.LoadOverviewAsync(selection);
-            if (overview.Issues.Count == 0 && removed.All(id => !File.Exists(originals[id]) &&
-                overview.Receipts.Any(receipt => receipt.Assignment.ProductId == id &&
-                    HasCompletedOriginalRemoval(overview, receipt, originals[id]))))
-                break;
-            await Task.Delay(20);
-        }
-        Assert.False(timeout.IsCancellationRequested, JsonSerializer.Serialize(new
-        {
-            files = originals.Select(entry => new { entry.Key, Exists = File.Exists(entry.Value) }),
-            last?.Issues,
-            receipts = last?.Receipts.Select(receipt => new
-            {
-                receipt.Assignment.ProductId, receipt.InstallCleanup,
-                originals = receipt.OriginalPublications().SelectMany(publication => publication.Originals)
-            })
-        }));
-        foreach (var (id, path) in originals)
-            Assert.Equal(!removed.Contains(id), File.Exists(path));
+        var overview = await store.LoadOverviewAsync(settings.Downloads);
+        Assert.All(overview.Receipts, receipt => Assert.Null(receipt.InstallCleanup));
+        Assert.All(originals.Values, path => Assert.True(File.Exists(path)));
+        Assert.Equal(GogOriginalDecisionKind.Revoked, (await store.ReadOriginalsAsync(settings.Downloads))
+            .Single(set => set.Key.ProductId == GermanVoicePack).Decision?.Kind);
     }
 
     private static bool HasCompletedOriginalRemoval(GogArchiveOverview overview, GogArchivePackageReceipt receipt, string original)
@@ -241,22 +194,6 @@ public sealed partial class DesktopGogQueuedInstallationTests
         }
         else
             await desktop.RequestAsync(desktop.CurrentJob, repair: false, viaDownloadManager: true);
-        if (boundary is "before-receipt-publish" or "after-receipt-sync")
-        {
-            // Staging release can still take an archive lease while the download queue is paused.
-            await desktop.StopQueueAsync();
-            var queue = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;
-            var store = new GogArchiveManifestStore((phase, name) =>
-            {
-                if (name.StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.Ordinal) &&
-                    (boundary == "before-receipt-publish" && phase == GogArchiveManifestCheckpoint.BeforeRename ||
-                     boundary == "after-receipt-sync" && phase == GogArchiveManifestCheckpoint.Synced))
-                    Checkpoint();
-            });
-            var transfer = await store.RunCompletionCleanupAsync(settings.Downloads, queue.PendingArchiveJobs!, queue.PendingArchiveInstalls!,
-                () => true, transferOnly: true);
-            Console.Error.WriteLine($"Completion transfer returned {transfer.Status} before reaching {boundary}.");
-        }
         return 2;
 
         static void Checkpoint()

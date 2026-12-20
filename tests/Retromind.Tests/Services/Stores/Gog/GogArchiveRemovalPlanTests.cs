@@ -313,8 +313,8 @@ public sealed partial class GogArchiveCleanupTests
             foreach (var generation in new[] { old.GenerationId, next.GenerationId })
             {
                 var plan = Preview(generation);
-                Assert.Equal(!pending, plan.CanPlan);
-                Assert.Equal(pending ? ArchiveUse.Completion : ArchiveUse.None, plan.Use);
+                Assert.True(plan.CanPlan);
+                Assert.Equal(ArchiveUse.None, plan.Use);
             }
             Assert.False(writes.HasActivity());
         }

@@ -115,7 +115,7 @@ public sealed partial class GogArchiveDownloadTests
             Assert.Empty(current.Replaces);
         else
             Assert.Equal(previous.GenerationId, Assert.Single(current.Replaces).GenerationId);
-        Assert.Equal(historicalPickerJob ? GogArchivePackageReceipt.PublicationSchema : GogArchivePackageReceipt.ArchiveLifecycleSchema, current.SchemaVersion);
+        Assert.Equal(GogArchivePackageReceipt.ArchiveLifecycleSchema, current.SchemaVersion);
         Assert.Null(current.InstallCleanup);
         Assert.Equal(!historicalPickerJob && previousSchema == 4 ? settings.GogCleanupConsent : null, current.CleanupConsent);
         var currentPath = Path.Combine(archive, current.SourceDirectory, newName);

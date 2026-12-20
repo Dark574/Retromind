@@ -84,7 +84,7 @@ internal enum GogArchiveManifestCheckpoint
 {
     BeforeFileSync, BeforeRename, AfterRename, BeforeDirectorySync, Synced, BackupCaptured, CleanupFileChecked,
     CleanupIntentSaved, CleanupUnlinked, CleanupDirectorySynced, CleanupResultSaved, OriginalWithdrawalRequested,
-    PredecessorPartHashing, LocalCheckDirectoryListed,
+    LocalCheckDirectoryListed,
     RemovalValidated, RemovalMove, RemovalMoved, RemovalCaptured, RemovalPrepared, RemovalUnlink,
     RemovalUnlinked, RemovalRemoved, RemovalMetadata, RemovalReceipt, RemovalFinished, CleanupWorkspaceClosed
 }

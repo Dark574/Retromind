@@ -43,7 +43,7 @@ public sealed partial class GogArchiveCleanupTests
         await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
         var original = new ArchivePackageKey(DownloadStore.Gog, next.ArchiveId, next.Assignment.ProductId, Guid.NewGuid().ToString("N"));
         Assert.Null(q.Manager.ReserveRemoval(original));
-        using var reserved = q.Manager.ReserveRemoval(original, [], [], next);
+        using var reserved = q.Manager.ReserveRemoval(original, [], next);
         Assert.Equal(allowed, reserved != null);
     }
 
@@ -67,7 +67,7 @@ public sealed partial class GogArchiveCleanupTests
             q.Manager.CompleteInstalledUpdate(new(job.ItemId, job.Store, job.StoreGameId!, job.Revision, job.Platform!,
                 Receipt: new(Guid.NewGuid().ToString("N"), job.Revision, new string('B', 64))), librarySaved: true);
             var completed = Assert.Single(q.Manager.Snapshot()).Job;
-            Assert.True(completed.HasArchiveInstallCompletion);
+            Assert.False(completed.HasArchiveInstallCompletion);
             Assert.Null(completed.InstalledArchiveGeneration);
             Assert.True(q.Manager.Change(job.Id, DownloadAction.Remove));
             Assert.Empty(q.Manager.Snapshot());
@@ -77,8 +77,7 @@ public sealed partial class GogArchiveCleanupTests
         {
             var state = queue.Load();
             Assert.Empty(state.Jobs);
-            var pending = Assert.Single(state.PendingArchiveJobs!);
-            Assert.Equal(job with { State = DownloadState.Completed, ArchiveInstallApplied = true }, pending);
+            Assert.Empty(state.PendingArchiveJobs!);
         }
         var survivor = File.ReadAllBytes(ReceiptPath(f, next));
         using var monitor = new GogArchiveManifestTests.OpenMonitor(PartPaths(f, old).Concat(PartPaths(f, next)));
@@ -145,7 +144,7 @@ public sealed partial class GogArchiveCleanupTests
         var old = await f.Publish("11", "1", "previous");
         var auth = GogArchiveInstallAuthorization.Capture(f.Settings, Guid.NewGuid())!;
         var next = await f.Publish("11", "2", "replacement", installedRevision: old.PackageRevision, installAuthorization: auth);
-        var completion = GogArchiveInstallCompletion.From(next, auth)!;
+        var completion = GogArchiveInstallCompletionTestExtensions.HistoricalCompletion(next, auth)!;
         var proof = new GogArchiveLibraryCompletion(completion, "game",
             new(Guid.NewGuid().ToString("N"), next.PackageRevision, new string('B', 64)), false);
         using (var queue = new DownloadQueueStore(f.Root.GetPath("queue", "queue.json")))
@@ -156,9 +155,8 @@ public sealed partial class GogArchiveCleanupTests
         await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
         Assert.False(q.Manager.PersistenceFailed);
         var index = new GogArchiveManifestStore.RemovalIndex(await ReadRemovalOverview(f));
-        Assert.Equal(ArchiveUse.SavePending, index.Prepare(f.Settings, "11", next.GenerationId, q.Manager.GetArchiveUse).Use);
-        Assert.Equal(ArchiveRemovalBlock.PendingPublication,
-            index.Prepare(f.Settings, "11", old.GenerationId, q.Manager.GetArchiveUse).Block);
+        Assert.Equal(ArchiveUse.None, index.Prepare(f.Settings, "11", next.GenerationId, q.Manager.GetArchiveUse).Use);
+        Assert.True(index.Prepare(f.Settings, "11", old.GenerationId, q.Manager.GetArchiveUse).CanPlan);
     }
 
     [Fact]
@@ -192,14 +190,14 @@ public sealed partial class GogArchiveCleanupTests
         try
         {
             var result = await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(proof, Assert.Single(result.Jobs));
+            Assert.Equal(new[] { proof, other }, result.Jobs);
             var index = new GogArchiveManifestStore.RemovalIndex(await ReadRemovalOverview(f));
             var plan = index.Prepare(f.Settings, old.Assignment.ProductId, old.GenerationId, manager.GetArchiveUse);
-            Assert.Equal(ArchiveUse.Paused, plan.Use);
+            Assert.Equal(ArchiveUse.None, plan.Use);
         }
         finally { await manager.StopAsync(); manager.Release(); }
         using var reopened = new DownloadQueueStore(path);
-        Assert.Equal([proof, other], reopened.Load().PendingArchiveJobs!);
+        Assert.Empty(reopened.Load().PendingArchiveJobs!);
     }
 
     [Theory]
@@ -212,7 +210,7 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("save", "SavePending")]
     [InlineData("save-metadata", "None")]
     [InlineData("retry-plan", "ArchiveRetry")]
-    [InlineData("generation", "Completion")]
+    [InlineData("generation", "None")]
     [InlineData("corrupt", "QueueUnavailable")]
     [InlineData("staging", "None")]
     [InlineData("staging-proof", "Staging")]

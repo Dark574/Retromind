@@ -75,8 +75,8 @@ internal sealed partial class DesktopGogWorkflow
                 platform, isInstalled: true, installedState: previous.FirstOrDefault(state => state.ProductId == part.Product)))
             .ToArray();
         var result = await InstallGogDlcsAsync(item, entries, owner, log.Token, settings, log, prefix, reapplyInstalled: true,
-            isInstallDirectoryReferenced: isReferenced, previousInstallations: previous, reapplyAuthorization: authorization,
-            preparedDlcs: queuedPayload?.Dlcs, localPlan: plan, queueJob: queuedPayload?.Job, checkpointComponent: checkpoint);
+            isInstallDirectoryReferenced: isReferenced, reapplyAuthorization: authorization,
+            localPlan: plan, queueJob: queuedPayload?.Job, checkpointComponent: checkpoint);
         var complete = entries.All(entry => result.InstalledProductIds.Contains(entry.ProductId)) &&
             !Workspace.StorePersistence.IsDlcSavePending(item);
         if (complete)

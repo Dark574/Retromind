@@ -110,7 +110,7 @@ internal sealed partial class DesktopGogWorkflow
             {
                 var settings = execution.Settings with { KeepGogInstallers = plan.KeepArchive ?? execution.Settings.KeepGogInstallers };
                 var payload = new QueuedGogPayload(plan.Base.Platform == "linux" ? GogInstallPlatform.Linux : GogInstallPlatform.Windows,
-                    job.Revision, plan.Base.Payload, job.PreparedOriginals, job.PreparedDlcs, job.Id, job.GogRecoveryAttempt);
+                    job.Revision, plan.Base.Payload, job.Id, job.GogRecoveryAttempt);
                 var completed = await ApplyPreparedGogDlcsAsync(item, plan, states, owner, log, settings, null,
                     target => IsInstallDirectoryUsedByAnotherItemAsync(target, item), job.ArchiveInstallAuthorization,
                     payload, checkpoint);

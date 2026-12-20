@@ -71,7 +71,7 @@ public sealed class GogArchiveConfirmationTests
                 (settings, current) => fixture.NewWorkflow().RetryCompletedArchiveAsync(job, settings, fixture.Installation, current, default)));
             var updated = Assert.Single(restarted.Snapshot()).Job;
             Assert.False(updated.GogArchivePendingAfterInstall);
-            Assert.True(updated.ArchiveInstallApplied);
+            Assert.False(updated.ArchiveInstallApplied);
             Assert.Equal(missingEvidence ? GogArchiveRetryStatus.StagingProtected : GogArchiveRetryStatus.Confirmed, updated.GogArchiveRetry);
             Assert.False(await restarted.RetryCompletedGogArchiveAsync(updated,
                 (_, _) => throw new InvalidOperationException("The finished retry cannot run again.")));
@@ -83,7 +83,7 @@ public sealed class GogArchiveConfirmationTests
         using var queue = new DownloadQueueStore(fixture.QueuePath);
         var saved = queue.Load();
         Assert.False(Assert.Single(saved.Jobs).GogArchivePendingAfterInstall);
-        Assert.Equal(fixture.Job, Assert.Single(saved.PendingArchiveJobs!));
+        Assert.Empty(saved.PendingArchiveJobs!);
         Assert.Equal(before, fixture.Api.RequestPaths.Count);
         Assert.Equal(2, (await fixture.Store.LoadOverviewAsync(fixture.Settings)).Receipts.Count);
     }

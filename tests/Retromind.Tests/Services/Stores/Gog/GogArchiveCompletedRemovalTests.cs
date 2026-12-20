@@ -74,7 +74,7 @@ public sealed partial class GogArchiveCleanupTests
         await using var queue = new RemovalQueue(fixture.Root.RootPath, fixture.Settings);
         var store = CompactingStore(fixture, queue, use: key => key.Package == next.GenerationId
             ? ArchiveUse.Staging : queue.Manager.GetArchiveUse(key));
-        Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings,
+        Assert.Equal(GogArchiveCleanupRun.Busy, await store.RunCleanupAsync(fixture.Settings,
             [Completion(fixture.Settings, next, old)], () => true));
         var overview = await store.LoadOverviewAsync(fixture.Settings);
         var historic = overview.Receipts.Single(r => r.GenerationId == old.GenerationId);
@@ -84,7 +84,7 @@ public sealed partial class GogArchiveCleanupTests
         var successor = overview.Receipts.Single(r => r.GenerationId == next.GenerationId);
         Assert.Contains(GogArchivePredecessor.From(old), successor.Replaces);
         var bytes = File.ReadAllBytes(ReceiptPath(fixture, historic));
-        Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings, [], () => true, old.GenerationId));
+        Assert.Equal(GogArchiveCleanupRun.Busy, await store.RunCleanupAsync(fixture.Settings, [], () => true, old.GenerationId));
         Assert.Equal(bytes, File.ReadAllBytes(ReceiptPath(fixture, historic)));
         store = CompactingStore(fixture, queue);
         Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings, [], () => true, old.GenerationId));
@@ -198,7 +198,7 @@ public sealed partial class GogArchiveCleanupTests
         var receipt = Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
         Assert.Equal(current.GenerationId, receipt.GenerationId);
         Assert.True(receipt.CleanupAuthorityRetired);
-        Assert.True(receipt.InstallCleanup!.Completed);
+        Assert.Null(receipt.InstallCleanup);
         Assert.Empty(receipt.Replaces);
         Assert.Equal(decisions, File.ReadAllBytes(decisionPath));
         Assert.True(File.Exists(fixture.Root.GetPath("Archive/Game/" + OriginalExe)));
@@ -215,6 +215,7 @@ public sealed partial class GogArchiveCleanupTests
         var scope = await ApproveParts(fixture, twice: true);
         var oldDecisions = File.ReadAllBytes(Path.Combine(fixture.Archive, GogArchiveManifestStore.OriginalsFile));
         var next = await fixture.Publish("11", "2.0", "replacement", originalOrder: scope);
+        next = await SeedHistoricalOriginalIntentAsync(fixture, next);
         await using var queue = new RemovalQueue(fixture.Root.RootPath, fixture.Settings);
         var store = CompactingStore(fixture, queue);
         Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings,
@@ -224,7 +225,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.True(receipt.OriginalPublication!.CleanupAuthorityRetired);
         Assert.Empty(receipt.OriginalPublication.Originals);
         Assert.Single(overview.Manifest.Assignments.Single().BoundInstallers);
-        Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(fixture.Settings, Guid.NewGuid(), ["11"]));
+        Assert.Null(HistoricalScope(fixture.Settings, Guid.NewGuid(), ["11"]));
         Assert.Empty(store.CheckLocalInventory(fixture.Settings, default).Findings);
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(fixture.Archive, GogArchiveManifestStore.OriginalsFile)));
         var decisions = document.RootElement.GetProperty("entries").EnumerateArray().ToArray();
@@ -241,7 +242,7 @@ public sealed partial class GogArchiveCleanupTests
         // consent again, even if an unrelated file now uses the old name.
         File.WriteAllBytes(Path.Combine(fixture.Archive, GogArchiveManifestStore.OriginalsFile), oldDecisions);
         var foreign = fixture.Root.CreateFile("Archive/Game/" + OriginalExe, "new user file");
-        Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(fixture.Settings, Guid.NewGuid(), ["11"]));
+        Assert.Null(HistoricalScope(fixture.Settings, Guid.NewGuid(), ["11"]));
         Assert.Equal(GogArchiveCleanupRun.Finished, await store.FinishCompletedRemovalsAsync(fixture.Settings, ["11"], () => true));
         Assert.Equal("new user file", File.ReadAllText(foreign));
     }
@@ -252,6 +253,7 @@ public sealed partial class GogArchiveCleanupTests
         using var fixture = new Fixture();
         var scope = await ApproveParts(fixture, twice: true);
         var next = await fixture.Publish("11", "2.0", "replacement", originalOrder: scope);
+        next = await SeedHistoricalOriginalIntentAsync(fixture, next);
         await using var queue = new RemovalQueue(fixture.Root.RootPath, fixture.Settings);
         var store = CompactingStore(fixture, queue, (phase, name) =>
         {

@@ -178,16 +178,13 @@ public sealed class GogArchiveManagerTests
             {
                 var jobs = await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, context.Store, result.Archive!,
                     rows.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>(), ct, updateOnly: true);
-                var games = new HashSet<(string ItemId, string ProductId, string Revision)>();
                 var added = 0;
                 foreach (var game in rows.Select(row => row.Game).OfType<InstalledUpdateOffer>())
                 {
-                    if (game.Store == DownloadStore.Gog)
-                        games.Add((game.Item.Id, game.StoreId, game.Revision));
                     if (await manager.EnqueueAsync(game.Item.Id, game.Store, DownloadKind.Update, game.Revision, storeGameId: game.StoreId))
                         added++;
                 }
-                return added + manager.EnqueueArchives(jobs.Select(item => item.Download), games);
+                return added + manager.EnqueueArchives(jobs.Select(item => item.Download));
             });
             AvaloniaTestDispatcher.EnsureStarted();
             await UiThreadHelper.InvokeAsync(() => vm.Check.ExecuteAsync(null));

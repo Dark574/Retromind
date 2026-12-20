@@ -88,7 +88,7 @@ public sealed partial class GogArchiveCleanupTests
     public async Task AUserCreatedSubdirectoryInsideVersionsIsKeptAfterReviewedRemoval()
     {
         using var fixture = new Fixture();
-        var old = await fixture.AdoptInPlace("Versions/My own directory");
+        var old = await fixture.AdoptInPlace("Versions/My own directory", version: "1");
         var replacement = await fixture.Publish("11", "2", "replacement", [old], platform: GogInstallPlatform.Linux);
         var settings = fixture.Settings.ProtectExistingInstallers();
         var preview = await fixture.Store.PreviewReviewedCleanupAsync(settings, default);
@@ -145,6 +145,7 @@ public sealed partial class GogArchiveCleanupTests
         using var fixture = new Fixture();
         var original = await fixture.Publish("11", "1", "one");
         var middle = await fixture.Publish("11", "2", "two", [original]);
+        Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true));
         var replacement = await fixture.Publish("11", "3", "new", [original, middle]);
         var linux = await fixture.Publish("11", "4", "native", platform: GogInstallPlatform.Linux);
         var german = await fixture.Publish("11", "5", "deutsch", language: "de");
@@ -158,17 +159,12 @@ public sealed partial class GogArchiveCleanupTests
                 proofs.Add(path);
         });
 
-        await store.RunCleanupAsync(fixture.Settings, [], () => true);
-        var order = Completion(fixture.Settings, replacement, original, middle);
-        await store.RunCleanupAsync(fixture.Settings, [order with { State = DownloadState.Downloading }], () => true);
-        Assert.Empty(proofs);
         var oldFiles = new[] { original, middle }.SelectMany(receipt => receipt.Files.Select(file =>
             $"{receipt.SourceDirectory}/{file.RelativePath} ")).ToArray();
         var expected = fixture.PayloadSnapshot().Where(path => !oldFiles.Any(prefix => path.StartsWith(prefix, StringComparison.Ordinal))).ToArray();
-
-        Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings, [order], () => true));
+        Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings, [], () => true));
         Assert.Equal(expected, fixture.PayloadSnapshot());
-        Assert.Equal(6, proofs.Count);
+        Assert.Equal(4, proofs.Count);
         Assert.Equal(2, proofs.Count(path => path.StartsWith(replacement.SourceDirectory + "/", StringComparison.Ordinal)));
         Assert.True(File.Exists(fixture.PartPath(linux)));
         Assert.True(File.Exists(fixture.PartPath(german)));
@@ -191,8 +187,8 @@ public sealed partial class GogArchiveCleanupTests
     public async Task ActualQueueDurabilityGatesCleanupAndStoreReloadConfirmsUncertainCompletion()
     {
         using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "old", "old");
-        var replacement = await fixture.Publish("11", "new", "replacement", [old]);
+        var old = await fixture.Publish("11", "1", "old");
+        var replacement = await fixture.Publish("11", "2", "replacement", [old]);
         var plan = Completion(fixture.Settings, replacement, old).ArchiveDownload!;
         var queuePath = fixture.Root.GetPath("queue", "downloads.json");
         var beforeSync = 0;
@@ -220,7 +216,7 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Equal(1, manager.EnqueueArchives([plan]));
             await finished.Task.WaitAsync(TimeSpan.FromSeconds(8));
             Assert.Equal(0, cleanupCalls);
-            Assert.True(File.Exists(fixture.PartPath(old)));
+            Assert.True(File.Exists(fixture.PartPath(replacement)));
         }
         finally { await manager.StopAsync(); manager.Release(); }
 
@@ -246,7 +242,7 @@ public sealed partial class GogArchiveCleanupTests
     public async Task ApprovedOriginalsAreBoundToCompleteJobsAndKeepTheirUserFiles()
     {
         using var fixture = new Fixture();
-        var original = await fixture.AdoptInPlace();
+        var original = await fixture.AdoptInPlace(version: "0.9");
         var originalSet = Assert.Single(await fixture.Store.ReadOriginalsAsync(fixture.Settings));
         await fixture.Store.SaveOriginalsAsync(fixture.Settings,
             [new(originalSet, GogOriginalDecisionKind.Approved, originalSet.ProvenVariant)]);
@@ -258,15 +254,15 @@ public sealed partial class GogArchiveCleanupTests
         await fixture.Store.RunCleanupAsync(fixture.Settings, [completion], () => true);
         var waiting = Assert.Single((await fixture.Store.LoadOverviewAsync(fixture.Settings)).Receipts,
             receipt => receipt.GenerationId == original.GenerationId);
-        Assert.NotNull(waiting.Cleanup);
-        Assert.False(waiting.Cleanup.OriginalApproved);
+        Assert.Null(waiting.Cleanup);
         Assert.True(File.Exists(fixture.PartPath(original)));
         await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true,
             approvals: [new(original.GenerationId, replacement.GenerationId, Guid.NewGuid())]);
         Assert.True(File.Exists(fixture.PartPath(original)));
-
-        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true,
-            approvals: [new(original.GenerationId, replacement.GenerationId, completion.Id)]);
+        var preview = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
+        var row = Assert.Single(preview.ManualRows, row => row.Previous?.GenerationId == original.GenerationId);
+        Assert.Equal(GogArchiveCleanupRun.Finished, (await fixture.Store.RemoveReviewedInstallerAsync(fixture.Settings,
+            preview, row, () => true, default)).Status);
         Assert.False(File.Exists(fixture.PartPath(original)));
         Assert.Equal("external notes", File.ReadAllText(user));
         Assert.True(File.Exists(fixture.PartPath(replacement)));
@@ -373,6 +369,13 @@ public sealed partial class GogArchiveCleanupTests
         var next = gameInstallation
             ? await fixture.Publish("11", "2", "two", installedRevision: old.PackageRevision, installAuthorization: authorization)
             : await fixture.Publish("11", "2", "two", [old]);
+        if (gameInstallation)
+        {
+            var progress = new GogArchiveCleanupProgress(authorization.Operation, next.GenerationId, authorization.Consent, false,
+                [new(0, GogArchiveCleanupStepState.Pending)]);
+            EditReceipt(fixture, old, json => json["cleanup"] = JsonSerializer.SerializeToNode(progress, JsonOptionsForAbandonment));
+            EditReceipt(fixture, next, json => json["installCleanup"]!["completed"] = true);
+        }
         var root = fixture.Root.RootPath;
         using (var queue = new DownloadQueueStore(fixture.Root.GetPath("downloads.json")))
         {
@@ -546,8 +549,6 @@ public sealed partial class GogArchiveCleanupTests
             return await RunArchiveIdentityProbeAsync(root, selection, action, predecessor);
         if (args is [_, _, "single-pass-fd-limit"])
             return await RunSinglePassFdLimitProbeAsync(selection);
-        if (args is [_, _, "mode-observation", _, _, _])
-            return await RunModeObservationProbeAsync(args, root, selection);
         if (args is [_, _, "intent-durability", _, _, _])
             return await RunCleanupIntentDurabilityProbeAsync(args, root, selection);
         var reviewed = args.Length > 3 && args[3] == "reviewed";

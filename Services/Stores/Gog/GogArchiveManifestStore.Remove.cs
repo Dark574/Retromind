@@ -91,17 +91,25 @@ internal sealed partial class GogArchiveManifestStore
             var checkedSets = new Dictionary<string, GogArchiveContentObservation>(StringComparer.Ordinal);
             var publicationGenerations = receipts.Where(receipt => receipt.UsesPublicationCleanup)
                 .Select(receipt => receipt.GenerationId).ToHashSet(StringComparer.Ordinal);
-            var completedProducts = receipts.Where(receipt => CompletedRemoval(receipt) && IsPublicationRetirement(receipt))
+            var completedProducts = receipts.Where(receipt => CompletedRemoval(receipt) && (handoff != null || IsPublicationRetirement(receipt)))
                 .Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+            if (handoff != null)
+                completedProducts.UnionWith(receipts.Where(receipt => receipt.OriginalPublications().Any(publication =>
+                    publication.Originals.Any(link => IsCompletedOriginalRemoval(link.Progress, link))))
+                    .Select(receipt => receipt.Assignment.ProductId));
             if (retry != null && receipts.FirstOrDefault(r => r.GenerationId == retry) is { } retried)
                 completedProducts.Add(retried.Assignment.ProductId);
             try
             {
-                if (reviewed == null && approvals == null && (completedJobs.Count > 0 || handoff?.PendingInstalls.Count > 0))
+                if (reviewed == null && approvals == null && handoff != null &&
+                    (completedJobs.Count != 0 || handoff.PendingInstalls.Count != 0 || receipts.Any(r =>
+                        r.InstallCleanup != null || r.OriginalPublication != null || r.PreparedByInstallation != null ||
+                        !r.PreparedPublications.IsDefaultOrEmpty ||
+                        !r.UsesPublicationCleanup && r.CleanupConsent != null)))
                 {
                     try
                     {
-                        ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff, consent,
+                        ApplyCompletionProofs(archive, selection, overview, receipts, completedJobs, handoff,
                             receipt =>
                             {
                                 scope = [receipt.Assignment.RelativePath];
@@ -210,7 +218,7 @@ internal sealed partial class GogArchiveManifestStore
                         var publication = row.Replacement!.UsesPublicationCleanup;
                         var usage = publication ? PublicationRemovalPlan(archive, previous) : null;
                         using var publicationReservation = usage != null && reserveCleanup != null
-                            ? reserveCleanup(usage.Key, handoff?.Jobs ?? [], handoff?.Installations ?? [], row.Replacement, usage)
+                            ? reserveCleanup(usage.Key, handoff?.Jobs ?? [], row.Replacement, usage)
                             : null;
                         if (publication && reserveCleanup != null && publicationReservation == null)
                         {
@@ -218,14 +226,14 @@ internal sealed partial class GogArchiveManifestStore
                             continue;
                         }
                         var state = previous.Cleanup;
+                        if (!publication && state?.HasRemoval != true && chosen == null)
+                            continue;
                         if (state == null)
                         {
-                            if (chosen != null)
+                            if (chosen != null || !row.Replacement!.UsesPublicationCleanup)
                                 continue;
-                            Guid? operation = row.Replacement!.InstallCleanup is { Completed: true } installation &&
-                                row.Replacement.Replaces.Contains(GogArchivePredecessor.From(previous))
-                                ? installation.Operation : row.Replacement.DownloadCompletion is { } download &&
-                                    download.Predecessors.Contains(previous.GenerationId) ? download.Operation : null;
+                            Guid? operation = row.Replacement!.DownloadCompletion is { } download &&
+                                download.Predecessors.Contains(previous.GenerationId) ? download.Operation : null;
                             if (operation == null)
                                 continue;
                             state = new(operation.Value, generation, consent, false, [], ImportedConsent: row.ImportedConsent);
@@ -440,7 +448,7 @@ internal sealed partial class GogArchiveManifestStore
 
             IDisposable? ReserveSource(string product, string generation, string? revision, GogArchivePackageReceipt? replacement = null) => reserveCleanup?.Invoke(
                 new(DownloadStore.Gog, archive.Id, product, generation, revision),
-                handoff?.Jobs ?? [], handoff?.Installations ?? [], replacement, null);
+                handoff?.Jobs ?? [], replacement, null);
 
             void RecordReplacement(HeldCleanupReplacement replacement)
             {
@@ -666,7 +674,7 @@ internal sealed partial class GogArchiveManifestStore
         bool canRebind) => new ArchiveFileEvidence(expected, HasMode: true).Matches(current, CleanupBinding(canRebind));
 
     private sealed class HeldCleanupReplacement(Archive archive, GogArchivePackageReceipt receipt, bool canRebind,
-        GogArchiveManualCleanupProof? proof = null, GogArchiveCleanupProgress? imported = null) : IDisposable
+        GogArchiveManualCleanupProof? proof = null, GogArchiveCleanupProgress? imported = null, bool requireDigest = false) : IDisposable
     {
         private LinuxFileSystemHelper.DirectoryHandle? _directory;
         private readonly List<(string Name, LinuxFileSystemHelper.FileStamp Stamp, FileStream Input)> _files = [];
@@ -701,7 +709,7 @@ internal sealed partial class GogArchiveManifestStore
                     var stream = _directory.OpenRegularFile(part.RelativePath, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
                     _files.Add((part.RelativePath, stamp, stream));
                     if (_directory.ObserveOpenedFile(stream) != stamp ||
-                        !(receipt.UsesPublicationCleanup && proof == null && MatchesCompleteReceipt(part, stamp, canRebind)) &&
+                        !(receipt.UsesPublicationCleanup && proof == null && !requireDigest && MatchesCompleteReceipt(part, stamp, canRebind)) &&
                         !await VerifyCleanupDigestsAsync(stream, part, buffer, read ?? (_ => requested()), ct).ConfigureAwait(false))
                         return false;
                     checkpoint?.Invoke(GogArchiveManifestCheckpoint.CleanupFileChecked, FromDirectory(receipt.SourceDirectory, part.RelativePath));
@@ -717,7 +725,7 @@ internal sealed partial class GogArchiveManifestStore
                     current();
                 }
                 _verified = IsCurrent();
-                _checkedAt = receipt.UsesPublicationCleanup && proof == null ? receipt.VerifiedUtc : DateTimeOffset.UtcNow;
+                _checkedAt = receipt.UsesPublicationCleanup && proof == null && !requireDigest ? receipt.VerifiedUtc : DateTimeOffset.UtcNow;
                 return _verified.Value;
             }
             catch (Exception ex) when (IsFileError(ex) && ex is not GogArchiveVolumeException)

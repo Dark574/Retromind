@@ -70,7 +70,7 @@ internal sealed partial class GogArchiveManifestStore
         {
             var receipt = receipts.First(r => r.GenerationId == group.Key);
             var variant = new GogOriginalVariant(receipt.Platform, receipt.Language!, receipt.GroupId!);
-            using var replacement = new HeldCleanupReplacement(archive, receipt, canRebind);
+            using var replacement = new HeldCleanupReplacement(archive, receipt, canRebind, requireDigest: true);
             foreach (var entry in group.SelectMany(e => e.Publication.Originals.Select(link => (e.Publication, Link: link))))
             {
                 var original = entry.Link;
@@ -102,6 +102,7 @@ internal sealed partial class GogArchiveManifestStore
                 var progress = previous?.Cleanup ?? original.Progress;
                 if (progress is { OriginalRevision: null, OriginalApproved: false, ReviewedOriginal: false, Steps.IsEmpty: true } &&
                     progress.Replacement == receipt.GenerationId && progress.Consent == operationConsent) progress = null;
+                if (reviewed == null && progress?.HasRemoval != true) continue;
                 if (progress != null && (progress.Replacement != receipt.GenerationId || progress.Consent != operationConsent ||
                     progress.OriginalRevision != original.Revision || progress.JobId != publication.Operation)) continue;
                 // Several publications may have captured the same permission. A started journal pins exactly one.
@@ -461,79 +462,6 @@ internal sealed partial class GogArchiveManifestStore
         progress?.OriginalRevision == link.Revision && progress.Workspace == null && progress.Steps.Length == link.FileCount &&
         progress.Steps.All(step => step.State == GogArchiveCleanupStepState.Removed);
 
-    private static GogArchivePackageReceipt? RecordPreparedOriginals(Archive archive, GogArchiveOverview overview,
-        GogArchivePackageReceipt[] receipts, GogArchivePackageReceipt receipt, DownloadJob job, Guid consent, out bool resolved, bool retireAuthority = false)
-    {
-        resolved = false;
-        var prepared = job.PreparedOriginals!;
-        if (!IsManagedPublishedGeneration(receipt) || receipt.Evidence != GogArchiveReceiptEvidence.Provider ||
-            receipt.Cleanup != null || receipt.Assignment.ProductId != job.StoreGameId || receipt.PackageRevision != job.Revision ||
-            GogInstallerArchive.GetPlatformName(receipt.Platform) != job.Platform ||
-            job.PayloadRevision != receipt.PackageRevision && job.PayloadRevision != receipt.PayloadRevision ||
-            receipt.GroupId is not { } group || receipt.Language is not { } language ||
-            prepared.Scope.For(receipt.Assignment.ProductId, new(receipt.Platform, language, group)) is not { } applicable ||
-            !IsCurrentReceiptAssignment(archive, overview.Manifest, receipt) ||
-            receipt.OriginalPublications().Any(p => p.Operation == prepared.Scope.Operation) ||
-            !retireAuthority && receipts.Any(r => r.Replaces.Any(link => link.GenerationId == receipt.GenerationId) ||
-                r.GenerationId != receipt.GenerationId && r.Origin == GogArchiveReceiptOrigin.Downloaded &&
-                r.Assignment.ProductId == receipt.Assignment.ProductId && r.Platform == receipt.Platform &&
-                r.Language == language && r.GroupId == group && ByteEvidence(r).SequenceEqual(ByteEvidence(receipt)))) return null;
-        if (retireAuthority)
-        {
-            // No new original links are authorized. Remember the completed operation so
-            // a restart cannot execute its captured claims under a resurrected consent.
-            resolved = true;
-            var retired = new GogOriginalPublication(applicable.Operation, GogOriginalCompletion.PreparedInstallation, [],
-                QueueCompleted: true, PreparedConsent: consent, CleanupAuthorityRetired: true);
-            return receipt with { PreparedPublications = receipt.PreparedPublications.IsDefault ? [retired] : receipt.PreparedPublications.Add(retired) };
-        }
-        var recorded = receipt.OriginalPublications().SelectMany(p => p.Originals).Select(l => l.Revision).ToHashSet();
-        var candidates = ApprovedOriginalLinks(archive, receipt, receipts, applicable, requireReadableDecisions: true);
-        if (candidates.IsDefault) return null;
-        var links = candidates.Where(l => !recorded.Contains(l.Revision)).ToImmutableArray();
-        resolved = true;
-        if (links.IsEmpty) return null;
-        var batch = new GogOriginalPublication(applicable.Operation, GogOriginalCompletion.PreparedInstallation, links,
-            QueueCompleted: true, PreparedConsent: consent);
-        // The installation proof grants only these originals. Older predecessor consent and journals stay independent.
-        return receipt with { PreparedPublications = receipt.PreparedPublications.IsDefault ? [batch] : receipt.PreparedPublications.Add(batch) };
-    }
-
-    private static bool ProvesOriginalCompletion(DownloadJob job, GogArchivePackageReceipt receipt, GogArchiveTarget target, Guid consent)
-    {
-        var publication = receipt.OriginalPublication!;
-        var variant = new GogOriginalVariant(receipt.Platform, receipt.Language!, receipt.GroupId!);
-        if (job.State != DownloadState.Completed || job.Reason != DownloadReason.None) return false;
-        GogOriginalScope? scope;
-        if (publication.Completion == GogOriginalCompletion.ArchiveOrder)
-        {
-            if (job.PublishedArchiveGeneration != receipt.GenerationId || job.ArchiveDownload is not { } order ||
-                order.Target != target || order.CleanupConsent != consent || order.Product.Id != receipt.Assignment.ProductId ||
-                order.Platform != variant.Platform || order.Language != variant.Language || order.GroupId != variant.Group ||
-                order.ProviderRevision != receipt.PackageRevision || order.CleanupInstallation != receipt.InstallCleanup?.Operation)
-                return false;
-            scope = order.OriginalScope;
-        }
-        else if (publication.Completion == GogOriginalCompletion.QueuedDownload)
-        {
-            if (job.Kind != DownloadKind.OfflineInstaller || job.ArchiveDownload != null || job.Id != publication.Operation ||
-                job.ArchiveTarget != target || job.ArchiveInstallConsent != consent || job.StoreGameId != receipt.Assignment.ProductId ||
-                job.Revision != receipt.PackageRevision || job.PublishedArchiveGeneration != receipt.GenerationId) return false;
-            scope = job.OriginalScope;
-        }
-        else
-        {
-            if (!job.HasArchiveInstallCompletion || job.Id != publication.Operation || job.ArchiveTarget != target ||
-                job.ArchiveInstallConsent != consent || job.StoreGameId != receipt.Assignment.ProductId ||
-                job.Revision != receipt.PackageRevision || job.Platform != GogInstallerArchive.GetPlatformName(receipt.Platform) ||
-                job.InstalledArchiveGeneration != null && job.InstalledArchiveGeneration != receipt.GenerationId) return false;
-            scope = job.OriginalScope;
-        }
-        return scope?.Operation == publication.Operation && publication.Originals.All(l =>
-            scope.Claims.Any(claim => claim.Revision == l.Revision && claim.ProductId == receipt.Assignment.ProductId &&
-                claim.Variant.Allows(variant)));
-    }
-
     private static GogArchiveCleanupPreview ReadOriginalCleanupStatus(DownloadSettings settings,
         GogArchiveCleanupPreview preview, CancellationToken ct, bool reviewPairs = true)
     {
@@ -627,7 +555,8 @@ internal sealed partial class GogArchiveManifestStore
                         progress?.Workspace == null &&
                         setsByKey.GetValueOrDefault(key)?.ApprovalStatus == GogOriginalApprovalStatus.ReconfirmationRequired)
                     reason = OriginalApprovalBlock(decisions.GetValueOrDefault(key), setsByKey.GetValueOrDefault(key));
-                else if (!manual && !publication.AuthorizesCleanup(receipt, preview.Consent)) reason = "Cleanup.Reason.NoCurrentConsent";
+                else if (!manual && (progress?.HasRemoval != true || !publication.AuthorizesCleanup(receipt, preview.Consent)))
+                    reason = "Cleanup.Reason.NoCurrentConsent";
                 else if (receipt.Cleanup?.HasRemoval == true || superseded.Contains(receipt.GenerationId))
                     reason = "Cleanup.Block.Replacement";
                 else if (manual && progress?.Steps.FirstOrDefault(step => step.State == GogArchiveCleanupStepState.Pending)
@@ -643,25 +572,23 @@ internal sealed partial class GogArchiveManifestStore
                 else if (progress != null && progress.Replacement != receipt.GenerationId ||
                     overview.Receipts.Count(r => r.OriginalPublications().Any(p => p.Originals.Any(l => l.Revision == link.Revision))) > 1 &&
                     progress == null) reason = "Cleanup.Reason.InvalidRelationship";
-                else if (!manual && publication.Completion is not (GogOriginalCompletion.QueuedDownload or GogOriginalCompletion.PreparedInstallation) &&
-                    receipt.InstallCleanup is { IsOpen: true }) reason = "Cleanup.Reason.AwaitingInstallation";
                 // Failed checks can be retried under the same authorization. An uncertain unlink or
                 // a different journal must stay protected even when the approval is still present.
-                Guid? retry = !manual && state != "Cleaned" && active.ContainsKey(link.Revision) &&
+                Guid? retry = !manual && progress is { HasRemoval: true } && state != "Cleaned" && active.ContainsKey(link.Revision) &&
                     (progress?.Workspace != null || setsByKey.GetValueOrDefault(key)?.ApprovalStatus != GogOriginalApprovalStatus.ReconfirmationRequired) &&
                     publication.AuthorizesCleanup(receipt, preview.Consent) &&
                     !superseded.Contains(receipt.GenerationId) && receipt.Cleanup?.HasRemoval != true &&
                     (publication.Completion is GogOriginalCompletion.QueuedDownload or GogOriginalCompletion.PreparedInstallation ||
                         receipt.InstallCleanup?.Completed != false) &&
-                    (progress == null ? reason == null : progress.OriginalRevision == link.Revision &&
+                    progress!.OriginalRevision == link.Revision &&
                         progress.Replacement == receipt.GenerationId && progress.JobId == publication.Operation &&
-                        progress.Steps.All(s => s.State != GogArchiveCleanupStepState.Uncertain)) ? link.Revision : null;
+                        progress.Steps.All(s => s.State != GogArchiveCleanupStepState.Uncertain) ? link.Revision : null;
                 var files = link.Generation == null
                     ? (link.Reviewed?.Parts ?? decisions.GetValueOrDefault(key)?.Parts ?? []).Select(part => part.Name)
                         .Concat(progress?.Steps.Select(s => s.OriginalFile).OfType<string>() ?? []).Distinct(StringComparer.Ordinal).ToArray()
                     : null;
                 var status = new GogOriginalCleanupStatus(receipt.Assignment.ProductTitle ?? receipt.Assignment.ProductId,
-                    link.Installer.FileName, reason == null || reason == "Cleanup.Reason.AwaitingInstallation" ? state : "Protected",
+                    link.Installer.FileName, reason == null ? state : "Protected",
                     reason, key, link.Generation, retry, files, progress);
                 if (progress != null && files != null)
                 {
@@ -678,23 +605,9 @@ internal sealed partial class GogArchiveManifestStore
                 (decision.Kind == GogOriginalDecisionKind.Approved ||
                     decision.Kind == GogOriginalDecisionKind.Revoked && !journaledKeys.Contains(set.Key))))
             {
-                var reason = !set.Approved ? OriginalApprovalBlock(set.Decision, set) :
-                    preview.Consent == null ? "Cleanup.Reason.NoCurrentConsent" : null;
-                rows.Add(new(set.Title, set.Key.Installer.FileName, reason == null ? "Waiting" : "Protected", reason,
+                var reason = set.Approved ? "Cleanup.Reason.NoCurrentConsent" : OriginalApprovalBlock(set.Decision, set);
+                rows.Add(new(set.Title, set.Key.Installer.FileName, "Protected", reason,
                     set.Key, set.Generation));
-            }
-            var products = sets.Where(set => !set.Protected).Select(set => set.Key.ProductId).ToHashSet(StringComparer.Ordinal);
-            var replacements = new List<GogArchivePackageReceipt>();
-            foreach (var receipt in overview.Receipts.Where(receipt =>
-                products.Contains(receipt.Assignment.ProductId) && !superseded.Contains(receipt.GenerationId) &&
-                receipt is { Evidence: GogArchiveReceiptEvidence.Provider, Management: GogArchiveManagement.Confirmed,
-                    Origin: GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted, GroupId.Length: > 0 } &&
-                receipt.Cleanup?.HasRemoval != true &&
-                !HasRelevantCleanupIssue(overview, receipt.SourceDirectory, receipt.Assignment.RelativePath)))
-            {
-                ct.ThrowIfCancellationRequested();
-                using var source = OpenCleanupSource(archive, receipt, canRebind: false);
-                if (source != null && MatchFiles(source, receipt, canRebind: false)) replacements.Add(receipt);
             }
             var reviewed = sets.Where(set => (reviewPairs || interruptedReviews.Contains(set.Key)) &&
                     !removedOriginals.Contains(set.Key))
@@ -708,7 +621,7 @@ internal sealed partial class GogArchiveManifestStore
                 return preview with { RemovedGenerations = new HashSet<string>(), RemovedOriginals = new HashSet<GogOriginalKey>(),
                     Originals = [new("", "", "Protected", "Cleanup.Reason.ArchiveChanged")] };
             archive.VerifyLease();
-            return preview with { Originals = rows, OriginalSets = sets, VerifiedReplacementOptions = replacements, InstallerPresence = presence,
+            return preview with { Originals = rows, OriginalSets = sets, InstallerPresence = presence,
                 ManualRows = [.. reviewed, .. preview.ManualRows.Where(row =>
                     !approvedKeys.Contains(new(row.Assignment.ProductId, row.Installer)) &&
                     !removedOriginals.Contains(new(row.Assignment.ProductId, row.Installer)))] };

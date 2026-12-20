@@ -45,7 +45,7 @@ public sealed partial class GogInstallerWorkflowService
             await archive.PublishDownloadAsync(destination, source.Package, source.Files, null, CurrentArchiveSelection, ct,
                 confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint,
                 stagingReceiptReplacing: _installService.StagingReceiptReplacing,
-                publicationBased: job.PublicationBased, installAuthorization: job.PublicationBased ? job.ArchiveInstallAuthorization : null).ConfigureAwait(false);
+                installAuthorization: job.ArchiveInstallAuthorization).ConfigureAwait(false);
             _installService.NotifyArchivePublished();
             source.Lease.Verify();
             install.Verify();
@@ -124,7 +124,7 @@ public sealed partial class GogInstallerWorkflowService
             await archive.PublishDownloadAsync(destination, package, downloaded, null, CurrentArchiveSelection, ct,
                 confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint,
                 stagingReceiptReplacing: _installService.StagingReceiptReplacing,
-                publicationBased: job.PublicationBased, installAuthorization: job.PublicationBased ? job.ArchiveInstallAuthorization : null).ConfigureAwait(false);
+                installAuthorization: job.ArchiveInstallAuthorization).ConfigureAwait(false);
             _installService.NotifyArchivePublished();
         }
         if (proof == null)

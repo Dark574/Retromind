@@ -222,7 +222,6 @@
                             <TextBlock Text="{Binding ApprovalMessage}" TextWrapping="Wrap" MaxLines="4"
                                        TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ApprovalMessage}"
                                        IsVisible="{Binding ApprovalMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                            <ProgressBar Value="{Binding ApprovalProgress}" IsVisible="{Binding IsSavingApprovals}" />
                             <Button Content="{x:Static p:GogArchiveStrings.OriginalCancel}" Command="{Binding Cancel}"
                                     IsVisible="{Binding CanCancelApprovals}" />
                         </StackPanel>
@@ -515,16 +514,7 @@
                                               IsVisible="{Binding SelectedCleanupDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                         <StackPanel Spacing="5">
                                             <SelectableTextBlock Text="{Binding SelectedCleanupDetails}" TextWrapping="Wrap" />
-                                            <StackPanel Spacing="3" IsVisible="{Binding SelectedOriginalApproval.CanShowReplacement, FallbackValue=False}">
-                                                <TextBlock Text="{Binding SelectedOriginalApproval.RestrictionLabel}" TextWrapping="Wrap" />
-                                                <TextBlock Text="{Binding SelectedOriginalApproval.ReplacementLabel}" TextWrapping="Wrap"
-                                                           IsVisible="{Binding SelectedOriginalApproval.HasVerifiedReplacement, FallbackValue=False}" />
-                                            </StackPanel>
                                             <WrapPanel ItemSpacing="6" LineSpacing="4">
-                                                <Button x:Name="ApproveSelectedOriginal" Content="{Binding ApproveOriginalLabel}" Command="{Binding ApproveOriginal}"
-                                                        IsVisible="{Binding CanApproveOriginal}" />
-                                                <Button x:Name="ApproveSelectedOriginalFamily" Content="{x:Static p:GogArchiveStrings.ApproveOriginalFamily}"
-                                                        Command="{Binding ApproveOriginalFamily}" IsVisible="{Binding CanApproveOriginalFamily}" />
                                                 <Button x:Name="RevokeSelectedOriginal" Content="{x:Static p:GogArchiveStrings.RevokeAutomaticRemoval}" Command="{Binding RevokeOriginal}"
                                                         IsVisible="{Binding CanRevokeOriginal}" />
                                                 <Button Content="{Binding CleanupCheckLabel}" Command="{Binding CheckCleanup}"

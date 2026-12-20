@@ -16,7 +16,7 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestCheckpoint, string>? checkpoint = null,
     GogArchiveCheckStore? checks = null, Func<string, string, bool>? installerDirectoryInUse = null,
-    Func<ArchivePackageKey, IReadOnlyCollection<DownloadJob>, IReadOnlyCollection<GogArchiveLibraryCompletion>, GogArchivePackageReceipt?, ArchiveRemovalPlan?, IDisposable?>? reserveCleanup = null,
+    Func<ArchivePackageKey, IReadOnlyCollection<DownloadJob>, GogArchivePackageReceipt?, ArchiveRemovalPlan?, IDisposable?>? reserveCleanup = null,
     Func<ArchivePackageKey, ArchiveUse>? archiveUse = null, Func<ArchiveRemovalPlan, bool>? finishRemoval = null)
 {
     private const int MaxManifestBytes = 8 * 1024 * 1024;

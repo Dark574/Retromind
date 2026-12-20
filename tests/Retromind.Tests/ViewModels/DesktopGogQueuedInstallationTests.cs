@@ -143,7 +143,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData(true, false)]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public async Task PreparedWolfensteinUpdateUsesLaterApprovalOnlyAfterSuccessfulInstallation(bool accept, bool staged)
+    public async Task PreparedWolfensteinUpdateDoesNotActivateAnHistoricalOriginalApproval(bool accept, bool staged)
     {
         using var temp = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
@@ -170,8 +170,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         await using var desktop = await DesktopSession.StartAsync(temp, settings, http, accept);
         var result = await desktop.RequestAsync(job, repair: false);
         Assert.Equal(accept ? DownloadState.Completed : DownloadState.InstallationPending, result.State);
-        Assert.Equal(accept, result.HasPreparedOriginalCompletion);
-        Assert.Equal(accept ? downloaded?.GenerationId : null, result.PreparedOriginals?.Generation);
+        Assert.False(result.HasPreparedOriginalCompletion);
+        Assert.Null(result.PreparedOriginals);
         // The global download pause also suspends cleanup until explicitly resumed.
         Assert.True(File.Exists(old));
         desktop.ResumeQueue();
@@ -181,17 +181,13 @@ public sealed partial class DesktopGogQueuedInstallationTests
         {
             var current = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
             replacement = current.Receipts.SingleOrDefault();
-            // Cleanup can compact the completed original before the next overview read.
-            if (current.Issues.Count == 0 && replacement != null && (!accept ||
-                !replacement.PreparedPublications.IsDefaultOrEmpty &&
-                replacement.PreparedPublications is [{ QueueCompleted: true } publication] &&
-                publication.Operation == result.PreparedOriginals?.Scope.Operation &&
-                HasCompletedOriginalRemoval(current, replacement, old)))
+            if (current.Issues.Count == 0 && replacement != null)
                 break;
             await Task.Delay(20, timeout.Token);
         } while (true);
-        Assert.Equal(!accept, File.Exists(old));
-        if (!accept) Assert.Empty(replacement.OriginalPublications());
+        Assert.True(File.Exists(old));
+        Assert.Empty(replacement.OriginalPublications());
+        Assert.Null(replacement.InstallCleanup);
         Assert.True(File.Exists(Path.Combine(volume.Root, replacement.SourceDirectory, replacement.Files[0].RelativePath)));
         Assert.Equal(accept ? 1 : 0, transport.Starts);
         Assert.Equal(downloads, transport.Downloads);

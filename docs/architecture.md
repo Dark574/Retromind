@@ -1566,7 +1566,11 @@ using their own current handles, package receipts and approval documents.
   The pending package receipt captures the exact predecessor and current consent. Its final schema-5
   publication records the same operation in `DownloadCompletion` after verification and durable
   metadata publication. No installation result or library entry is required. Reopening an existing
-  publication cannot add permission. Older queue entries and receipts retain their historical rules.
+  publication cannot add permission. Legacy queue objects are normalized on opening the queue:
+  captured installation scopes and first-start permissions are discarded, while prepared sources,
+  installation checkpoints and staging proofs remain intact. A historical archive-only update
+  retains its explicitly captured archive consent if it had no installation link or original scope.
+  Interrupted V2–V4 publications can settle in their original schema; every fresh publication is V5.
   Manual deletion of an assigned GOG installer uses a selection-specific local removal plan,
   including installers without a package receipt. The inventory shares a reference index across
   selections. The plan records the current file and parent identities, mount evidence, exact
@@ -1674,17 +1678,17 @@ using their own current handles, package receipts and approval documents.
   and start-file setup. Separate library receipts restore local progress without reconciling
   managed updates or granting archive cleanup. A decision to proceed after a skipped add-on
   binds the exact plan scope, sources and missing prerequisites and survives a restart.
-  The download queue retains historical GOG archive completions and actual pending staging
-  handoffs in its existing atomic state file until their package receipts acknowledge them.
-  New publications carry the automatic removal authorization directly in the package receipt. Removing or evicting visible history leaves pending
-  completions intact. A completed installation without a generation is a publication proof,
-  not a reservation of every installer for its product. A complete archive can acknowledge
-  a redundant handoff against a unique existing revision without granting cleanup rights.
-  Open receipt operations, prepared sources and staging checks against an archive copy
-  remain protected independently. Direct installations and individually reapplied DLCs stage the operation,
-  product, revision and generation before saving the library. The saved library's installation token
-  confirms the exact installation, with a separate token for each DLC. The library directory is synced
-  before publication is reported and when recovery loads a saved snapshot.
+  The download queue retains actual pending staging handoffs and reads historical GOG
+  administrative handoffs from its existing atomic state file. New jobs never capture
+  installation-dependent cleanup claims or produce a separate archive-installation completion.
+  A legacy administrative handoff can be acknowledged neutrally under the archive lease.
+  An actual pending archive transfer requires a unique durable package/payload identity and
+  matching file observations before acknowledgement. Removing or evicting visible history
+  leaves actual pending handoffs intact. Prepared sources, outstanding library saves and
+  staging checks protect the files they actually need. The saved library's installation token
+  confirms installation progress separately for each base game and DLC; that token provides
+  no archive-removal authority. The library directory is synced before publication is reported
+  and when recovery loads a saved snapshot.
   The same queue persists GOG staging releases before archive publication and at installation
   checkpoints. A release identifies the exact staging evidence, its owner and attempt, and the
   intended or confirmed archive source. Direct installation sources also bind the owned install
@@ -1696,15 +1700,16 @@ using their own current handles, package receipts and approval documents.
   observations. Protected or incomplete releases stay durable after visible history is removed.
   A confirmed filesystem binding permits reobserving the same objects after a remount. Archive-only
   retry and receipt metadata updates participate in the same persisted release protocol.
-  The existing scheduler transfers these completions under the archive lease and syncs the receipt
-  directory before clearing the pending records. The package receipt retains the completion across
-  restart and the existing file-step journal tracks actual removals. The scheduler retries a busy
-  lease a bounded number of times. While the confirmed archive is absent it checks the volume identity
-  before scheduling another transfer. Queue pause governs transfer scheduling. A valid completion
-  can be transferred even if automatic cleanup is disabled or its consent has changed. A neutral
-  acknowledgement retains the historical operation and consent in the receipt but retires its
-  cleanup authority. The ordinary cleanup path continues to require current consent; prepared
-  original scopes are retired independently of the receipt’s predecessor permission.
+  The existing scheduler settles historical administrative records and confirms actual
+  pending archive transfers under the archive lease. A true archive transfer still requires
+  a durable current receipt and exact matching parts. Archive receipt metadata replacement
+  uses the existing staging-receipt transition protocol. The scheduler retries a busy lease
+  a bounded number of times, checks the confirmed medium when absent, and respects queue pause.
+  Administrative cleanup does not require active automatic cleanup consent. Old unstarted
+  installation-bound claims are removed without granting permission or claiming an installation
+  result. Actual physical journals retain their recorded operation and recovery evidence.
+  Earlier schema-specific file observations remain readable; a fresh publication performs no
+  additional predecessor hash or mode-recording pass.
   Completed removals release their historical package references after the queue and archive
   leases confirm that the receipts are no longer in use. The cleanup path can retain a
   non-executable `RemovalHistory` while another generation still needs the exact package identity.
@@ -1712,26 +1717,22 @@ using their own current handles, package receipts and approval documents.
   removal of explicit bindings and receipts. Directory-wide assignments retain their existing scope.
   A consumed individual original approval retains its decision revision and completed names in the
   existing decision and authority documents, without file digests or executable permission.
-  An active replacement can retain its neutral installation or publication completion for queue
-  replay. The queue requests targeted finalization after acknowledging archive handoffs and releasing
-  staging. The existing archive overview remains a reader of the persisted state.
-  A terminal historical family decision transfers the exact unused installation intents through the
-  existing pending archive jobs, separately from any successful component completion. An
-  independently installed and saved DLC can settle the same verified package's older
-  installation intent through a neutral library handoff. A retired intent preserves its
-  original operation, has no executable cleanup consent and never claims the original
-  installer completed. Active sources, pending library saves and physical removal journals
-  retain their protection. The E7d manual plan may explicitly supersede an earlier
-  preflight-only GOG cleanup after confirming that no unresolved physical operation
-  exists. Administrative publication acknowledgements can be retired under the queue
-  reservation. The manual plan uses the presently observed files even when their earlier
-  content, mode or identity differs. The existing
-  manifest removal journal covers the resulting relationship changes and receipt retirement.
+  The queue requests targeted finalization after acknowledging archive handoffs and releasing
+  staging. The existing archive overview remains a reader of the persisted state. A legacy
+  physical operation keeps its exact consent, journal and dependencies until it can safely
+  complete or return the remaining files. Administrative installation operations cannot
+  reserve installer files. The E7d manual plan may explicitly supersede an earlier preflight-only
+  GOG cleanup after confirming that no unresolved physical operation exists. The manual plan
+  uses the presently observed files even when their earlier content, mode or identity differs.
+  The existing manifest removal journal covers the resulting relationship changes and receipt
+  retirement.
   The optional imported-installer consent is captured on future provider-verified imports in the
   schema-5 receipt as `ImportCleanupConsent`. The current global and import consent must also have
   been captured by the replacement publication. Only the directly linked, newer verified replacement
   of its own product and variant can use this permission. Individual protected, revoked and consumed
-  decisions remain binding; imports with existing individual decisions retain their historical route.
+  decisions remain binding and cannot be extended by a new publication. The overview permits
+  revoking the individual grant, including a provider-verified import covered by the global option.
+  The former individual and family approval dialogs are retired.
   Unverified or unregistered originals remain available for explicit manual selection. Expanded cleanup
   uses the existing checked removal journal, which binds pending file stamps and the imported consent
   for recovery. Turning the option off or re-enabling it invalidates earlier expanded permissions.

@@ -201,7 +201,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Null(restored.DownloadCompletion);
         Assert.Empty(result.ManualRows);
         Assert.Equal(payloads, fixture.PayloadSnapshot());
-        Assert.Null(GogArchiveManifestStore.CaptureOriginalScope(fixture.Settings, Guid.NewGuid(), ["11"]));
+        Assert.Null(HistoricalScope(fixture.Settings, Guid.NewGuid(), ["11"]));
 
         File.WriteAllText(original, "new user file");
         var present = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
@@ -229,7 +229,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(receiptBytes, File.ReadAllBytes(path));
 
         var replacement = await fixture.Publish("11", "2", "replacement", [read]);
-        Assert.Equal(GogArchivePackageReceipt.PublicationSchema, replacement.SchemaVersion);
+        Assert.Equal(GogArchivePackageReceipt.ArchiveLifecycleSchema, replacement.SchemaVersion);
         await fixture.Store.RunCleanupAsync(fixture.Settings, [Completion(fixture.Settings, replacement, read)], () => true);
         var updated = Assert.Single((await fixture.Store.LoadOverviewAsync(fixture.Settings)).Receipts,
             receipt => receipt.GenerationId == old.GenerationId);

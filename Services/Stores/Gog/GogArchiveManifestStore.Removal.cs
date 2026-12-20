@@ -181,15 +181,12 @@ internal sealed partial class GogArchiveManifestStore
                     completion = rest.IsEmpty || links.IsEmpty ? null : completion with { Predecessors = rest };
                 }
                 var regular = Trim(receipt.OriginalPublication);
-                var abandon = receipt.InstallCleanup is { IsOpen: true } && CanAbandonForRemoval(receipt) &&
-                    (receipt.Replaces.Any(p => p.GenerationId == id) || receipt.OriginalPublications().Any(p => p.Originals.Any(Obsolete)));
-                var retiredReceipt = abandon ? receipt.RetireInstallationIntent() : receipt;
-                var installation = retiredReceipt.InstallCleanup;
-                var retired = retiredReceipt.CleanupAuthorityRetired || installation is { Completed: true } &&
-                    (links.IsEmpty || revived) && regular == null;
-                if (abandon && regular != null) regular = regular with { CleanupAuthorityRetired = true };
-                var consent = (links.IsEmpty || revived) && regular == null &&
-                    !(retired && installation != null) ? null : receipt.CleanupConsent;
+                var abandon = receipt.InstallCleanup != null && CanAbandonForRemoval(receipt);
+                var installation = abandon ? null : receipt.InstallCleanup;
+                var retired = receipt.CleanupAuthorityRetired || abandon || revived;
+                if (abandon) regular = null;
+                var consent = abandon || (links.IsEmpty || revived) && regular == null
+                    ? null : receipt.CleanupConsent;
                 yield return receipt with
                 {
                     Predecessors = links.IsEmpty ? default : links,

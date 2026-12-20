@@ -50,7 +50,7 @@ public sealed partial class GogArchiveCleanupTests
         try
         {
             replacement = await fixture.Publish("11", "1.3.1.3-35bc", "replacement", [old],
-                platform: GogInstallPlatform.Linux, installerFileName: replacementName, publisher: publisher, publicationCheckpoint: (step, _) =>
+                platform: GogInstallPlatform.Linux, installerFileName: replacementName, publisher: publisher, historicalReceipt: true, publicationCheckpoint: (step, _) =>
                 {
                     if (step == GogArchivePublicationStep.PartPublished)
                         publication = new([Path.Combine(fixture.Archive, folder, replacementName)]);
@@ -215,7 +215,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(fixture.Settings,
             [Completion(fixture.Settings, replacement, old)], () => true));
         Assert.False(File.Exists(fixture.PartPath(old)));
-        Assert.All(reads.CountOpens(), file => Assert.Equal(1, file.Value));
+        Assert.All(reads.CountOpens(), file => Assert.Equal(PartPaths(fixture, old).Contains(file.Key) ? 0 : 1, file.Value));
 
         var data = await fixture.Checks.ReadAsync(GogArchiveTarget.Capture(fixture.Settings), default);
         var overview = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
@@ -226,7 +226,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Empty(local.Findings);
         Assert.Empty(local.Stale);
         var content = Assert.Single(data.Shards.SelectMany(shard => shard.Content), row => row.Generation == replacement.GenerationId);
-        Assert.True(content.SucceededAt >= full.CheckedAt);
+        Assert.NotNull(content.SucceededAt);
         Assert.All(content.Parts, part => Assert.Equal(GogArchiveIntegrityFinding.Match, part.Finding));
     }
 

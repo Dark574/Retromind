@@ -12,7 +12,7 @@ public sealed partial class GogArchiveCleanupTests
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
             return;
         using var fixture = new Fixture(useMount: true);
-        var old = adopted ? await fixture.AdoptInPlace() :
+        var old = adopted ? await fixture.AdoptInPlace(version: "1") :
             await fixture.Publish("11", "1", "original", platform: GogInstallPlatform.Linux);
         if (adopted)
             RemoveRecordedModes(fixture, old, 2);

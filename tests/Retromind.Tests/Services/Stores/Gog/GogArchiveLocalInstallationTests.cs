@@ -87,6 +87,13 @@ public sealed partial class GogArchiveDownloadTests
                 Plan(api, fixture.Settings, "Game", "linux", "en", "one", "1.0", (entry, NativeArchiveInstaller))), product,
                 GogInstallPlatform.Linux, null, null, default);
             Assert.Equal(DownloadState.Completed, outcome.State);
+            // The current publisher writes V5; explicitly seed the previous V4
+            // schema to exercise the historical offline reader.
+            var receipt = Assert.Single((await store.LoadOverviewAsync(fixture.Settings)).Receipts);
+            var marker = root.GetPath("archive", receipt.Assignment.RelativePath, receipt.FileName);
+            var legacy = JsonNode.Parse(File.ReadAllBytes(marker))!;
+            legacy["schemaVersion"] = schema;
+            File.WriteAllText(marker, legacy.ToJsonString());
         }
         else
         {

@@ -888,12 +888,12 @@ public sealed partial class DownloadManagerTests
         try
         {
             manager.CompleteInstalledUpdate(new("game", DownloadStore.Gog, "store-game", revision, "linux", "windows"), true);
-            Assert.Equal([pending, offline], manager.Snapshot().Select(row => row.Job));
+            Assert.Equal([pending.WithoutHistoricalAuthorization(), offline.WithoutHistoricalAuthorization()], manager.Snapshot().Select(row => row.Job));
             Assert.NotEmpty(manager.GetQueueStatus().PendingGogInstallations);
 
             manager.CompleteInstalledUpdate(new("game", DownloadStore.Gog, "store-game", revision, "windows", "windows"), true);
             Assert.Equal(DownloadState.Completed, manager.Snapshot()[0].Job.State);
-            Assert.Equal(offline, manager.Snapshot()[1].Job);
+            Assert.Equal(offline.WithoutHistoricalAuthorization(), manager.Snapshot()[1].Job);
             Assert.Empty(manager.GetQueueStatus().PendingGogInstallations);
         }
         finally { await manager.StopAsync(); manager.Release(); }
@@ -969,7 +969,7 @@ public sealed partial class DownloadManagerTests
             manager.CompleteInstalledUpdate(new("game", DownloadStore.Gog, "store-game", revision, "windows"), true);
 
             Assert.True(manager.PersistenceFailed);
-            Assert.Equal(pending, Assert.Single(manager.Snapshot()).Job);
+            Assert.Equal(pending.WithoutHistoricalAuthorization(), Assert.Single(manager.Snapshot()).Job);
             Assert.NotEmpty(manager.GetQueueStatus().PendingGogInstallations);
             Assert.Contains(errors.Reports, report => report.Code == "Downloads.QueueUnavailable");
         }

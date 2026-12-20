@@ -716,9 +716,9 @@ public sealed partial class GogInstallService
         GogDownloadedInstallerPackage downloaded, CancellationToken ct, bool releaseQueueStaging = false,
         GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null,
         GogArchiveDownload? order = null, Func<bool>? accountCurrent = null, Action<GogArchivePackageReceipt>? publishedReceipt = null,
-        string? installedRevision = null, GogArchiveInstallAuthorization? installAuthorization = null, Guid? preparedOperation = null,
+        GogArchiveInstallAuthorization? installAuthorization = null,
         Action<GogStagingArchiveProof>? confirmedStaging = null, Action<GogStagingCleanup>? stagingCleanup = null,
-        Guid? queueJobId = null, int recoveryAttempt = 0, bool? publicationBased = null)
+        Guid? queueJobId = null, int recoveryAttempt = 0)
     {
         await _transfer.WaitAsync(ct).ConfigureAwait(false);
         string directory;
@@ -731,9 +731,8 @@ public sealed partial class GogInstallService
                 ? await GogInstallerArchive.PublishAsync(archiveDirectory, package, downloaded, ct, archiveVolume,
                     ArchivePublicationCheckpoint, confirm).ConfigureAwait(false)
                 : await new GogArchiveManifestStore(checks: ArchiveChecks).PublishDownloadAsync(registeredArchive, package, downloaded, order, accountCurrent, ct,
-                    publishedReceipt, installedRevision, installAuthorization, preparedOperation, confirm,
-                    checkpoint: ArchivePublicationCheckpoint, stagingReceiptReplacing: StagingReceiptReplacing,
-                    publicationBased: order?.PublicationBased ?? installAuthorization?.PublicationBased ?? publicationBased ?? true)
+                    publishedReceipt, installAuthorization, confirm,
+                    checkpoint: ArchivePublicationCheckpoint, stagingReceiptReplacing: StagingReceiptReplacing)
                     .ConfigureAwait(false);
             if (releaseQueueStaging && downloaded.StagingDirectory ==
                 GogInstallerArchive.GetStagingDirectory(package, queueJobId, recoveryAttempt) && archive != null)

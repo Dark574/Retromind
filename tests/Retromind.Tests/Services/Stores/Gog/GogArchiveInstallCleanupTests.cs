@@ -9,7 +9,7 @@ public sealed partial class GogArchiveCleanupTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task GameUpdateCleanupWaitsForDurableInstallationEvenWithACombinedArchiveOrder(bool combined)
+    public async Task HistoricalInstallationAndCombinedArchiveOrderAreRetiredWithoutDeletion(bool combined)
     {
         using var fixture = new Fixture();
         var old = await fixture.Publish("11", "1", "previous");
@@ -28,7 +28,7 @@ public sealed partial class GogArchiveCleanupTests
             StoreGameId: "11", ArchiveTarget: authorization.Target, ArchiveInstallConsent: authorization.Consent);
         var store = new GogArchiveManifestStore();
         var before = await store.PreviewCleanupAsync(fixture.Settings);
-        Assert.Equal(GogArchiveCleanupReason.AwaitingInstallation, Find(before, old).Reason);
+        Assert.Equal(GogArchiveCleanupReason.NoCurrentConsent, Find(before, old).Reason);
 
         await store.RunCleanupAsync(fixture.Settings, combined ? [archiveJob, gameJob] : [gameJob], () => true);
         await store.RunCleanupAsync(fixture.Settings, [gameJob with
@@ -37,16 +37,14 @@ public sealed partial class GogArchiveCleanupTests
         }], () => true);
         Assert.True(File.Exists(fixture.PartPath(old)));
 
-        // A restart reloads the durable job and receipt. There is only one recorded removal.
-        Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings,
-            combined ? [archiveJob, gameJob with { ArchiveInstallApplied = true }] : [gameJob with { ArchiveInstallApplied = true }],
-            () => true));
-        Assert.False(File.Exists(fixture.PartPath(old)));
+        var completed = gameJob with { ArchiveInstallApplied = true };
+        Assert.Equal(GogArchiveCleanupRun.Finished, (await store.RunCompletionCleanupAsync(fixture.Settings,
+            combined ? [archiveJob, completed] : [completed], [], () => true)).Status);
+        Assert.True(File.Exists(fixture.PartPath(old)));
         Assert.Equal("replacement", File.ReadAllText(fixture.PartPath(replacement)));
         var after = await new GogArchiveManifestStore().PreviewCleanupAsync(fixture.Settings);
-        Assert.True(Find(after, old).Previous.IsFullyRemoved);
-        Assert.Equal(authorization.Operation, Find(after, old).Previous.Cleanup!.JobId);
-        Assert.True(Find(after, replacement).Previous.InstallCleanup!.Completed);
+        Assert.False(Find(after, old).Previous.IsFullyRemoved);
+        Assert.Null(Find(after, replacement).Previous.InstallCleanup);
         Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(fixture.Settings, [], () => true));
     }
 
@@ -57,18 +55,18 @@ public sealed partial class GogArchiveCleanupTests
         var old = await fixture.Publish("11", "1", "previous");
         var beforeEnable = fixture.Settings.ProtectExistingInstallers();
         Assert.Null(GogArchiveInstallAuthorization.Capture(beforeEnable, Guid.NewGuid()));
-        var obsolete = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())! with { Consent = Guid.NewGuid() };
+        var obsolete = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid(), publicationBased: true)! with { Consent = Guid.NewGuid() };
         var replacement = await fixture.Publish("11", "2", "replacement", installedRevision: old.PackageRevision,
             installAuthorization: obsolete);
         Assert.Null(replacement.InstallCleanup);
         Assert.Null(replacement.CleanupConsent);
 
-        var current = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
+        var current = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid(), publicationBased: true)!;
         var republished = await fixture.Publish("11", "2", "replacement", installedRevision: old.PackageRevision,
             installAuthorization: current);
         Assert.Equal(replacement.GenerationId, republished.GenerationId);
         Assert.Null(republished.InstallCleanup);
-        Assert.False(await fixture.Store.CompleteInstallCleanupAsync(fixture.Settings, current, "11", republished.PackageRevision));
+        Assert.Null(republished.DownloadCompletion);
         Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true));
         Assert.True(File.Exists(fixture.PartPath(old)));
     }
@@ -78,20 +76,14 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var fixture = new Fixture();
         var old = await fixture.AdoptInPlace();
-        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
+        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid(), publicationBased: true)!;
         var replacement = await fixture.Publish("11", "2", "replacement", platform: GogInstallPlatform.Linux,
-            installedRevision: old.PackageRevision, installAuthorization: authorization);
-        Assert.True(await fixture.Store.CompleteInstallCleanupAsync(fixture.Settings, authorization, "11", replacement.PackageRevision));
+            installAuthorization: authorization);
+        Assert.Null(replacement.DownloadCompletion);
         await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
-        var preview = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
-        var candidate = Find(preview, old);
-        Assert.Equal(GogArchiveCleanupReason.AdoptedConsentRequired, candidate.Reason);
         Assert.True(File.Exists(fixture.PartPath(old)));
-        Assert.False(candidate.Previous.Cleanup!.OriginalApproved);
-
         File.WriteAllText(fixture.PartPath(replacement), "damaged");
-        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true,
-            approvals: [new(old.GenerationId, replacement.GenerationId, authorization.Operation)]);
+        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
         Assert.True(File.Exists(fixture.PartPath(old)));
         Assert.Equal("damaged", File.ReadAllText(fixture.PartPath(replacement)));
     }
@@ -102,15 +94,14 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("1.3.0", false)]
     [InlineData("1.4", true)]
     [InlineData("release-early-access", false)]
-    public async Task ANewInstallationWithoutAnInstalledFingerprintRequiresAProvablyNewerVariant(string current, bool newer)
+    public async Task APublicationRequiresAProvablyNewerVariant(string current, bool newer)
     {
         using var fixture = new Fixture();
         var previous = await fixture.Publish("11", "1.3", "previous");
-        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
+        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid(), publicationBased: true)!;
         var replacement = await fixture.Publish("11", current, "replacement", installAuthorization: authorization);
-        Assert.Equal(newer, replacement.InstallCleanup != null);
-        Assert.Equal(newer, await fixture.Store.CompleteInstallCleanupAsync(fixture.Settings, authorization,
-            "11", replacement.PackageRevision));
+        Assert.Equal(newer, replacement.DownloadCompletion != null);
+        Assert.Null(replacement.InstallCleanup);
         await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
         Assert.Equal(!newer, File.Exists(fixture.PartPath(previous)));
         Assert.True(File.Exists(fixture.PartPath(replacement)));
@@ -121,8 +112,8 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var fixture = new Fixture();
         var old = await fixture.Publish("11", "1.1", "previous");
-        var other = await fixture.Publish("11", "1.2", "different previous");
-        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
+        var other = await fixture.Publish("11", "1.2", "different previous", historicalReceipt: true);
+        var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid(), publicationBased: true)!;
         var replacement = await fixture.Publish("11", "1.4", "replacement", installAuthorization: authorization);
         Assert.Null(replacement.InstallCleanup);
         await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);

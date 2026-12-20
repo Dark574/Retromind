@@ -33,7 +33,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("only DLCs approved")]
     [InlineData("DLC save pending")]
     [InlineData("unproven variants")]
-    public async Task PreparedRealRtcwUpdateCapturesDlcApprovalsAndWaitsForEachInstallation(string scenario)
+    public async Task PreparedRealRtcwUpdateKeepsHistoricalApprovalsSeparateFromDlcInstallation(string scenario)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
@@ -71,9 +71,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.NotNull(desktop.JobAtDialog);
         var savedRequest = desktop.JobAtDialog!;
         Assert.True(DownloadQueueStore.IsValid(savedRequest));
-        Assert.Equal(scenario != "only DLCs approved", savedRequest.PreparedOriginals != null);
-        Assert.Equal(scenario == "late approval" ? [CursedSands] : new[] { CursedSands, GermanVoicePack }.Order(StringComparer.Ordinal),
-            savedRequest.PreparedDlcs!.Scope.Claims.Select(c => c.ProductId).Order(StringComparer.Ordinal));
+        Assert.Null(savedRequest.PreparedOriginals);
+        Assert.Null(savedRequest.PreparedDlcs);
         var after = await new MediaDataService().LoadAsync();
         var states = Assert.Single(Assert.Single(after).Items).GogDlcInstallations!;
         Assert.Equal("2.0", states.Single(dlc => dlc.ProductId == CursedSands).InstalledVersion);
@@ -83,17 +82,13 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.All(files.Values, path => Assert.True(File.Exists(path)));
         var highlighted = await store.LoadOverviewAsync(settings.Downloads);
         Assert.Equal(3, highlighted.Receipts.Count);
-        var successfulDlc = highlighted.Receipts.Single(receipt => receipt.Assignment.ProductId == CursedSands);
-        Assert.False(successfulDlc.InstallCleanup?.Completed);
-        var pendingCompletions = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;
-        Assert.Contains(pendingCompletions.PendingArchiveInstalls!, proof => proof.Published && proof.Archive.ProductId == CursedSands);
-        Assert.Equal(GogOriginalCompletion.ReappliedDlc, successfulDlc.OriginalPublication?.Completion);
-        var otherDlc = highlighted.Receipts.Single(receipt => receipt.Assignment.ProductId == GermanVoicePack);
-        if (scenario is "failed DLC" or "DLC save pending")
+        Assert.All(highlighted.Receipts, receipt =>
         {
-            Assert.False(otherDlc.InstallCleanup?.Completed);
-            Assert.DoesNotContain(pendingCompletions.PendingArchiveInstalls!, proof => proof.Published && proof.Archive.ProductId == GermanVoicePack);
-        }
+            Assert.Null(receipt.InstallCleanup);
+            Assert.Null(receipt.OriginalPublication);
+        });
+        var pendingCompletions = JsonSerializer.Deserialize<DownloadQueueStore.QueueState>(File.ReadAllText(QueuePath(root)))!;
+        Assert.Empty(pendingCompletions.PendingArchiveInstalls ?? []);
         if (scenario == "DLC save pending")
             Assert.Equal("1.0", states.Single(dlc => dlc.ProductId == GermanVoicePack).InstalledVersion);
 
@@ -120,20 +115,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Assert.Equal("2.0", saved.GogDlcInstallations!.Single(dlc => dlc.ProductId == GermanVoicePack).InstalledVersion);
         }
         desktop.ResumeQueue();
-        var removeOtherDlc = scenario is "success" or "only DLCs approved" or "unproven variants" or "DLC save pending";
-        var removeBase = scenario != "only DLCs approved";
-        while (true)
-        {
-            var overview = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
-            if (overview.Receipts.Count == 3 && overview.Receipts.Count(receipt =>
-                    HasCompletedOriginalRemoval(overview, receipt, files[receipt.Assignment.ProductId]))
-                == 1 + (removeOtherDlc ? 1 : 0) + (removeBase ? 1 : 0))
-                break;
-            await Task.Delay(20, timeout.Token);
-        }
-        Assert.Equal(!removeBase, File.Exists(files[RealRtcw]));
-        Assert.False(File.Exists(files[CursedSands]));
-        Assert.Equal(!removeOtherDlc, File.Exists(files[GermanVoicePack]));
+        Assert.All(files.Values, path => Assert.True(File.Exists(path)));
         Assert.All(highlighted.Receipts, receipt => Assert.True(File.Exists(
             Path.Combine(volume.Root, receipt.SourceDirectory, receipt.Files[0].RelativePath))));
     }
@@ -167,7 +149,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var chosen = onlyOne ? remaining.Take(1).ToArray() : remaining;
         var store = new GogArchiveManifestStore();
         var prepared = (await store.LoadOverviewAsync(settings.Downloads)).Receipts
-            .Where(r => chosen.Contains(r.Assignment.ProductId) && r.InstallCleanup is { IsOpen: true }).ToArray();
+            .Where(r => chosen.Contains(r.Assignment.ProductId)).ToArray();
         await using (var second = await DesktopSession.StartAsync(root, settings, http, accept: true))
         {
             await second.InstallDlcsFromMenuAsync(chosen);
@@ -204,13 +186,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
             foreach (var receipt in prepared)
             {
                 var latest = Assert.Single(confirmed.Receipts, r => r.GenerationId == receipt.GenerationId);
-                Assert.Equal(receipt.InstallCleanup!.Operation, latest.InstallCleanup!.Operation);
-                if (latest.InstallCleanup.SupersededBy != null)
-                {
-                    Assert.True(latest.InstallCleanup.Abandoned);
-                    Assert.False(latest.InstallCleanup.Completed);
-                    Assert.True(latest.CleanupAuthorityRetired);
-                }
+                Assert.Null(latest.InstallCleanup);
+                Assert.Null(latest.OriginalPublication);
             }
         }
         await using (var restarted = await DesktopSession.StartAsync(root, settings, http, accept: true))
@@ -227,7 +204,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("same")]
     [InlineData("newer")]
     [InlineData("fail")]
-    public async Task AbandonedOperation_FailedFamilyDlcIsSettledOnlyByItsSeparateDurableInstallation(string scenario)
+    public async Task AbandonedOperation_FailedFamilyDlcHasIndependentArchiveAndInstallationLifecycle(string scenario)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
@@ -245,7 +222,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             Assert.Equal(GogInstallComponentState.Failed, failed.GogPlan.Dlcs!.Single(part => part.Product == GermanVoicePack).State);
             previous = Assert.Single((await store.LoadOverviewAsync(settings.Downloads)).Receipts,
                 r => r.Assignment.ProductId == GermanVoicePack);
-            Assert.True(previous.InstallCleanup!.IsOpen);
+            Assert.Null(previous.InstallCleanup);
             Assert.True(first.DiscardRemaining(job.Id));
         }
         if (scenario != "fail") File.Delete(marker);
@@ -256,38 +233,14 @@ public sealed partial class DesktopGogQueuedInstallationTests
             var installed = Assert.Single(later.Item.GogDlcInstallations!, state => state.ProductId == GermanVoicePack);
             Assert.Equal(scenario == "fail", installed.Incomplete);
             if (scenario != "fail") Assert.Equal(transport.SecondDlcVersion, installed.InstalledVersion);
-            using var timeout = new CancellationTokenSource(Timeout);
-            if (scenario == "same")
-            {
-                later.ResumeQueue();
-                while (true)
-                {
-                    var overview = await store.LoadOverviewAsync(settings.Downloads, timeout.Token);
-                    if (overview.CompleteScope && overview.Receipts.SingleOrDefault(r => r.GenerationId == previous.GenerationId) is
-                        { InstallCleanup: { Abandoned: true, SupersededBy: not null } retired } current)
-                    {
-                        Assert.False(retired.Completed);
-                        Assert.Equal(previous.InstallCleanup!.Operation, retired.Operation);
-                        Assert.True(current.CleanupAuthorityRetired);
-                        Assert.True(current.OriginalPublication?.CleanupAuthorityRetired);
-                        break;
-                    }
-                    await Task.Delay(20, timeout.Token);
-                }
-                Assert.True(File.Exists(originals[GermanVoicePack]));
-            }
+            var overview = await store.LoadOverviewAsync(settings.Downloads);
+            Assert.All(overview.Receipts, receipt => Assert.Null(receipt.InstallCleanup));
+            if (scenario == "newer")
+                Assert.Contains(overview.Receipts, r => r.Assignment.ProductId == GermanVoicePack &&
+                    r.VersionLabel == "3.0" && r.GenerationId != previous.GenerationId);
             else
-            {
-                var current = Assert.Single((await store.LoadOverviewAsync(settings.Downloads)).Receipts,
-                    r => r.GenerationId == previous.GenerationId);
-                Assert.True(current.InstallCleanup!.IsOpen);
-                if (scenario == "newer")
-                {
-                    var overview = await store.LoadOverviewAsync(settings.Downloads);
-                    Assert.Contains(overview.Receipts, r => r.Assignment.ProductId == GermanVoicePack &&
-                        r.VersionLabel == "3.0" && r.GenerationId != previous.GenerationId);
-                }
-            }
+                Assert.Contains(overview.Receipts, r => r.GenerationId == previous.GenerationId);
+            Assert.True(File.Exists(originals[GermanVoicePack]));
         }
         await using (var restarted = await DesktopSession.StartAsync(root, settings, http, accept: true))
         {

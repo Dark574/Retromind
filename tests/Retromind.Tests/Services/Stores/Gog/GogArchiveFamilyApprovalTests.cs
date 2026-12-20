@@ -45,171 +45,44 @@ public sealed partial class GogArchiveCleanupTests
     ];
 
     [Fact]
-    public async Task StellarisFamilyApprovalWorksOfflineAndRetainsEachOriginalUntilItsOwnReplacement()
+    public async Task HistoricalFamilyApprovalsRemainIndividualAndCannotAuthorizeNewPublications()
     {
         using var f = new Fixture();
         using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
         var all = await SaveStellarisFamily(f, includeOtherVariants: true);
-        var original = all[Stellaris];
-        var leviathans = StellarisDlcs[0];
-        var biogenesis = StellarisDlcs[1];
-        var grandArchive = StellarisDlcs[2];
-        var distantStars = StellarisDlcs[4];
-        var mod = "stellaris_mod_4_6_1_95698.sh";
-        var windows = "setup_stellaris_leviathans_story_pack.exe";
-        var otherBase = "stellaris_archived_by_user.sh";
-        var unrelated = f.Root.CreateFile("Archive/Stellaris/user-owned-mod.tar.gz", "foreign file");
+        var unproven = new GogOriginalVariant(GogInstallPlatform.Linux, null, null);
         var sets = await f.Store.ReadOriginalsAsync(f.Settings);
         GogOriginalSet Set(string id) => sets.Single(set => set.Key.ProductId == id &&
             Path.GetFileName(all[id]) == set.Key.Installer.FileName);
-        var unproven = new GogOriginalVariant(GogInstallPlatform.Linux, null, null);
         await f.Store.SaveOriginalsAsync(f.Settings,
         [
-            new(Set(leviathans.Id), GogOriginalDecisionKind.Approved, unproven),
-            new(Set(biogenesis.Id), GogOriginalDecisionKind.Excluded),
-            new(Set(grandArchive.Id), GogOriginalDecisionKind.Revoked)
+            new(Set(Stellaris), GogOriginalDecisionKind.Approved, unproven),
+            new(Set(StellarisDlcs[0].Id), GogOriginalDecisionKind.Approved, unproven),
+            new(Set(StellarisDlcs[1].Id), GogOriginalDecisionKind.Excluded),
+            new(Set(StellarisDlcs[2].Id), GogOriginalDecisionKind.Revoked)
         ]);
-        var decisions = (await f.Store.ReadOriginalsAsync(f.Settings)).Where(set => set.Decision != null)
-            .ToDictionary(set => set.Key, set => set.Decision);
-        var previousOrder = GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), [Stellaris]);
-        var oldReplacement = await f.Publish(Stellaris, "4.6.2", "previous download", platform: GogInstallPlatform.Linux,
-            installerFileName: "stellaris_4_6_2_95891.sh");
-        string? confirmation = null;
-        var confirmations = 0;
-        var skipPaths = new[] { all[leviathans.Id], all[biogenesis.Id], all[grandArchive.Id], unrelated,
-            f.Root.GetPath("Archive", "Stellaris", mod), f.Root.GetPath("Archive", "Stellaris", windows),
-            f.Root.GetPath("Archive", "Stellaris", otherBase), f.PartPath(oldReplacement) };
-        using (var watch = new GogArchiveManifestTests.OpenMonitor(skipPaths))
-        {
-            using var model = new GogArchiveInventoryViewModel(api.Inventory, () => f.Settings, () => Task.FromResult<string?>(null),
-                prompt => { confirmation = prompt; confirmations++; return Task.FromResult(true); }, f.Store);
-            await model.LoadAssignments.ExecuteAsync(null);
-            model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(r => r.Name == StellarisOriginal);
-            Assert.Equal(unproven, model.SelectedOriginalApproval!.Restriction);
-            Assert.Equal(oldReplacement.GenerationId, model.SelectedOriginalApproval.Replacement?.GenerationId);
-            Assert.True(model.ApproveOriginalFamily.CanExecute(null));
-            await model.ApproveOriginalFamily.ExecuteAsync(null);
-
-            Assert.Equal(1, confirmations);
-            var size = $"{all.Where(pair => !skipPaths.Contains(pair.Value)).Sum(pair => new FileInfo(pair.Value).Length)} B";
-            Assert.StartsWith(string.Format(GogArchiveStrings.Get("Original.ConfirmFamily", "{0} installer sets · {1}"), 28, size), confirmation);
-            Assert.Contains(StellarisOriginal, confirmation);
-            Assert.Contains(distantStars.File, confirmation);
-            foreach (var skipped in skipPaths)
-                Assert.DoesNotContain(Path.GetFileName(skipped), confirmation);
-            Assert.Contains(string.Format(GogArchiveStrings.Get("Original.FamilySaved", "{0} installer sets approved."), 28), model.ApprovalMessage);
-            Assert.Contains(string.Format(GogArchiveStrings.Get("Original.FamilySkipped", "{0} installer sets skipped"), 5), model.ApprovalMessage);
-            Assert.All(skipPaths.Take(3), path => Assert.Contains(Path.GetFileName(path), model.ApprovalMessage));
-            Assert.Contains(mod, model.ApprovalMessage);
-            Assert.Contains(windows, model.ApprovalMessage);
-            Assert.False(model.CanApproveOriginalFamily);
-            Assert.Empty(api.RequestPaths);
-            Assert.False(watch.HasActivity());
-        }
-
-        Assert.All(all.Values.Concat(skipPaths), path => Assert.True(File.Exists(path)));
-        var restartedStore = new GogArchiveManifestStore();
-        var saved = await restartedStore.ReadOriginalsAsync(f.Settings);
-        Assert.Equal(29, saved.Count(set => set.Approved));
-        Assert.All(saved.Where(set => set.Approved), set =>
-        {
-            Assert.Equal(unproven, set.Decision!.Variant);
-            Assert.NotNull(Assert.Single(set.Decision.LocalParts).Sha256);
-        });
-        foreach (var set in saved.Where(set => decisions.ContainsKey(set.Key)))
-            Assert.Equal(decisions[set.Key]!.Revision, set.Decision!.Revision);
-        Assert.Null(saved.Single(set => set.Key.Installer.FileName == otherBase).Decision);
-        Assert.Null(previousOrder!.For(Stellaris, unproven with { Language = "en", Group = "linux" }));
-        Assert.Null(oldReplacement.OriginalPublication);
-
-        // A later order captures each separately approved product, with the original platform pinned.
-        var scope = GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), [Stellaris])!;
-        Assert.Null(scope.For(Stellaris, new(GogInstallPlatform.Windows, "en", "linux")));
-        Assert.Null(scope.For(Stellaris, new(GogInstallPlatform.Linux, "en", null)));
-        var concrete = new GogOriginalVariant(GogInstallPlatform.Linux, "fr", "linux");
-        var baseScope = scope.For(Stellaris, concrete)!;
-        var dlcScope = scope.For(distantStars.Id, concrete)!;
-        var replacement = await f.Publish(Stellaris, "4.6.3", "new base", platform: concrete.Platform,
-            language: concrete.Language!, group: concrete.Group!, originalOrder: baseScope);
-        var dlc = await f.Publish(distantStars.Id, "4.6.3", "new DLC", platform: concrete.Platform,
-            language: concrete.Language!, group: concrete.Group!, parent: Stellaris,
-            installerFileName: "stellaris_distant_stars_story_pack_4_6_3_96800.sh", originalOrder: dlcScope);
-        await restartedStore.RunCleanupAsync(f.Settings, [ArchiveProof(f, replacement, baseScope)], () => true);
-        Assert.False(File.Exists(original));
-        Assert.True(File.Exists(all[distantStars.Id]));
-        await restartedStore.RunCleanupAsync(f.Settings, [ArchiveProof(f, dlc, dlcScope)], () => true);
-        Assert.False(File.Exists(all[distantStars.Id]));
-        Assert.All(all.Where(pair => pair.Key != Stellaris && pair.Key != distantStars.Id), pair => Assert.True(File.Exists(pair.Value)));
-        Assert.All(skipPaths.Append(f.PartPath(replacement)).Append(f.PartPath(dlc)), path => Assert.True(File.Exists(path)));
-    }
-
-    [Fact]
-    public async Task FamilyApprovalPreservesProviderLanguagesAndGroupsAndSkipsKnownConflicts()
-    {
-        using var f = new Fixture();
-        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
-        const string group = "installer_linux_en";
-        const string alternateGroup = "installer_linux_en_alternate";
-        const string alternateLanguageGroup = "installer_linux_de";
-        var partial = StellarisDlcs[2];
-        var changedGroup = StellarisDlcs[1];
-        var changedLanguage = StellarisDlcs[0];
-        var files = new List<string>();
-        await AddVerified(Stellaris, "Stellaris", StellarisOriginal, "en", group);
-        await AddVerified(changedLanguage.Id, changedLanguage.Title, changedLanguage.File, "de", alternateLanguageGroup);
-        await AddVerified(changedGroup.Id, changedGroup.Title, changedGroup.File, "en", alternateGroup);
-        await AddVerified(partial.Id, partial.Title, partial.File, "en", null);
-
-        using var watch = new GogArchiveManifestTests.OpenMonitor(files);
-        string? confirmation = null;
+        var previous = (await f.Store.ReadOriginalsAsync(f.Settings)).ToDictionary(set => set.Key, set => set.Decision);
+        var auth = GogArchiveInstallAuthorization.Capture(f.Settings, Guid.NewGuid(), publicationBased: true);
+        await f.Publish(Stellaris, "4.6.2", "new base", platform: GogInstallPlatform.Linux,
+            installerFileName: "stellaris_4_6_2_95891.sh", installAuthorization: auth);
+        var dlc = StellarisDlcs[0];
+        await f.Publish(dlc.Id, "4.6.2", "new DLC", platform: GogInstallPlatform.Linux, parent: Stellaris,
+            installerFileName: "leviathans_4_6_2.sh", installAuthorization: auth);
+        using var watch = new GogArchiveManifestTests.OpenMonitor(all.Values.ToArray());
+        await f.Store.RunCompletionCleanupAsync(f.Settings, [], [], () => true);
         using var model = new GogArchiveInventoryViewModel(api.Inventory, () => f.Settings, () => Task.FromResult<string?>(null),
-            prompt => { confirmation = prompt; return Task.FromResult(true); }, f.Store);
+            _ => Task.FromResult(true), f.Store);
         await model.LoadAssignments.ExecuteAsync(null);
         model.SelectedOverviewGeneration = model.SelectedInstallerSets.Single(r => r.Name == StellarisOriginal);
-        Assert.True(model.CanApproveOriginalFamily);
-        await model.ApproveOriginalFamily.ExecuteAsync(null);
-
-        Assert.Contains(StellarisOriginal, confirmation);
-        Assert.Contains(partial.File, confirmation);
-        Assert.DoesNotContain(changedLanguage.File, confirmation);
-        Assert.DoesNotContain(changedGroup.File, confirmation);
-        Assert.Contains(changedLanguage.File, model.ApprovalMessage);
-        Assert.Contains(changedGroup.File, model.ApprovalMessage);
-        Assert.Contains(GogArchiveStrings.OriginalDifferentVariant, model.ApprovalMessage);
+        Assert.True(model.CanRevokeOriginal);
+        await model.RevokeOriginal.ExecuteAsync(null);
+        var after = await f.Store.ReadOriginalsAsync(f.Settings);
+        Assert.Equal(GogOriginalDecisionKind.Revoked, after.Single(s => s.Key == Set(Stellaris).Key).Decision!.Kind);
+        foreach (var set in after.Where(s => s.Key != Set(Stellaris).Key && previous.ContainsKey(s.Key)))
+            Assert.Equal(previous[set.Key]?.Revision, set.Decision?.Revision);
+        Assert.All(all.Values, path => Assert.True(File.Exists(path)));
         Assert.Empty(api.RequestPaths);
         Assert.False(watch.HasActivity());
-
-        var originals = (await f.Store.ReadOriginalsAsync(f.Settings)).ToDictionary(set => set.Key.ProductId);
-        var exact = new GogOriginalVariant(GogInstallPlatform.Linux, "en", group);
-        Assert.Equal(exact, originals[Stellaris].Decision!.Variant);
-        Assert.Equal(exact with { Group = null }, originals[partial.Id].Decision!.Variant);
-        Assert.Null(originals[changedLanguage.Id].Decision);
-        Assert.Null(originals[changedGroup.Id].Decision);
-        var scope = GogArchiveManifestStore.CaptureOriginalScope(f.Settings, Guid.NewGuid(), [Stellaris])!;
-        Assert.Null(scope.For(partial.Id, exact with { Language = "de" }));
-        Assert.NotNull(scope.For(partial.Id, exact with { Group = alternateGroup }));
-        Assert.Null(scope.For(Stellaris, exact with { Group = alternateGroup }));
-
-        async Task AddVerified(string id, string title, string name, string language, string? groupId)
-        {
-            const string folder = "Stellaris";
-            var path = f.Root.CreateFile("Archive/" + folder + "/" + name, id);
-            files.Add(path);
-            var assignment = new GogArchiveAssignment(id, title, folder, id == Stellaris ? null : Stellaris,
-                InstallerSets: [new(folder, name)]);
-            var saved = await f.Store.SaveAsync(f.Settings, await f.Store.LoadAsync(f.Settings), assignment);
-            Assert.Equal(GogArchiveManifestWriteStatus.Saved, saved.Status);
-            var bytes = File.ReadAllBytes(path);
-            var directory = Path.GetDirectoryName(path)!;
-            using var dir = new LinuxFileSystemHelper.DirectoryHandle(directory, LinuxFileSystemHelper.ReadEntryIdentity(directory)!.Value);
-            var result = new GogArchivePackageResult(new(id, title, assignment.BaseProductId),
-                new(GogInstallPlatform.Linux, language, groupId, "version",
-                    [new(null, name, bytes.Length, Convert.ToHexString(MD5.HashData(bytes)))]),
-                GogArchiveEvidence.Current, [new(name, GogArchivePartStatus.Verified,
-                    Convert.ToHexString(SHA256.HashData(bytes)), dir.ObserveFile(name))]);
-            Assert.Equal(GogArchiveAdoptionStatus.Saved,
-                f.Store.PublishPackage(f.Settings, saved.Snapshot!, assignment, folder, dir.Identity, result, () => true, default).Status);
-        }
     }
 
     private static async Task<Dictionary<string, string>> SaveStellarisFamily(Fixture f, bool includeOtherVariants)
