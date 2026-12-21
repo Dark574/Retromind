@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Import local installers, patches and expansions with a simpler form, suggested package names and versions, and optional game assignments. Related additional packages are grouped automatically and can be copied or moved to a suggested archive folder.
 - Optionally associate local installers, patches and expansions with a game from GOG, itch.io, the local archive or your library. Find related local packages in the Game archive and choose a suitable existing installation when installing additional software.
 - Manage ignored GOG installer files directly from the Game archive. Review their locations, sizes and states, search and select entries, remove exclusions together, or ignore additional local installer findings while retaining the files.
 - Check all archived GOG games and DLCs for updates directly in the Game archive, or check a selected game family or DLC. Confirmed installer updates enter the existing Download Manager automatically. The comparison continues when the archive window is closed and successful results remain valid across restarts. The library still shows available updates to the installed game independently.

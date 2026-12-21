@@ -56,10 +56,11 @@ internal sealed partial class LocalArchiveStore
         }, ct);
 
     internal Task<LocalArchiveImportResult> ImportAsync(LocalArchiveImport request, IProgress<LocalArchiveProgress>? progress = null,
-        CancellationToken ct = default) => Task.Run(() => request.Selection.Transfer == null ? ImportCoreAsync(request, progress, ct) : TransferAsync(request, progress, ct), ct);
+        CancellationToken ct = default, bool groupAdditional = false) => Task.Run(() => request.Selection.Transfer == null
+            ? ImportCoreAsync(request, progress, ct, groupAdditional) : TransferAsync(request, progress, ct, groupAdditional), ct);
 
     private async Task<LocalArchiveImportResult> ImportCoreAsync(LocalArchiveImport request,
-        IProgress<LocalArchiveProgress>? progress, CancellationToken ct)
+        IProgress<LocalArchiveProgress>? progress, CancellationToken ct, bool groupAdditional)
     {
         ValidateImport(request);
         var entry = request.Selection.Entry;
@@ -72,7 +73,33 @@ internal sealed partial class LocalArchiveStore
         var detected = FindCompanions(volume, entry, request.Selection.Platform, ct);
         ValidateParts(request, detected, paths);
         using var archive = OpenMetadata(volume, write: true)!;
+        if (groupAdditional) request = ResolveAdditionalGroup(archive, request);
         return await RegisterAsync(volume, archive, request, progress, ct).ConfigureAwait(false);
+    }
+
+    // Resolve only the dialog's new additional packages under the existing
+    // writer lease. The transfer journal then pins the resolved product ID.
+    private static LocalArchiveImport ResolveAdditionalGroup(Metadata archive, LocalArchiveImport request)
+    {
+        if (request.Type == LocalArchivePackageType.MainGame || request.Product != null ||
+            request.GameLink is not { IsValid: true } link)
+            return request;
+        var key = link.Key;
+        if (key.Kind == LocalArchiveGameKind.Local && key.Archive == archive.Manifest.Archive &&
+            Guid.TryParseExact(key.Id, "N", out var local) &&
+            archive.Index.Products.TryGetValue(local, out var game) &&
+            game.Packages.Any(package => package.Type == LocalArchivePackageType.MainGame))
+            return request with { Product = game.Id, Title = game.Title };
+
+        // A group containing a main game, unrelated links or legacy unlinked
+        // packages is not inferred to be an organizational group for this key.
+        var existing = archive.Manifest.Products.Where(product => product.Packages.Length > 0 &&
+            product.Packages.All(package => package.Type != LocalArchivePackageType.MainGame &&
+                package.GameLink is { IsValid: true } association && association.Key == key))
+            .OrderBy(product => product.Packages.Min(package => package.RegisteredAt))
+            .ThenBy(product => product.Id).FirstOrDefault();
+        return existing != null ? request with { Product = existing.Id, Title = existing.Title }
+            : request;
     }
 
     private static void ValidateImport(LocalArchiveImport request)

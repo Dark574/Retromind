@@ -17,19 +17,21 @@ namespace Retromind.ViewModels;
 
 public sealed partial class LocalArchiveImportViewModel : ViewModelBase
 {
-    public sealed record ProductChoice(Guid? Id, string Label);
+    public sealed record ProductChoice(Guid? Id, string Label, string? Title = null);
     public sealed record TypeChoice(LocalArchivePackageType Type, string Label);
 
     public sealed partial class PartChoice : ObservableObject
     {
-        internal PartChoice(LocalArchiveSelectionFile file, bool selected)
+        internal PartChoice(LocalArchiveSelectionFile file, string installer, bool selected)
         {
             File = file;
+            Name = Path.GetRelativePath(Path.GetDirectoryName(installer) is { Length: > 0 } directory ? directory : ".", file.Path);
             _selected = selected;
         }
 
         internal LocalArchiveSelectionFile File { get; }
-        public string Name => File.Path;
+        public string Name { get; }
+        public string FullPath => File.Path;
         public string Size => StoreDiskSpaceHelper.FormatByteSize(File.Stamp.Size);
         [ObservableProperty] private bool _selected;
     }
@@ -42,8 +44,10 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private LocalArchiveManifest? _productManifest;
     private IReadOnlyDictionary<LocalArchiveGameKey, LocalArchiveGameChoice> _games =
         new Dictionary<LocalArchiveGameKey, LocalArchiveGameChoice>();
-    private LocalArchiveGameLink? _gameLink;
-    internal LocalArchiveGameLink? GameLink => _gameLink;
+    private readonly Func<LocalArchiveSelection, LocalArchiveGameLink?>? _suggestGame;
+    private LocalArchiveGameLink? _gameLink, _mainGameLink;
+    private bool _linkChosen;
+    internal LocalArchiveGameLink? GameLink => IsMainGame ? _mainGameLink : _gameLink;
     internal LocalArchiveEditResult? SavedEdit { get; private set; }
     internal event Action? EditSaved;
     internal bool Imported => ImportedResults.Count != 0;
@@ -55,8 +59,11 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private readonly ProductChoice _newProduct = new(null, Get("NewProduct"));
     private LocalArchiveSelection? _selection;
     private bool _canRead;
-    private string? _suggestedTitle;
-    private string? _suggestedName;
+    private string? _suggestedTitle, _suggestedName, _suggestedVersion, _suggestedTarget;
+    private bool _settingSuggestions, _checkingTarget, _targetEdited;
+    private int _targetRevision;
+    internal Task TargetSuggestionReady { get; private set; } = Task.CompletedTask;
+    [ObservableProperty] private bool _showVariantName;
 
     [ObservableProperty] private IReadOnlyList<ProductChoice> _products = [];
     [ObservableProperty] private ProductChoice? _product;
@@ -77,14 +84,17 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         LocalArchiveCatalog? catalog = null, Func<LocalArchivePackageKey, bool>? packageInUse = null,
         Func<LocalArchiveManifest?, IReadOnlyList<LocalArchiveGameChoice>>? gameChoices = null,
         Func<IReadOnlyList<LocalArchiveGameChoice>, LocalArchiveGameLink?, Task<LocalArchiveGameChoice?>>? chooseGame = null,
-        Func<Task<string?>>? chooseTarget = null)
+        Func<Task<string?>>? chooseTarget = null, Func<LocalArchiveSelection, LocalArchiveGameLink?>? suggestGame = null)
     {
         _store = store;
         _edit = edit;
         _packageInUse = packageInUse;
         _gameChoices = gameChoices;
         _chooseGame = chooseGame;
+        _suggestGame = suggestGame;
+        if (edit?.Type == LocalArchivePackageType.MainGame) _mainGameLink = edit.GameLink;
         _gameLink = edit?.GameLink;
+        _linkChosen = edit != null;
         OriginHint = edit?.OriginHint;
         Products = [_newProduct];
         Product = _newProduct;
@@ -126,10 +136,14 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         {
             if (_chooseGame == null || Busy) return;
             RefreshGameChoices();
-            if (await _chooseGame(_games.Values.ToArray(), _gameLink) is { } choice)
+            var localGames = Products.Where(product => product.Id.HasValue)
+                .Select(product => product.Id!.Value.ToString("N")).ToHashSet(StringComparer.Ordinal);
+            var choices = _games.Values.Where(choice => choice.Link.Key.Kind != LocalArchiveGameKind.Local ||
+                localGames.Contains(choice.Link.Key.Id) || choice.Link.Key == GameLink?.Key).ToArray();
+            if (await _chooseGame(choices, GameLink) is { } choice)
                 SetGameLink(choice.Link);
-        }, () => !Busy && _canRead && _chooseGame != null);
-        ClearGame = new RelayCommand(() => SetGameLink(null), () => !Busy && _gameLink != null);
+        }, () => !Busy && _canRead && ShowGamePicker);
+        ClearGame = new RelayCommand(() => SetGameLink(null), () => !Busy && ShowGamePicker && GameLink != null);
         Import = new AsyncRelayCommand(ImportAsync, CanImport);
         ReturnTransfer = new AsyncRelayCommand(ct => PerformAsync(async () =>
         {
@@ -149,7 +163,9 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
             Version = edit.Version;
             Language = edit.Language;
             PackageType = PackageTypes.First(choice => choice.Type == edit.Type);
+            ShowVariantName = edit.Type == LocalArchivePackageType.MainGame && edit.Name != edit.Title;
             _canRead = true;
+            RefreshCommands();
         }
     }
 
@@ -166,10 +182,13 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public IAsyncRelayCommand Import { get; }
     public IAsyncRelayCommand ChooseGame { get; }
     public IRelayCommand ClearGame { get; }
-    public bool HasGamePicker => _chooseGame != null;
-    public string GameLinkText => LocalArchiveGameChoices.Describe(_gameLink, _games);
+    public bool ShowGamePicker => _chooseGame != null && (!IsMainGame ||
+        _edit?.Original is { Type: LocalArchivePackageType.MainGame, GameLink: not null });
+    public bool HasGameLink => GameLink != null;
+    public bool HasContextSuggestion => !IsMainGame && !_linkChosen && GameLink != null;
+    public string GameLinkText => LocalArchiveGameChoices.Describe(GameLink, _games);
     public string LinkLabel => Get("LinkLabel");
-    public string LinkHint => Get("LinkHint");
+    public string ContextSuggestionLabel => Get("ContextSuggestion");
     public string ChooseGameLabel => Get("LinkChoose");
     public string ClearGameLabel => Get("LinkClear");
     public string OriginLabel => Get("OriginHint");
@@ -177,14 +196,30 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
 
     public string DialogTitle => Get(IsEdit ? "Edit" : "Add");
     public bool IsEdit => _edit != null;
-    public bool ShowTitle => IsNewProduct || Product?.Id == _edit?.Key.Product;
+    public bool IsMainGame => PackageType?.Type == LocalArchivePackageType.MainGame;
+    public bool ShowProductChoice => IsMainGame && Products.Count > 1;
+    public bool ShowTitle => IsMainGame && (IsNewProduct || IsEdit && Product?.Id == _edit?.Key.Product);
+    public bool ShowPackageName => !IsMainGame || ShowVariantName;
+    public string VariantNameLabel => Get("VariantName");
+    private string? MainTitle => ShowTitle ? Title?.Trim() : Product?.Title;
+    private string? EffectiveName => IsMainGame ? ShowVariantName ? Optional(PackageName) ?? MainTitle : MainTitle : PackageName?.Trim();
+    private string? LinkedTitle
+    {
+        get
+        {
+            if (GameLink is not { IsValid: true } link) return null;
+            var title = Optional(_games.GetValueOrDefault(link.Key)?.Title);
+            return LocalArchiveManifest.IsLabel(title, 256) ? title : link.TitleHint;
+        }
+    }
+    private string? GroupTitle => IsMainGame ? MainTitle : Optional(LinkedTitle) ?? EffectiveName;
+    private Guid? MainDestination => Product?.Id ?? (_edit is { Original.Type: not LocalArchivePackageType.MainGame } ? _edit.Key.Product : null);
     public string? EditCompanions => _edit == null ? null : string.Join(Environment.NewLine, _edit.Original.Companions);
-    public string LocationHint => Get("LocationHint");
     public string ArchivePath => _store.ArchiveFolder;
     public string OpenLabel => Get("OpenFolder");
     public string RefreshLabel => Get("Refresh");
     public string ProductLabel => Get("Product");
-    public string TitleLabel => Get("Title");
+    public string TitleLabel => Get("GameTitle");
     public string TypeLabel => Get("PackageType");
     public string NameLabel => Get("Name");
     public string VersionLabel => Get("Version");
@@ -192,7 +227,6 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public string LanguageLabel => Get("Language");
     public string InstallerLabel => Get("Installer");
     public string PickInstallerLabel => Get("PickInstaller");
-    public string CompanionLabel => Get("Companions");
     public string PickPartsLabel => Get("PickParts");
     public string PlatformLabel => Get("Platform");
     public string ConfirmationLabel => Get("ConfirmParts");
@@ -215,10 +249,11 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         "PendingRegistered" : "PendingTransfer") + Environment.NewLine + PendingTransfer;
     public string CloseLabel => Get("Close");
     public string CancelLabel => Get("CancelImport");
-    public string IntegrityHint => Get("IntegrityHint");
     public bool IsNewProduct => Product?.Id == null;
     public bool HasInstaller => _selection != null || IsEdit;
     public string? Installer => _selection?.Entry.Path ?? _edit?.Original.Entry;
+    public string? InstallerName => Installer == null ? null : Path.GetFileName(Installer);
+    public string? InstallerDirectory => Installer == null ? null : Path.GetDirectoryName(Installer);
     public string? Platform => (_selection?.Platform ?? _edit?.Original.Platform) switch
     {
         LocalInstallPlatform.Windows => "Windows",
@@ -231,23 +266,66 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public string? TotalSize => _selection == null ? null : string.Format(Get("Size"),
         StoreDiskSpaceHelper.FormatByteSize(_selection.Entry.Stamp.Size + Parts.Where(part => part.Selected).Sum(part => part.File.Stamp.Size)));
     public string? RequiredDetails => !HasInstaller ? null :
-        ShowTitle && string.IsNullOrWhiteSpace(Title) ? Get("NeedTitle") :
-        string.IsNullOrWhiteSpace(PackageName) ? Get("NeedName") : null;
+        IsMainGame && !LocalArchiveManifest.IsLabel(MainTitle, 256) ? Get("NeedTitle") :
+        !LocalArchiveManifest.IsLabel(EffectiveName, 256) ? Get("NeedName") : null;
 
     partial void OnProductChanged(ProductChoice? value)
     {
         OnPropertyChanged(nameof(IsNewProduct));
-        FormChanged(nameof(ShowTitle));
+        OnPropertyChanged(nameof(ShowTitle));
+        FormChanged();
     }
-    partial void OnPackageTypeChanged(TypeChoice? value) => FormChanged();
-    partial void OnTitleChanged(string? value) => FormChanged();
+
+    partial void OnProductsChanged(IReadOnlyList<ProductChoice> value) => OnPropertyChanged(nameof(ShowProductChoice));
+
+    partial void OnPackageTypeChanged(TypeChoice? value)
+    {
+        if (IsMainGame && !IsEdit && !ShowVariantName && IsNewProduct &&
+            Title == _suggestedTitle && !string.IsNullOrWhiteSpace(PackageName))
+        {
+            Title = PackageName;
+        }
+        if (IsMainGame && !string.IsNullOrWhiteSpace(PackageName) &&
+            PackageName != MainTitle && (IsEdit || PackageName != _suggestedName))
+            ShowVariantName = true;
+        foreach (var property in new[] { nameof(IsMainGame), nameof(ShowProductChoice), nameof(ShowTitle),
+            nameof(ShowPackageName), nameof(ShowGamePicker) })
+            OnPropertyChanged(property);
+        GameLinkChanged();
+    }
+
+    partial void OnTitleChanged(string? value)
+    {
+        if (!_settingSuggestions && !IsEdit && IsMainGame && PackageName == _suggestedName)
+        {
+            _suggestedName = value;
+            PackageName = value;
+        }
+        FormChanged();
+    }
+
     partial void OnPackageNameChanged(string? value) => FormChanged();
+    partial void OnShowVariantNameChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowPackageName));
+        FormChanged();
+    }
     partial void OnVersionChanged(string? value) => FormChanged();
     partial void OnLanguageChanged(string? value) => FormChanged();
     partial void OnOriginHintChanged(string? value) => FormChanged();
     partial void OnConfirmedPartsChanged(bool value) => FormChanged();
     partial void OnBusyChanged(bool value) => RefreshCommands();
-    partial void OnTargetFolderChanged(string? value) => FormChanged(nameof(TargetPath));
+    partial void OnTargetFolderChanged(string? value)
+    {
+        if (value != _suggestedTarget)
+        {
+            _targetEdited = true;
+            _targetRevision++;
+            _checkingTarget = false;
+        }
+        OnPropertyChanged(nameof(TargetPath));
+        Import?.NotifyCanExecuteChanged();
+    }
     partial void OnCanReturnChanged(bool value) => ReturnTransfer?.NotifyCanExecuteChanged();
     partial void OnPendingTransferChanged(string? value)
     {
@@ -257,12 +335,58 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         RefreshCommands();
     }
 
-    private void FormChanged(string? property = null)
+    private void FormChanged()
     {
-        if (property != null)
-            OnPropertyChanged(property);
         OnPropertyChanged(nameof(RequiredDetails));
+        UpdateTargetSuggestion();
         Import?.NotifyCanExecuteChanged();
+    }
+
+    private void UpdateTargetSuggestion()
+    {
+        if (_settingSuggestions || !NeedsTarget || _targetEdited)
+            return;
+        var name = IsMainGame ? MainTitle : EffectiveName;
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var group = IsMainGame ? null : LinkedTitle;
+        // An existing main game can have multiple independent installer
+        // versions without forcing an existing package directory to be reused.
+        if (IsMainGame && Product?.Id != null && ShowVariantName && !string.IsNullOrWhiteSpace(PackageName))
+            name = PackageName.Trim();
+        var proposal = LocalArchiveStore.SuggestedTargetPath(name, group);
+        if (proposal == _targetProposal) return;
+        _targetProposal = proposal;
+        _suggestedTarget = proposal;
+        TargetFolder = proposal;
+        _checkingTarget = true;
+        TargetSuggestionReady = CheckTargetSuggestionAsync(name, group, ++_targetRevision);
+    }
+
+    private string? _targetProposal;
+    private async Task CheckTargetSuggestionAsync(string name, string? group, int revision)
+    {
+        try
+        {
+            var next = await _store.SuggestTargetAsync(name, parentTitle: group);
+            if (revision == _targetRevision && TargetFolder == _suggestedTarget)
+            {
+                _suggestedTarget = next;
+                TargetFolder = next;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // The import's existing no-replace checks remain authoritative.
+            // Keep the readable proposed path available for correction.
+        }
+        finally
+        {
+            if (revision == _targetRevision)
+            {
+                _checkingTarget = false;
+                Import?.NotifyCanExecuteChanged();
+            }
+        }
     }
 
     private void RefreshCommands()
@@ -310,11 +434,13 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     {
         _productManifest = manifest;
         RefreshGameChoices();
-        var ordered = (manifest?.Products ?? []).OrderBy(product => product.Title, StringComparer.CurrentCultureIgnoreCase)
+        var ordered = (manifest?.Products ?? []).Where(product => product.Packages.Any(package => package.Type == LocalArchivePackageType.MainGame))
+            .OrderBy(product => product.Title, StringComparer.CurrentCultureIgnoreCase)
             .GroupBy(product => product.Title, StringComparer.CurrentCultureIgnoreCase)
             .SelectMany(group => group.Select((product, index) => new ProductChoice(product.Id,
                 group.Count() > 1 ? product.Title + " · " +
-                    (product.Packages.FirstOrDefault()?.Entry ?? Get("NoPackages") + " " + (index + 1)) : product.Title)));
+                    (product.Packages.FirstOrDefault(package => package.Type == LocalArchivePackageType.MainGame)?.Entry ?? Get("NoPackages") + " " + (index + 1)) : product.Title,
+                product.Title)));
         Products = [_newProduct, .. ordered];
         var choice = Products.FirstOrDefault(entry => entry.Id == selected) ?? _newProduct;
         if (Product == choice)
@@ -332,9 +458,22 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
 
     private void SetGameLink(LocalArchiveGameLink? link)
     {
-        _gameLink = link;
+        if (IsMainGame) _mainGameLink = link;
+        else
+        {
+            _linkChosen = true;
+            _gameLink = link;
+        }
+        GameLinkChanged();
+    }
+
+    private void GameLinkChanged()
+    {
         OnPropertyChanged(nameof(GameLinkText));
-        ClearGame.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(HasGameLink));
+        OnPropertyChanged(nameof(HasContextSuggestion));
+        ChooseGame?.NotifyCanExecuteChanged();
+        ClearGame?.NotifyCanExecuteChanged();
         FormChanged();
     }
 
@@ -345,18 +484,31 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         _selection = selection;
         foreach (var candidate in selection.Candidates)
             AddPart(candidate.File, candidate.Suggested);
-        var name = Path.GetFileNameWithoutExtension(selection.Entry.Path);
-        var title = selection.Transfer != null ? name : Path.GetFileName(Path.GetDirectoryName(selection.Entry.Path));
-        if (string.IsNullOrWhiteSpace(title))
-            title = name;
-        if (string.IsNullOrWhiteSpace(Title) || Title == _suggestedTitle)
-            Title = title;
-        if (string.IsNullOrWhiteSpace(PackageName) || PackageName == _suggestedName)
-            PackageName = name;
-        _suggestedTitle = title;
-        _suggestedName = name;
-        if (NeedsTarget) TargetFolder = await _store.SuggestTargetAsync(Title ?? name, ct);
+        var proposal = LocalArchiveImportSuggestions.FromPath(selection.Entry.Path);
+        _settingSuggestions = true;
+        try
+        {
+            if (Title == _suggestedTitle)
+            {
+                _suggestedTitle = proposal.Name;
+                Title = proposal.Name;
+            }
+            if (PackageName == _suggestedName)
+            {
+                _suggestedName = proposal.Name;
+                PackageName = proposal.Name;
+            }
+            if (Version == _suggestedVersion)
+            {
+                _suggestedVersion = proposal.Version;
+                Version = proposal.Version;
+            }
+            if (!_linkChosen) _gameLink = _suggestGame?.Invoke(selection);
+        }
+        finally { _settingSuggestions = false; }
+        GameLinkChanged();
         SelectionChanged();
+        await TargetSuggestionReady;
     }
 
     internal Task PrefillAsync(string[] paths) => PerformAsync(async () =>
@@ -393,7 +545,7 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
 
     private void AddPart(LocalArchiveSelectionFile file, bool selected)
     {
-        var part = new PartChoice(file, selected);
+        var part = new PartChoice(file, _selection!.Entry.Path, selected);
         part.PropertyChanged += OnPartChanged;
         Parts.Add(part);
     }
@@ -403,6 +555,9 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private void ClearSelection()
     {
         _selection = null;
+        _targetRevision++;
+        _checkingTarget = false;
+        _targetProposal = null;
         foreach (var part in Parts)
             part.PropertyChanged -= OnPartChanged;
         Parts.Clear();
@@ -412,13 +567,13 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private void SelectionChanged()
     {
         ConfirmedParts = false;
-        foreach (var property in new[] { nameof(Installer), nameof(Platform), nameof(TotalSize), nameof(NeedsConfirmation), nameof(HasInstaller), nameof(RequiredDetails), nameof(NeedsTarget), nameof(TransferHint), nameof(TargetPath), nameof(AddLabel) })
+        foreach (var property in new[] { nameof(Installer), nameof(InstallerName), nameof(InstallerDirectory), nameof(Platform), nameof(TotalSize), nameof(NeedsConfirmation), nameof(HasInstaller), nameof(RequiredDetails), nameof(NeedsTarget), nameof(TransferHint), nameof(TargetPath), nameof(AddLabel) })
             OnPropertyChanged(property);
         RefreshCommands();
     }
 
-    private bool CanImport() => !Busy && _canRead && (PendingTransfer != null ? !_returning : HasInstaller && PackageType != null && Product != null &&
-        (!ShowTitle || LocalArchiveManifest.IsLabel(Title?.Trim(), 256)) && LocalArchiveManifest.IsLabel(PackageName?.Trim(), 256) &&
+    private bool CanImport() => !Busy && _canRead && (PendingTransfer != null ? !_returning : HasInstaller && PackageType != null &&
+        !_checkingTarget && LocalArchiveManifest.IsLabel(GroupTitle, 256) && LocalArchiveManifest.IsLabel(EffectiveName, 256) &&
         LocalArchiveManifest.OptionalLabel(Optional(Version), 256) && LocalArchiveManifest.OptionalLabel(Optional(Language), 64) &&
         LocalArchiveManifest.OptionalLabel(Optional(OriginHint), 256) &&
         (!NeedsConfirmation || ConfirmedParts) && (!NeedsTarget || LocalArchiveStore.TransferPath(TargetFolder ?? "")));
@@ -429,9 +584,10 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         {
             SavedEdit = await _store.EditAsync(_edit with
             {
-                Destination = Product!.Id, Title = ShowTitle ? Title!.Trim() : _edit.Title,
-                Name = PackageName!.Trim(), Type = PackageType!.Type, Version = Optional(Version), Language = Optional(Language),
-                GameLink = _gameLink, OriginHint = Optional(OriginHint)
+                Destination = IsMainGame ? MainDestination : _edit.Key.Product,
+                Title = IsMainGame ? MainTitle! : EditedAdditionalTitle(),
+                Name = EffectiveName!, Type = PackageType!.Type, Version = Optional(Version), Language = Optional(Language),
+                GameLink = GameLink, OriginHint = Optional(OriginHint)
             }, _packageInUse!, ct);
             EditSaved?.Invoke();
             return;
@@ -447,22 +603,38 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
                 StoreDiskSpaceHelper.FormatByteSize(state.Processed), StoreDiskSpaceHelper.FormatByteSize(state.Total));
         });
         var result = PendingTransfer != null ? await _store.ResumeTransferAsync(progress, ct) : await _store.ImportAsync(new(_selection!, Parts.Where(part => part.Selected).Select(part => part.File).ToArray(),
-            Product!.Id, Title?.Trim(), PackageType!.Type, PackageName!.Trim(), Optional(Version), Optional(Language), ConfirmedParts, _gameLink, Optional(OriginHint), TargetFolder),
-            progress, ct);
+            IsMainGame ? Product?.Id : null, GroupTitle, PackageType!.Type, EffectiveName!, Optional(Version), Optional(Language),
+            ConfirmedParts, GameLink, Optional(OriginHint), TargetFolder),
+            progress, ct, groupAdditional: true);
         ImportedResults.Add(result);
         PendingTransfer = null;
         ClearSelection();
-        SetGameLink(null);
-        OriginHint = null;
-        Version = null;
+        _mainGameLink = _gameLink = null;
+        _linkChosen = false;
+        _suggestedTitle = _suggestedName = _suggestedVersion = _suggestedTarget = null;
+        Title = PackageName = Version = Language = OriginHint = TargetFolder = null;
+        _targetEdited = false;
+        ShowVariantName = false;
+        GameLinkChanged();
         Status = Get("Registered");
-        try { await LoadProductsAsync(result.Product, CancellationToken.None); }
+        try { await LoadProductsAsync(null, CancellationToken.None); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _canRead = false;
             Status = Get("RegisteredRefresh");
         }
     });
+
+    private string EditedAdditionalTitle()
+    {
+        var original = _edit!.OriginalProduct;
+        // A singleton with a formerly derived title can keep its identity
+        // while its visible label follows the edited package or association.
+        // Existing custom or shared group titles remain intact.
+        return original.Packages.Length == 1 && _edit.Original.Type != LocalArchivePackageType.MainGame &&
+            (original.Title == _edit.Original.Name || original.Title == _edit.Original.GameLink?.TitleHint)
+            ? GroupTitle! : original.Title;
+    }
 
     private async Task PerformAsync(Func<Task> action)
     {

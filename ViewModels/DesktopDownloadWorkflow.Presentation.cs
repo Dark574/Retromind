@@ -164,7 +164,8 @@ internal sealed partial class DesktopDownloadWorkflow
         async Task OpenLocalImportAsync(string[] paths)
         {
             var imported = await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
-                gameChoices: overview!.GameLinkChoices, prefill: paths.Length == 0 ? null : paths);
+                gameChoices: overview!.GameLinkChoices, prefill: paths.Length == 0 ? null : paths,
+                suggestGame: overview!.SuggestLocalGameLink);
             if (!imported.Imported) return;
             await overview!.RefreshImportedLocalPackagesAsync(imported.ImportedResults);
             await overview!.RefreshTransferredGogPathsAsync(imported.ImportedResults.SelectMany(result => result.MovedGogPaths ?? [])

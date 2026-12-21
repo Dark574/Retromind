@@ -97,6 +97,18 @@ public sealed class GameArchiveRow
     public ImportColumnLayout Columns { get; }
     public string Source => Key.SourceName;
     public string Title { get; }
+    public string DisplayTitle
+    {
+        get
+        {
+            if (LocalProduct is not { } product || product.Packages.Any(package => package.IsMainGame))
+                return Title;
+            if (product.Packages.Count != 1)
+                return LocalArchiveStrings.Get("AdditionalPackages") + " · " + Title;
+            var package = product.Packages[0];
+            return package.Type + " · " + (package.Name == Title ? Title : Title + " · " + package.Name);
+        }
+    }
     public string Platform { get; internal init; } = "";
     public string PlatformDetails { get; internal init; } = "";
     public string Version { get; internal init; } = "";

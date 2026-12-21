@@ -179,16 +179,30 @@ internal sealed partial class LocalArchiveStore
         }).ToArray(), names.Length > 8192);
     }
 
-    internal Task<string> SuggestTargetAsync(string title, CancellationToken ct = default) => Task.Run(() =>
+    internal static string SuggestedTargetPath(string title, string? parentTitle = null)
+    {
+        return string.IsNullOrWhiteSpace(parentTitle) ? Segment(title) : Segment(parentTitle) + "/" + Segment(title);
+
+        static string Segment(string text)
+        {
+            var name = new string(text.Select(c => c is '/' or '\\' || char.IsControl(c) ? '_' : c).ToArray()).Trim(' ', '.');
+            if (name.Length > 120) name = name[..120];
+            return TransferPath(name) ? name : "Installer";
+        }
+    }
+
+    internal Task<string> SuggestTargetAsync(string title, CancellationToken ct = default, string? parentTitle = null) => Task.Run(() =>
     {
         using var volume = OpenVolume(false)!;
-        var name = new string(title.Select(c => c is '/' or '\\' || char.IsControl(c) ? '_' : c).ToArray()).Trim(' ', '.');
-        if (name.Length > 120) name = name[..120];
-        if (!TransferPath(name)) name = "Installer";
+        var proposed = SuggestedTargetPath(title, parentTitle);
+        var parentName = Path.GetDirectoryName(proposed);
+        if (!string.IsNullOrEmpty(parentName) && volume.Root.ReadEntry(parentName, out _) == null)
+            return proposed;
+        using var parent = OpenParent(volume.Root, proposed, out var name);
         var candidate = name;
-        for (var n = 2; volume.Root.ReadEntry(candidate, out _) != null; n++)
+        for (var n = 2; parent.ReadEntry(candidate, out _) != null; n++)
             candidate = name + " (" + n + ")";
-        return candidate;
+        return string.IsNullOrEmpty(parentName) ? candidate : parentName + "/" + candidate;
     }, ct);
 
     internal Task<LocalTransferPending?> PendingTransferAsync(CancellationToken ct = default) => Task.Run(() =>
@@ -216,7 +230,7 @@ internal sealed partial class LocalArchiveStore
     }, ct);
 
     private async Task<LocalArchiveImportResult> TransferAsync(LocalArchiveImport request,
-        IProgress<LocalArchiveProgress>? progress, CancellationToken ct)
+        IProgress<LocalArchiveProgress>? progress, CancellationToken ct, bool groupAdditional)
     {
         ValidateImport(request);
         var source = request.Selection.Transfer!;
@@ -225,6 +239,7 @@ internal sealed partial class LocalArchiveStore
         using var volume = OpenVolume(false)!;
         using var archive = OpenMetadata(volume, true, allowTransfer: true)!;
         if (ReadTransfer(archive) != null) throw new LocalArchiveException(LocalArchiveFailure.Busy);
+        if (groupAdditional) request = ResolveAdditionalGroup(archive, request);
         if (request.Product is { } product && !archive.Index.Products.ContainsKey(product))
             throw new LocalArchiveException(LocalArchiveFailure.UnknownProduct);
         using var root = new DirectoryHandle(source.Root, source.Identity);

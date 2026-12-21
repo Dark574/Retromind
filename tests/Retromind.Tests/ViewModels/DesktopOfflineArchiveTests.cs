@@ -107,7 +107,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         await Add(patch, older.Product, LocalArchivePackageType.Patch, "Findable patch", "Patch A");
         if (scenario == "mixed")
             await Add(root.CreateFile("Spielearchiv/Lokal/other/setup.sh", "#!/bin/sh\nexit 93\n"), null,
-                LocalArchivePackageType.Patch, "Reassign this patch", null, title: "Patch source");
+                LocalArchivePackageType.MainGame, "Reassign this main installer", null, title: "Main source");
 
         await Child(scenario, scenario switch { "prepared" => 76, "save" => 77, "started" => 137, "finished" => 78, _ => 0 });
         if (scenario is "missing" or "changed" or "windows-missing" or "mixed")
@@ -313,19 +313,24 @@ public sealed partial class DesktopGogQueuedInstallationTests
                         model.TitleSearch = "";
                         model.ArchiveSourceFilter = model.ArchiveSourceOptions.Single(filter => filter.Key == "Local");
                         Assert.Equal(2, model.GameArchiveRows.Count);
-                        model.SelectedGameArchiveRow = model.GameArchiveRows.Single(row => row.Title == "Patch source");
+                        model.SelectedGameArchiveRow = model.GameArchiveRows.Single(row => row.Title == "Main source");
                         var before = model.ArchiveSummary;
                         var summaryChanged = false;
                         model.PropertyChanged += (_, args) => summaryChanged |= args.PropertyName == nameof(model.ArchiveSummary);
                         var edit = model.EditLocalPackage!.ExecuteAsync(null);
                         var form = await editWindow.Task.WaitAsync(Timeout);
+                        // Explicit technical regrouping remains available for main games.
+                        // Additional packages use their independent game association.
+                        Assert.True(form.ShowProductChoice);
+                        Assert.True(form.ShowVariantName);
                         form.Product = form.Products.Single(product => product.Label == "Equal title");
+                        Assert.False(form.ShowTitle);
                         await form.Import.ExecuteAsync(null);
                         await edit;
                         Assert.True(summaryChanged);
                         Assert.NotEqual(before, model.ArchiveSummary);
                         Assert.Equal("Equal title", Assert.Single(model.GameArchiveRows).Title);
-                        Assert.Contains(model.SelectedLocalPackages, row => row.Name == "Reassign this patch");
+                        Assert.Contains(model.SelectedLocalPackages, row => row.Name == "Reassign this main installer");
                     });
                     Assert.Equal(0, denied.Count);
                     return 0;

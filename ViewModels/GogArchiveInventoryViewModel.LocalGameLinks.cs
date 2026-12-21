@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using Retromind.Helpers;
+using Retromind.Services.Stores.Gog;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Services.LocalArchive;
 
@@ -74,6 +77,28 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshGameLinkIndex();
         return GetGameLinkChoices().Values.Where(choice => choice.Link.Key.Kind != LocalArchiveGameKind.Local)
             .Concat(LocalArchiveGameChoices.Local(local)).ToArray();
+    }
+
+    internal LocalArchiveGameLink? SuggestLocalGameLink(LocalArchiveSelection selection)
+    {
+        if (selection.Transfer is not { Kind: LocalTransferKind.Gog } source ||
+            !ShowArchiveTable || _overview?.Manifest is not { Status: GogArchiveManifestStatus.Ready } manifest ||
+            manifest.ArchiveId != source.ArchiveId || manifest.DirectoryIdentity != source.Identity ||
+            !FileSystemPathIdentity.Equals(manifest.Root, source.Root) ||
+            !Guid.TryParseExact(manifest.ArchiveId, "N", out var archive))
+            return null;
+        var relative = Path.GetRelativePath(source.Root, selection.Entry.Path);
+        var directory = RelativeParent(relative);
+        var scopes = manifest.Assignments.Where(assignment =>
+            GogArchiveManifestStore.ContainsDirectory(assignment.RelativePath, directory)).ToArray();
+        if (scopes.Length == 0) return null;
+        var nearest = scopes.Max(ScopeLength);
+        var matched = scopes.Where(assignment => ScopeLength(assignment) == nearest).ToArray();
+        if (matched.Length != 1) return null;
+        var key = new LocalArchiveGameKey(LocalArchiveGameKind.Gog, archive, matched[0].ProductId);
+        return GetGameLinkChoices().GetValueOrDefault(key)?.Link;
+
+        static int ScopeLength(GogArchiveAssignment assignment) => assignment.RelativePath == "." ? 0 : assignment.RelativePath.Length;
     }
 
     private LocalArchiveGameKey? ArchiveGameKey(GameArchiveProductKey key)

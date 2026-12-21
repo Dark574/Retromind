@@ -5062,7 +5062,6 @@ Destination
   <data name="Downloads.Gog.ConfirmUnknown" xml:space="preserve"><value>Continue installing add-ons? Retromind could not verify whether the add-ons below require {0}. Installation or gameplay may fail.</value></data>
   <data name="LocalArchive.Add" xml:space="preserve"><value>Add local installer…</value></data>
   <data name="LocalArchive.NewProduct" xml:space="preserve"><value>Create a local game</value></data>
-  <data name="LocalArchive.LocationHint" xml:space="preserve"><value>Choose an installer from your files or from the game archive.</value></data>
   <data name="LocalArchive.OpenFolder" xml:space="preserve"><value>Open archive folder</value></data>
   <data name="LocalArchive.Refresh" xml:space="preserve"><value>Refresh</value></data>
   <data name="LocalArchive.Product" xml:space="preserve"><value>Game</value></data>
@@ -5073,7 +5072,6 @@ Destination
   <data name="LocalArchive.Language" xml:space="preserve"><value>Language (optional)</value></data>
   <data name="LocalArchive.Installer" xml:space="preserve"><value>Installer</value></data>
   <data name="LocalArchive.PickInstaller" xml:space="preserve"><value>Choose installer…</value></data>
-  <data name="LocalArchive.Companions" xml:space="preserve"><value>Companion files</value></data>
   <data name="LocalArchive.PickParts" xml:space="preserve"><value>Add files…</value></data>
   <data name="LocalArchive.Platform" xml:space="preserve"><value>Detected platform</value></data>
   <data name="LocalArchive.ConfirmParts" xml:space="preserve"><value>I confirm that the selected files make up the complete package.</value></data>
@@ -5084,7 +5082,6 @@ Destination
   <data name="LocalArchive.Expansion" xml:space="preserve"><value>Expansion</value></data>
   <data name="LocalArchive.Patch" xml:space="preserve"><value>Patch</value></data>
   <data name="LocalArchive.Other" xml:space="preserve"><value>Other</value></data>
-  <data name="LocalArchive.IntegrityHint" xml:space="preserve"><value>Retromind records the file contents for later comparisons. The source and trustworthiness of the installer are for you to assess.</value></data>
   <data name="LocalArchive.Size" xml:space="preserve"><value>Total size: {0}</value></data>
   <data name="LocalArchive.Checking" xml:space="preserve"><value>Preparing the content check…</value></data>
   <data name="LocalArchive.CheckingFile" xml:space="preserve"><value>Checking {0} · {1} of {2}</value></data>
@@ -5811,4 +5808,8 @@ The files and existing assignments remain in place.</value>
   <data name="LocalArchive.TransferFailed" xml:space="preserve"><value>The import could not be completed.</value></data>
   <data name="LocalArchive.PendingRegistered" xml:space="preserve"><value>The local package has been saved. The import still needs to be finalized.</value></data>
   <data name="LocalArchive.PendingReturn" xml:space="preserve"><value>Returning the files was interrupted. Select Return files to continue.</value></data>
+  <data name="LocalArchive.GameTitle" xml:space="preserve"><value>Game title</value></data>
+  <data name="LocalArchive.VariantName" xml:space="preserve"><value>Custom package name (optional)</value></data>
+  <data name="LocalArchive.ContextSuggestion" xml:space="preserve"><value>Suggested from the archive assignment</value></data>
+  <data name="LocalArchive.AdditionalPackages" xml:space="preserve"><value>Additional packages</value></data>
 </root>

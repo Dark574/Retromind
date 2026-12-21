@@ -348,8 +348,8 @@
                                                     Content="{Binding GogGroup.Indicator}" IsVisible="{Binding GogGroup.HasChildren, FallbackValue=False}"
                                                     Command="{Binding $parent[ListBox].((vm:GogArchiveInventoryViewModel)DataContext).ToggleDlcGroup}"
                                                     CommandParameter="{Binding GogGroup}" AutomationProperties.Name="{x:Static p:GogArchiveStrings.ToggleDlcs}" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
-                                                       ToolTip.Tip="{Binding Title}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding DisplayTitle}" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="3" Text="{Binding Source}" TextTrimming="CharacterEllipsis"
                                                        ToolTip.Tip="{Binding Source}" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="5" Text="{Binding Platform}" TextTrimming="CharacterEllipsis"

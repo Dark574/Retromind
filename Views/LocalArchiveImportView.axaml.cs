@@ -18,12 +18,13 @@ public partial class LocalArchiveImportView : Window
     internal async Task<LocalArchiveImportViewModel> OpenAsync(Window owner, LocalArchiveStore store,
         Func<string, CancellationToken, Task<bool>> openFolder, LocalArchivePackageEdit? edit = null,
         LocalArchiveCatalog? catalog = null, Func<LocalArchivePackageKey, bool>? packageInUse = null,
-        Func<LocalArchiveManifest?, System.Collections.Generic.IReadOnlyList<LocalArchiveGameChoice>>? gameChoices = null, string[]? prefill = null)
+        Func<LocalArchiveManifest?, System.Collections.Generic.IReadOnlyList<LocalArchiveGameChoice>>? gameChoices = null, string[]? prefill = null,
+        Func<LocalArchiveSelection, LocalArchiveGameLink?>? suggestGame = null)
     {
         var model = new LocalArchiveImportViewModel(store, PickAsync, openFolder, edit, catalog, packageInUse, gameChoices,
             gameChoices == null ? null : (choices, current) =>
                 new LocalArchiveGamePickerView { DataContext = new LocalArchiveGamePickerViewModel(choices, current) }
-                    .ShowDialog<LocalArchiveGameChoice?>(this), PickTargetAsync);
+                    .ShowDialog<LocalArchiveGameChoice?>(this), PickTargetAsync, suggestGame);
         void CloseAfterEdit() => Avalonia.Threading.Dispatcher.UIThread.Post(Close);
         model.EditSaved += CloseAfterEdit;
         DataContext = model;
