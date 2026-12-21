@@ -1564,6 +1564,11 @@ using their own current handles, package receipts and approval documents.
   accepted queue jobs. A missing provider-verified receipt is a local comparison limitation and
   does not trigger a product request solely for that product. Request-stage and HTTP-status diagnostics
   are stored in the existing offer observation without response bodies or signed links.
+  The archive checksum reader accepts correctly named GOG XML documents served as binary/octet-stream
+  under the same bounded checksum-document size as the ordinary installer resolver. It retains the
+  declared-length, distinct-link, response-header and XML parser guards. The catalog size is a
+  discovery hint; the exact size and whole-file MD5 in the checksum document establish provider identity.
+  Structured checksum diagnostics retain field and byte-count information without storing a response body.
   An archived update can become a manually installable managed queue entry with the same queue identity
   after all sources required by the existing installed family have been confirmed. The prepared plan
   pins those sources and uses the existing offline installation and recovery workflow.

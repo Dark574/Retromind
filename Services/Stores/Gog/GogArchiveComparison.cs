@@ -21,19 +21,30 @@ internal enum GogArchiveCheckIssue
 {
     MissingReceipt, NoMatchingOffer, NotOwned, AmbiguousVariant, UnconfirmedRelationship, ConflictingEvidence,
     PublicationPending, IncompleteMetadata, InvalidMetadata, Network, Timeout, SignInRequired, AccessDenied,
-    RateLimited, HttpError, Unknown, MissingInstallerLink, MissingChecksumLink, IncompleteChecksum
+    RateLimited, HttpError, Unknown, MissingInstallerLink, MissingChecksumLink, IncompleteChecksum,
+    ChecksumDocumentEmpty, ChecksumDocumentInvalid, ChecksumUnavailable, ChecksumSizeMissing, ChecksumSizeInvalid,
+    ChecksumDigestMissing, ChecksumDigestInvalid, ChecksumFormatUnsupported, ChecksumMetadataTooLarge,
+    ChecksumMetadataIncomplete, ChecksumLinkInvalid
 }
+
+internal enum GogArchiveCheckField { ChecksumLink, Document, Root, ContentType, ContentLength, ResponseHeaders, TotalSize, Md5, Available }
+internal enum GogChecksumResponseFormat { Xml, BinaryOctetStream, ApplicationOctetStream, Other, Missing }
 
 // Persist only the classified cause and request stage. Exception messages, response bodies,
 // URLs and credentials must never become part of a stored comparison.
 internal sealed record GogArchiveCheckProblem(GogArchiveCheckIssue Issue, GogArchiveApiEndpoint? Endpoint = null,
-    int? HttpStatus = null)
+    int? HttpStatus = null, GogArchiveCheckField? Field = null, long? ExpectedBytes = null, long? ObservedBytes = null,
+    GogChecksumResponseFormat? ResponseFormat = null)
 {
     internal bool IsSkipped => Issue == GogArchiveCheckIssue.PublicationPending;
     internal bool IsFailure => Issue is GogArchiveCheckIssue.IncompleteMetadata or GogArchiveCheckIssue.InvalidMetadata or
         GogArchiveCheckIssue.Network or GogArchiveCheckIssue.Timeout or GogArchiveCheckIssue.SignInRequired or
         GogArchiveCheckIssue.AccessDenied or GogArchiveCheckIssue.RateLimited or GogArchiveCheckIssue.HttpError or GogArchiveCheckIssue.Unknown or
-        GogArchiveCheckIssue.MissingInstallerLink or GogArchiveCheckIssue.MissingChecksumLink or GogArchiveCheckIssue.IncompleteChecksum;
+        GogArchiveCheckIssue.MissingInstallerLink or GogArchiveCheckIssue.MissingChecksumLink or GogArchiveCheckIssue.IncompleteChecksum or
+        GogArchiveCheckIssue.ChecksumDocumentEmpty or GogArchiveCheckIssue.ChecksumDocumentInvalid or GogArchiveCheckIssue.ChecksumUnavailable or
+        GogArchiveCheckIssue.ChecksumSizeMissing or GogArchiveCheckIssue.ChecksumSizeInvalid or GogArchiveCheckIssue.ChecksumDigestMissing or
+        GogArchiveCheckIssue.ChecksumDigestInvalid or GogArchiveCheckIssue.ChecksumFormatUnsupported or GogArchiveCheckIssue.ChecksumMetadataTooLarge or
+        GogArchiveCheckIssue.ChecksumMetadataIncomplete or GogArchiveCheckIssue.ChecksumLinkInvalid;
 
     internal static GogArchiveCheckProblem FromException(Exception error, GogArchiveApiEndpoint? endpoint = null) => error switch
     {

@@ -714,6 +714,12 @@ and installation evidence across restarts. The Download Manager checks installed
 Game archive checks its registered GOG products and queues proven variant replacements. Products
 without provider-verified receipts are classified as not comparable. A failed request retains its
 safe diagnostic (reason, request type and optional HTTP status) and the previous successful offer.
+GOG can serve valid checksum XML as `binary/octet-stream`, including chunk lists larger than 64 KiB.
+The archive reader uses the existing 2 MiB metadata limit for these explicitly named XML documents,
+with a complete HTTP 200 response, a declared length smaller than the catalog package size, and
+no redirect, range, attachment or content encoding. The parser requires exact whole-file size and
+MD5 for archive comparisons. Catalog size differences alone do not establish changed installer bytes.
+Failed checksum checks retain the specific category and relevant field or observed byte counts.
 The archive summary counts completed product outcomes separately from variant updates and accepted
 download jobs. Use the check-failed or not-comparable filter and the selected product's existing
 technical details to investigate or retry a comparison.

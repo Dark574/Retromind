@@ -138,7 +138,7 @@ public sealed partial class GogArchiveInventory
         private readonly Dictionary<string, GogInstallService.ArchiveProductMetadata?> _products = new(StringComparer.Ordinal);
         private readonly Dictionary<string, GogArchiveCheckProblem> _productProblems = new(StringComparer.Ordinal);
         private readonly Dictionary<string, GogArchiveFileMetadata> _parts = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, GogDownloadChecksum?> _checksums = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, GogArchiveChecksumResult> _checksums = new(StringComparer.Ordinal);
         private readonly List<GogArchiveVariantComparison> _results = [];
         private int _libraryRequests, _ownershipRequests, _productRequests, _downlinks, _checksumRequests;
         private int _processed, _total;
@@ -416,9 +416,17 @@ public sealed partial class GogArchiveInventory
                     return Result(GogArchiveUpdateStatus.Ambiguous) with { Problem = new(GogArchiveCheckIssue.AmbiguousVariant) };
             }
 
-            if (prior.Any(receipt => parts.Any(part => receipt.Files.Any(file => file.RelativePath == part.Name &&
-                SameDigest(file.ProviderMd5, part.Md5) && file.Size != part.Size))))
-                return Result(GogArchiveUpdateStatus.Unverifiable) with { Problem = new(GogArchiveCheckIssue.ConflictingEvidence) };
+            var conflictingSize = (from receipt in prior
+                from part in parts
+                from file in receipt.Files
+                where file.RelativePath == part.Name && SameDigest(file.ProviderMd5, part.Md5) && file.Size != part.Size
+                select new { Expected = file.Size, Observed = part.Size }).FirstOrDefault();
+            if (conflictingSize != null)
+                return Result(GogArchiveUpdateStatus.Unverifiable) with
+                {
+                    Problem = new(GogArchiveCheckIssue.ConflictingEvidence, GogArchiveApiEndpoint.Checksum,
+                        Field: GogArchiveCheckField.TotalSize, ExpectedBytes: conflictingSize.Expected, ObservedBytes: conflictingSize.Observed)
+                };
 
             var plan = new GogArchiveUpdatePlan(overview.Manifest.ArchiveId!, id, parent, assignment?.RelativePath,
                 BuildOffer(), (prior.Length == 0 ? historical : prior.Select(receipt => receipt.GenerationId)).ToImmutableArray(), prior.Length == 0

@@ -5551,4 +5551,67 @@ Zielordner
   <data name="GogArchive.Updates.Issue.IncompleteChecksum" xml:space="preserve">
     <value>Der GOG-Prüfsummenbeleg enthält keine vollständige Dateigröße und MD5-Prüfsumme. Produkt erneut prüfen.</value>
   </data>
+  <data name="GogArchive.Updates.Issue.ChecksumDocumentEmpty" xml:space="preserve">
+    <value>Das GOG-Prüfsummendokument ist leer. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumDocumentInvalid" xml:space="preserve">
+    <value>Das GOG-Prüfsummendokument ist ungültig. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumUnavailable" xml:space="preserve">
+    <value>GOG meldet, dass die Prüfsumme nicht verfügbar ist. Später erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumSizeMissing" xml:space="preserve">
+    <value>Im Prüfsummendokument fehlt die exakte Dateigröße. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumSizeInvalid" xml:space="preserve">
+    <value>Die Dateigröße im Prüfsummendokument ist ungültig. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumDigestMissing" xml:space="preserve">
+    <value>Im Prüfsummendokument fehlt die MD5-Prüfsumme der gesamten Datei. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumDigestInvalid" xml:space="preserve">
+    <value>Die MD5-Prüfsumme im Prüfsummendokument ist ungültig. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumFormatUnsupported" xml:space="preserve">
+    <value>GOG hat ein nicht unterstütztes Prüfsummenformat geliefert. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumMetadataTooLarge" xml:space="preserve">
+    <value>Das GOG-Prüfsummendokument überschreitet die Metadatengrenze. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumMetadataIncomplete" xml:space="preserve">
+    <value>Die GOG-Prüfsummenantwort ist unvollständig. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumLinkInvalid" xml:space="preserve">
+    <value>GOG hat keinen gültigen separaten Prüfsummenlink angegeben. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumRequestFailed" xml:space="preserve">
+    <value>Das GOG-Prüfsummendokument konnte nicht abgerufen werden. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Field.Document" xml:space="preserve">
+    <value>Prüfsummendokument</value>
+  </data>
+  <data name="GogArchive.Updates.Field.ResponseHeaders" xml:space="preserve">
+    <value>Antwort-Header</value>
+  </data>
+  <data name="GogArchive.Updates.Format.Missing" xml:space="preserve">
+    <value>Nicht angegeben</value>
+  </data>
+  <data name="GogArchive.Updates.Format.Other" xml:space="preserve">
+    <value>Anderes Format</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckCategory" xml:space="preserve">
+    <value>Diagnosecode: {0}</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckField" xml:space="preserve">
+    <value>Metadatenfeld: {0}</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckFormat" xml:space="preserve">
+    <value>Antwortformat: {0}</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckExpectedBytes" xml:space="preserve">
+    <value>Erwartet/Grenze: {0:N0} Byte</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckObservedBytes" xml:space="preserve">
+    <value>Ermittelt: {0:N0} Byte</value>
+  </data>
 </root>

@@ -727,6 +727,18 @@ public sealed partial class GogArchiveInventoryViewModel
                     GogArchiveStrings.Get("Updates.Endpoint." + endpoint, endpoint.ToString()));
             if (problem?.HttpStatus is { } code)
                 Details += " · HTTP " + code;
+            if (problem != null)
+            {
+                Details += " · " + Format("Manager.OfferCheckCategory", "Diagnostic code: {0}", problem.Issue);
+                if (problem.Field is { } field)
+                    Details += " · " + Format("Manager.OfferCheckField", "Metadata field: {0}", GogArchiveStrings.CheckField(field));
+                if (problem.ResponseFormat is { } format)
+                    Details += " · " + Format("Manager.OfferCheckFormat", "Response format: {0}", GogArchiveStrings.ChecksumFormat(format));
+                if (problem.ExpectedBytes is { } expected)
+                    Details += " · " + Format("Manager.OfferCheckExpectedBytes", "Expected/limit: {0:N0} bytes", expected);
+                if (problem.ObservedBytes is { } observed)
+                    Details += " · " + Format("Manager.OfferCheckObservedBytes", "Observed: {0:N0} bytes", observed);
+            }
         }
 
         internal GogInstallPlatform? Platform { get; }

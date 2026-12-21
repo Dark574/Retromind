@@ -1666,12 +1666,15 @@ public sealed partial class GogInstallService
     private async Task<byte[]> ReadLimitedChecksumMetadataAsync(
         HttpContent content,
         CancellationToken ct,
-        long? maximumBytes = null)
+        long? maximumBytes = null,
+        Action<GogArchiveCheckProblem>? invalid = null)
     {
         var limit = Math.Min(maximumBytes ?? _maxChecksumMetadataBytes, _maxChecksumMetadataBytes);
         var contentLength = content.Headers.ContentLength;
         if (contentLength > limit)
         {
+            invalid?.Invoke(new(GogArchiveCheckIssue.ChecksumMetadataTooLarge, GogArchiveApiEndpoint.Checksum,
+                Field: GogArchiveCheckField.ContentLength, ExpectedBytes: limit, ObservedBytes: contentLength));
             throw new InvalidDataException("GOG installer checksum metadata is too large.");
         }
 
@@ -1684,15 +1687,30 @@ public sealed partial class GogInstallService
             var bytesToRead = remainingBytes >= buffer.Length
                 ? buffer.Length
                 : checked((int)remainingBytes + 1);
-            var bytesRead = await ReadNetworkAsync(source, buffer.AsMemory(0, bytesToRead), ct).ConfigureAwait(false);
+            int bytesRead;
+            try { bytesRead = await ReadNetworkAsync(source, buffer.AsMemory(0, bytesToRead), ct).ConfigureAwait(false); }
+            catch (HttpIOException ex) when (ex.HttpRequestError == HttpRequestError.ResponseEnded)
+            {
+                invalid?.Invoke(new(GogArchiveCheckIssue.ChecksumMetadataIncomplete, GogArchiveApiEndpoint.Checksum,
+                    Field: GogArchiveCheckField.ContentLength, ExpectedBytes: contentLength, ObservedBytes: destination.Length));
+                throw;
+            }
             if (bytesRead == 0)
             {
                 if (contentLength.HasValue && contentLength != destination.Length)
+                {
+                    invalid?.Invoke(new(GogArchiveCheckIssue.ChecksumMetadataIncomplete, GogArchiveApiEndpoint.Checksum,
+                        Field: GogArchiveCheckField.ContentLength, ExpectedBytes: contentLength, ObservedBytes: destination.Length));
                     throw new InvalidDataException("GOG installer checksum metadata is incomplete.");
+                }
                 return destination.ToArray();
             }
             if (bytesRead > remainingBytes)
+            {
+                invalid?.Invoke(new(GogArchiveCheckIssue.ChecksumMetadataTooLarge, GogArchiveApiEndpoint.Checksum,
+                    Field: GogArchiveCheckField.ContentLength, ExpectedBytes: limit, ObservedBytes: destination.Length + bytesRead));
                 throw new InvalidDataException("GOG installer checksum metadata is too large.");
+            }
 
             destination.Write(buffer, 0, bytesRead);
         }
@@ -1700,16 +1718,24 @@ public sealed partial class GogInstallService
 
     private static bool TryParseDownloadChecksum(
         XmlReader reader,
-        out GogDownloadChecksum checksum)
+        out GogDownloadChecksum checksum) => TryParseDownloadChecksum(reader, out checksum, out _);
+
+    private static bool TryParseDownloadChecksum(XmlReader reader, out GogDownloadChecksum checksum,
+        out GogArchiveCheckProblem? problem)
     {
         checksum = new GogDownloadChecksum(null, null);
+        problem = null;
         var root = XDocument.Load(reader, LoadOptions.None).Root;
         if (root == null || !root.Name.LocalName.Equals("file", StringComparison.OrdinalIgnoreCase))
+        {
+            problem = new(GogArchiveCheckIssue.ChecksumDocumentInvalid, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.Root);
             return false;
+        }
 
         if (string.Equals(root.Attribute("available")?.Value, "0", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(root.Attribute("available")?.Value, "false", StringComparison.OrdinalIgnoreCase))
         {
+            problem = new(GogArchiveCheckIssue.ChecksumUnavailable, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.Available);
             return true;
         }
 
@@ -1725,9 +1751,24 @@ public sealed partial class GogInstallService
         }
 
         var md5 = NormalizeMd5(root.Attribute("md5")?.Value);
-        if ((root.Attribute("md5") != null && md5 == null) ||
-            (root.Attribute("total_size") != null && totalSize == null) ||
-            (totalSize == null && md5 == null))
+        if (root.Attribute("total_size") != null && totalSize == null)
+        {
+            problem = new(GogArchiveCheckIssue.ChecksumSizeInvalid, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.TotalSize);
+            return false;
+        }
+        if (root.Attribute("md5") != null && md5 == null)
+        {
+            problem = new(GogArchiveCheckIssue.ChecksumDigestInvalid, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.Md5);
+            return false;
+        }
+
+        // A partial checksum is still meaningful for the ordinary download reader. The
+        // archive comparison requires both fields and retains the reason when one is absent.
+        if (md5 == null)
+            problem = new(GogArchiveCheckIssue.ChecksumDigestMissing, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.Md5);
+        else if (totalSize == null)
+            problem = new(GogArchiveCheckIssue.ChecksumSizeMissing, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.TotalSize);
+        if (totalSize == null && md5 == null)
             return false;
 
         checksum = new GogDownloadChecksum(totalSize, md5);

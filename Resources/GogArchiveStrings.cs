@@ -13,7 +13,32 @@ public static class GogArchiveStrings
     public static string ArchiveUpdateHint => Get("Updates.ArchiveHint", "Updates for archived GOG variants are added to the download queue automatically.");
 
     internal static string DescribeCheckProblem(GogArchiveCheckProblem problem) =>
-        Get("Updates.Issue." + problem.Issue, "The comparison could not be completed. Retry the product check.");
+        problem.Endpoint == GogArchiveApiEndpoint.Checksum && problem.Issue is GogArchiveCheckIssue.Network or GogArchiveCheckIssue.HttpError
+            ? Get("Updates.Issue.ChecksumRequestFailed", "The checksum document could not be retrieved. Retry the product check.")
+            : Get("Updates.Issue." + problem.Issue, "The comparison could not be completed. Retry the product check.");
+
+    internal static string CheckField(GogArchiveCheckField field) => field switch
+    {
+        GogArchiveCheckField.ChecksumLink => "checksum",
+        GogArchiveCheckField.Document => Get("Updates.Field.Document", "Checksum document"),
+        GogArchiveCheckField.Root => "file",
+        GogArchiveCheckField.ContentType => "Content-Type",
+        GogArchiveCheckField.ContentLength => "Content-Length",
+        GogArchiveCheckField.ResponseHeaders => Get("Updates.Field.ResponseHeaders", "Response headers"),
+        GogArchiveCheckField.TotalSize => "total_size",
+        GogArchiveCheckField.Md5 => "md5",
+        GogArchiveCheckField.Available => "available",
+        _ => Get("OverviewUnknown", "Unknown")
+    };
+
+    internal static string ChecksumFormat(GogChecksumResponseFormat format) => format switch
+    {
+        GogChecksumResponseFormat.Xml => "XML",
+        GogChecksumResponseFormat.BinaryOctetStream => "binary/octet-stream",
+        GogChecksumResponseFormat.ApplicationOctetStream => "application/octet-stream",
+        GogChecksumResponseFormat.Missing => Get("Updates.Format.Missing", "Not specified"),
+        _ => Get("Updates.Format.Other", "Other format")
+    };
 
     public static string OverviewInstallerSets => Get("Manager.InstallerSets", "Installer sets");
     public static string RevokeAutomaticRemoval => Get("Original.RevokeAutomaticRemoval", "Revoke removal approval");

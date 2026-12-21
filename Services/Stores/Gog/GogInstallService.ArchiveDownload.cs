@@ -80,7 +80,7 @@ public sealed partial class GogInstallService
 
         var group = exact[0];
         var files = new List<GogInstallerDownloadFile>(group.Parts.Length);
-        var checksums = new Dictionary<string, GogDownloadChecksum?>(StringComparer.Ordinal);
+        var checksums = new Dictionary<string, GogArchiveChecksumResult>(StringComparer.Ordinal);
         foreach (var part in group.Parts)
         {
             EnsureCurrent();

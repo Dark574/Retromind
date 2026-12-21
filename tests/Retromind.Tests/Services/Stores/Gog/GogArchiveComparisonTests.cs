@@ -334,6 +334,7 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
     [InlineData("windows", "setup-1.bin", 43_370, 4_293_918_720L, 4_294_967_294L)]
     [InlineData("windows", "setup-2.bin", 19_308, 1_917_845_504L, 1_918_100_000L)]
     [InlineData("linux", "setup.sh", 62_049, 6_204_424_192L, 6_205_000_000L)]
+    [InlineData("linux", "setup_large.sh", 183_256, 18_083_741_696L, 18_084_487_137L)]
     public async Task AcceptsLiveSizedXmlChecksumWithGogBinaryMediaType(string platform, string name,
         int documentSize, long catalogSize, long exactSize)
     {
@@ -368,7 +369,7 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("/checksums/other.exe.xml", 320, 1_048_576L)]
-    [InlineData("/checksums/setup.exe.xml", 65_537, 1_048_576L)]
+    [InlineData("/checksums/setup.exe.xml", GogInstallService.MaxChecksumMetadataBytes + 1, 18_083_741_696L)]
     [InlineData("/checksums/setup.exe.xml", 320, 320L)]
     public async Task LeavesBinaryContentUnreadOutsideTheChecksumDocumentGuards(
         string checksumPath, int documentSize, long catalogSize)
@@ -390,6 +391,47 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
         var row = Assert.Single(result.Variants);
         Assert.Equal(GogArchiveUpdateStatus.Unverifiable, row.Status);
         Assert.Null(row.Plan);
+        Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("redirect")]
+    [InlineData("range")]
+    [InlineData("disposition")]
+    [InlineData("encoding")]
+    [InlineData("unknown-length")]
+    [InlineData("other-mime")]
+    public async Task LargerChecksumAllowanceDoesNotReadAmbiguousBinaryResponses(string scenario)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["123"], ["123"]);
+        root.CreateDirectory("archive/Game");
+        api.AddProduct("123", "Game", [], api.Group("linux", "en", "group", "1",
+            api.Part("setup.sh", "fixture", catalogSize: 18_083_741_696L)));
+        var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Game"));
+        const string checksumPath = "/checksums/setup.sh.xml";
+        api.Responses["/downlink/1"] = () => MetadataDownlink("setup.sh", checksumPath);
+        api.Responses[checksumPath] = () =>
+        {
+            var response = new HttpResponseMessage(scenario == "redirect" ? HttpStatusCode.Redirect : HttpStatusCode.OK)
+            {
+                Content = new InstallerBody(scenario == "other-mime" ? "application/octet-stream" : "binary/octet-stream",
+                    scenario == "unknown-length" ? null : 183_256)
+            };
+            switch (scenario)
+            {
+                case "redirect": response.Headers.Location = new Uri("https://cdn.example.invalid/files/setup.sh"); break;
+                case "range": response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 183_255, 18_083_741_696L); break;
+                case "disposition": response.Content.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment"); break;
+                case "encoding": response.Content.Headers.ContentEncoding.Add("gzip"); break;
+            }
+            return response;
+        };
+        var result = await Compare(api, setup);
+        var row = Assert.Single(result.Variants);
+        Assert.Equal(GogArchiveUpdateStatus.Unverifiable, row.Status);
+        Assert.Null(row.Plan);
+        Assert.True(row.Problem?.IsFailure);
         Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
     }
 
@@ -669,9 +711,9 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
 
     private sealed class InstallerBody : HttpContent
     {
-        private readonly long _length;
+        private readonly long? _length;
 
-        internal InstallerBody(string mediaType = "application/octet-stream", long length = 1024)
+        internal InstallerBody(string mediaType = "application/octet-stream", long? length = 1024)
         {
             Headers.ContentType = new MediaTypeHeaderValue(mediaType);
             _length = length;
@@ -681,8 +723,8 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
             throw new Xunit.Sdk.XunitException("The metadata comparison tried to read an installer response body.");
         protected override bool TryComputeLength(out long length)
         {
-            length = _length;
-            return true;
+            length = _length.GetValueOrDefault();
+            return _length.HasValue;
         }
     }
 }

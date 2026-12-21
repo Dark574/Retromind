@@ -25,9 +25,10 @@ internal sealed class GogArchiveRateLimit(DateTimeOffset? retryAt) : HttpRequest
     }
 }
 
+internal sealed record GogArchiveChecksumResult(GogDownloadChecksum? Checksum, GogArchiveCheckProblem? Problem);
+
 public sealed partial class GogInstallService
 {
-    private const int MaxMislabeledChecksumBytes = 64 * 1024;
 
     private static readonly HttpClient ArchiveMetadataClient = new(new SocketsHttpHandler
     {
@@ -87,13 +88,13 @@ public sealed partial class GogInstallService
     }
 
     internal async Task<GogArchiveFileMetadata> ReadComparisonPartAsync(ArchivePart part, string accessToken,
-        IDictionary<string, GogDownloadChecksum?> checksums, Action downlinkStarted, Action checksumStarted, CancellationToken ct,
+        IDictionary<string, GogArchiveChecksumResult> checksums, Action downlinkStarted, Action checksumStarted, CancellationToken ct,
         bool nameOnly = false, GogArchiveResponseObserver? observeResponse = null) =>
         (await ResolveArchivePartAsync(part, accessToken, checksums, downlinkStarted, checksumStarted, ct, nameOnly, observeResponse)
             .ConfigureAwait(false)).Metadata;
 
     private async Task<(GogArchiveFileMetadata Metadata, GogResolvedDownloadLink? Link)> ResolveArchivePartAsync(
-        ArchivePart part, string accessToken, IDictionary<string, GogDownloadChecksum?> checksums,
+        ArchivePart part, string accessToken, IDictionary<string, GogArchiveChecksumResult> checksums,
         Action downlinkStarted, Action checksumStarted, CancellationToken ct, bool nameOnly = false,
         GogArchiveResponseObserver? observeResponse = null)
     {
@@ -129,63 +130,115 @@ public sealed partial class GogInstallService
     }
 
     internal async Task<GogArchiveFileMetadata> ReadResolvedArchiveChecksumAsync(ArchivePart part, GogArchiveFileMetadata result,
-        GogResolvedDownloadLink? link, IDictionary<string, GogDownloadChecksum?> checksums, Action checksumStarted,
+        GogResolvedDownloadLink? link, IDictionary<string, GogArchiveChecksumResult> checksums, Action checksumStarted,
         CancellationToken ct, GogArchiveResponseObserver? observeResponse)
     {
-        if (result.Name is not { } name || link == null || !Uri.TryCreate(link.ChecksumUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+        if (result.Problem != null)
+            return result;
+        if (string.IsNullOrWhiteSpace(link?.ChecksumUrl))
+            return result with { Problem = new(GogArchiveCheckIssue.MissingChecksumLink, GogArchiveApiEndpoint.Checksum,
+                Field: GogArchiveCheckField.ChecksumLink) };
+        if (result.Name is not { } name || !Uri.TryCreate(link.ChecksumUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             uri.UserInfo.Length != 0 || !uri.IsDefaultPort || !Uri.TryCreate(link.DownloadUrl, UriKind.Absolute, out var payload) ||
             Uri.Compare(payload, uri, UriComponents.SchemeAndServer | UriComponents.Path,
                 UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0)
-            return result with { Problem = result.Problem ?? new(string.IsNullOrWhiteSpace(link?.ChecksumUrl)
-                ? GogArchiveCheckIssue.MissingChecksumLink : GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Checksum) };
+            return result with { Problem = new(GogArchiveCheckIssue.ChecksumLinkInvalid, GogArchiveApiEndpoint.Checksum,
+                Field: GogArchiveCheckField.ChecksumLink) };
 
-        GogArchiveCheckProblem? problem = null;
-        if (!checksums.TryGetValue(uri.AbsoluteUri, out var checksum))
+        if (!checksums.TryGetValue(uri.AbsoluteUri, out var resolved))
         {
-            checksums.Add(uri.AbsoluteUri, null);
-            checksumStarted();
-            using var xmlRequest = new HttpRequestMessage(HttpMethod.Get, uri);
-            using var xmlResponse = await SendArchiveMetadataAsync(xmlRequest, ct, GogArchiveApiEndpoint.Checksum, observeResponse)
-                .ConfigureAwait(false);
-            xmlResponse.EnsureSuccessStatusCode();
-            var mediaType = xmlResponse.Content.Headers.ContentType?.MediaType;
-            var mislabeledXml = IsMislabeledChecksumXml(xmlResponse, uri, name, part.Size);
-            if (mislabeledXml || string.Equals(mediaType, "application/xml", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(mediaType, "text/xml", StringComparison.OrdinalIgnoreCase) ||
-                mediaType?.EndsWith("+xml", StringComparison.OrdinalIgnoreCase) == true)
+            try
             {
-                try
-                {
-                    var xml = await ReadLimitedChecksumMetadataAsync(xmlResponse.Content, ct,
-                        maximumBytes: mislabeledXml ? xmlResponse.Content.Headers.ContentLength : null).ConfigureAwait(false);
-                    using var stream = new MemoryStream(xml, writable: false);
-                    using var reader = XmlReader.Create(stream, CreateChecksumXmlReaderSettings());
-                    if (TryParseDownloadChecksum(reader, out var parsed))
-                        checksum = parsed;
-                    else
-                        problem = new(GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Checksum);
-                }
-                catch (Exception ex) when (ex is XmlException or InvalidDataException)
-                { problem = new(GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Checksum); }
+                checksumStarted();
+                using var xmlRequest = new HttpRequestMessage(HttpMethod.Get, uri);
+                using var response = await SendArchiveMetadataAsync(xmlRequest, ct, GogArchiveApiEndpoint.Checksum, observeResponse)
+                    .ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                resolved = await ReadArchiveChecksumDocumentAsync(response, uri, name, part.Size, ct).ConfigureAwait(false);
+                checksums.Add(uri.AbsoluteUri, resolved);
             }
-            else
-                problem = new(GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Checksum);
-            checksums[uri.AbsoluteUri] = checksum;
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or
+                TimeoutException or OperationCanceledException or InvalidDataException or InvalidOperationException)
+            {
+                // Repeated references to this checksum in the same comparison retain the
+                // actual failure. Authentication and provider-limit exceptions still propagate.
+                checksums[uri.AbsoluteUri] = new(null, GogArchiveCheckProblem.FromException(ex, GogArchiveApiEndpoint.Checksum));
+                throw;
+            }
         }
-        return result with { Size = checksum?.TotalSize, Md5 = checksum?.Md5,
-            Problem = problem ?? (checksum is { TotalSize: > 0, Md5: { Length: 32 } } ? null :
-                new(GogArchiveCheckIssue.IncompleteChecksum, GogArchiveApiEndpoint.Checksum)) };
+        return result with { Size = resolved.Checksum?.TotalSize, Md5 = resolved.Checksum?.Md5, Problem = resolved.Problem };
     }
 
-    private static bool IsMislabeledChecksumXml(HttpResponseMessage response, Uri checksumUri,
-        string installerName, long? catalogSize)
+    private async Task<GogArchiveChecksumResult> ReadArchiveChecksumDocumentAsync(HttpResponseMessage response, Uri checksumUri,
+        string installerName, long? catalogSize, CancellationToken ct)
     {
         var headers = response.Content.Headers;
-        // GOG may serve the named XML checksum document as binary/octet-stream.
-        return string.Equals(headers.ContentType?.MediaType, "binary/octet-stream", StringComparison.OrdinalIgnoreCase) &&
-            response.StatusCode == HttpStatusCode.OK && response.Headers.Location == null &&
-            headers.ContentRange == null && headers.ContentDisposition == null && headers.ContentEncoding.Count == 0 &&
-            headers.ContentLength is > 0 and <= MaxMislabeledChecksumBytes && headers.ContentLength < catalogSize &&
-            string.Equals(Uri.UnescapeDataString(checksumUri.Segments[^1]), installerName + ".xml", StringComparison.OrdinalIgnoreCase);
+        var status = (int)response.StatusCode;
+        var format = ChecksumResponseFormat(headers.ContentType?.MediaType);
+        GogArchiveChecksumResult Reject(GogArchiveCheckIssue issue, GogArchiveCheckField field,
+            long? expectedBytes = null, long? observedBytes = null) => new(null,
+            new(issue, GogArchiveApiEndpoint.Checksum, status, field, expectedBytes, observedBytes, format));
+
+        if (response.StatusCode == HttpStatusCode.NoContent || headers.ContentLength == 0)
+            return Reject(GogArchiveCheckIssue.ChecksumDocumentEmpty, GogArchiveCheckField.Document);
+        if (response.StatusCode != HttpStatusCode.OK || headers.ContentRange != null || response.Headers.Location != null)
+            return Reject(GogArchiveCheckIssue.ChecksumMetadataIncomplete, GogArchiveCheckField.ResponseHeaders);
+
+        long? maximumBytes = null;
+        if (format == GogChecksumResponseFormat.BinaryOctetStream)
+        {
+            // Some GOG checksum XML is mislabeled as binary/octet-stream. Only accept the
+            // explicitly named, complete metadata document, never the installer payload.
+            if (headers.ContentDisposition != null || headers.ContentEncoding.Count != 0)
+                return Reject(GogArchiveCheckIssue.ChecksumFormatUnsupported, GogArchiveCheckField.ResponseHeaders);
+            if (!string.Equals(Uri.UnescapeDataString(checksumUri.Segments[^1]), installerName + ".xml", StringComparison.OrdinalIgnoreCase))
+                return Reject(GogArchiveCheckIssue.ChecksumFormatUnsupported, GogArchiveCheckField.ChecksumLink);
+            if (headers.ContentLength is not > 0 || catalogSize is not > 0 || headers.ContentLength >= catalogSize)
+                return Reject(GogArchiveCheckIssue.ChecksumFormatUnsupported, GogArchiveCheckField.ContentLength, catalogSize, headers.ContentLength);
+            // Large installers can have more than 64 KiB of legitimate chunk metadata.
+            // Use the existing general checksum metadata limit and the declared document length.
+            if (headers.ContentLength > _maxChecksumMetadataBytes)
+                return Reject(GogArchiveCheckIssue.ChecksumMetadataTooLarge, GogArchiveCheckField.ContentLength,
+                    _maxChecksumMetadataBytes, headers.ContentLength);
+            maximumBytes = headers.ContentLength;
+        }
+        else if (format != GogChecksumResponseFormat.Xml)
+            return Reject(GogArchiveCheckIssue.ChecksumFormatUnsupported, GogArchiveCheckField.ContentType);
+
+        GogArchiveCheckProblem? problem = null;
+        try
+        {
+            var bytes = await ReadLimitedChecksumMetadataAsync(response.Content, ct, maximumBytes, failure => problem = failure)
+                .ConfigureAwait(false);
+            if (bytes.Length == 0)
+                return Reject(GogArchiveCheckIssue.ChecksumDocumentEmpty, GogArchiveCheckField.Document);
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var reader = XmlReader.Create(stream, CreateChecksumXmlReaderSettings());
+            var valid = TryParseDownloadChecksum(reader, out var checksum, out problem);
+            return new(valid ? checksum : null, problem == null ? null : problem with { HttpStatus = status, ResponseFormat = format });
+        }
+        catch (Exception ex) when (ex is XmlException or InvalidDataException || problem != null && ex is HttpIOException)
+        {
+            problem ??= new(GogArchiveCheckIssue.ChecksumDocumentInvalid, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.Document);
+            return new(null, problem with { HttpStatus = status, ResponseFormat = format });
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or TimeoutException or OperationCanceledException)
+        {
+            var failure = GogArchiveCheckProblem.FromException(ex, GogArchiveApiEndpoint.Checksum);
+            return new(null, failure with { HttpStatus = failure.HttpStatus ?? status, ResponseFormat = format, Field = GogArchiveCheckField.Document });
+        }
+    }
+
+    private static GogChecksumResponseFormat ChecksumResponseFormat(string? mediaType)
+    {
+        if (string.Equals(mediaType, "application/xml", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(mediaType, "text/xml", StringComparison.OrdinalIgnoreCase) ||
+            mediaType?.EndsWith("+xml", StringComparison.OrdinalIgnoreCase) == true)
+            return GogChecksumResponseFormat.Xml;
+        if (string.Equals(mediaType, "binary/octet-stream", StringComparison.OrdinalIgnoreCase))
+            return GogChecksumResponseFormat.BinaryOctetStream;
+        if (string.Equals(mediaType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+            return GogChecksumResponseFormat.ApplicationOctetStream;
+        return mediaType == null ? GogChecksumResponseFormat.Missing : GogChecksumResponseFormat.Other;
     }
 }

@@ -5549,4 +5549,67 @@ Destination
   <data name="GogArchive.Updates.Issue.IncompleteChecksum" xml:space="preserve">
     <value>The GOG checksum document does not contain a complete file size and MD5. Retry the product check.</value>
   </data>
+  <data name="GogArchive.Updates.Issue.ChecksumDocumentEmpty" xml:space="preserve">
+    <value>The GOG checksum document is empty. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumDocumentInvalid" xml:space="preserve">
+    <value>The GOG checksum document is invalid. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumUnavailable" xml:space="preserve">
+    <value>GOG reports that the checksum is unavailable. Retry later.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumSizeMissing" xml:space="preserve">
+    <value>The checksum document does not specify the exact file size. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumSizeInvalid" xml:space="preserve">
+    <value>The checksum document contains an invalid file size. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumDigestMissing" xml:space="preserve">
+    <value>The checksum document does not specify a whole-file MD5. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumDigestInvalid" xml:space="preserve">
+    <value>The checksum document contains an invalid MD5. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumFormatUnsupported" xml:space="preserve">
+    <value>GOG returned an unsupported checksum document format. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumMetadataTooLarge" xml:space="preserve">
+    <value>The GOG checksum document exceeds the metadata size limit. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumMetadataIncomplete" xml:space="preserve">
+    <value>The GOG checksum response is incomplete. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumLinkInvalid" xml:space="preserve">
+    <value>GOG did not provide a valid separate checksum link. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ChecksumRequestFailed" xml:space="preserve">
+    <value>The GOG checksum document could not be retrieved. Retry the product check.</value>
+  </data>
+  <data name="GogArchive.Updates.Field.Document" xml:space="preserve">
+    <value>Checksum document</value>
+  </data>
+  <data name="GogArchive.Updates.Field.ResponseHeaders" xml:space="preserve">
+    <value>Response headers</value>
+  </data>
+  <data name="GogArchive.Updates.Format.Missing" xml:space="preserve">
+    <value>Not specified</value>
+  </data>
+  <data name="GogArchive.Updates.Format.Other" xml:space="preserve">
+    <value>Other format</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckCategory" xml:space="preserve">
+    <value>Diagnostic code: {0}</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckField" xml:space="preserve">
+    <value>Metadata field: {0}</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckFormat" xml:space="preserve">
+    <value>Response format: {0}</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckExpectedBytes" xml:space="preserve">
+    <value>Expected/limit: {0:N0} bytes</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckObservedBytes" xml:space="preserve">
+    <value>Observed: {0:N0} bytes</value>
+  </data>
 </root>

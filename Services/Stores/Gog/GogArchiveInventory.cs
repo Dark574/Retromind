@@ -91,7 +91,7 @@ public sealed partial class GogArchiveInventory(GogAuthService auth, GogLibraryS
         private readonly Dictionary<long, HashSet<Folder>> _sizes = [];
         private readonly Dictionary<long, HashSet<Folder>> _roundedSizes = [];
         private readonly Dictionary<string, HashSet<Folder>> _productHints = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, GogDownloadChecksum?> _importChecksums = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, GogArchiveChecksumResult> _importChecksums = new(StringComparer.Ordinal);
         private bool _previewImport;
         private bool UsesImportMetadata => adoption?.IsImport == true;
         private GogArchiveVolume? _volume;
