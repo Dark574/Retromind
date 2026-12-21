@@ -17,12 +17,12 @@ namespace Retromind.Services.LocalArchive;
 internal sealed record LocalArchiveSelectionFile(string Path, FileStamp Stamp, EntryIdentity? Parent = null);
 internal sealed record LocalArchivePartCandidate(LocalArchiveSelectionFile File, bool Suggested);
 internal sealed record LocalArchiveSelection(LocalArchiveSelectionFile Entry, LocalInstallPlatform Platform,
-    LocalArchivePartCandidate[] Candidates, bool LargeFolder);
+    LocalArchivePartCandidate[] Candidates, bool LargeFolder, LocalTransferSource? Transfer = null);
 internal sealed record LocalArchiveImport(LocalArchiveSelection Selection, LocalArchiveSelectionFile[] Companions,
     Guid? Product, string? Title, LocalArchivePackageType Type, string Name, string? Version, string? Language,
-    bool ConfirmedParts, LocalArchiveGameLink? GameLink = null, string? OriginHint = null);
+    bool ConfirmedParts, LocalArchiveGameLink? GameLink = null, string? OriginHint = null, string? TargetFolder = null);
 internal sealed record LocalArchiveProgress(long Processed, long Total, string File);
-internal sealed record LocalArchiveImportResult(Guid Product, Guid Package, int FilesHashed, long BytesHashed);
+internal sealed record LocalArchiveImportResult(Guid Product, Guid Package, int FilesHashed, long BytesHashed, string[]? MovedGogPaths = null);
 
 internal sealed partial class LocalArchiveStore
 {
@@ -56,10 +56,26 @@ internal sealed partial class LocalArchiveStore
         }, ct);
 
     internal Task<LocalArchiveImportResult> ImportAsync(LocalArchiveImport request, IProgress<LocalArchiveProgress>? progress = null,
-        CancellationToken ct = default) => Task.Run(() => ImportCoreAsync(request, progress, ct), ct);
+        CancellationToken ct = default) => Task.Run(() => request.Selection.Transfer == null ? ImportCoreAsync(request, progress, ct) : TransferAsync(request, progress, ct), ct);
 
     private async Task<LocalArchiveImportResult> ImportCoreAsync(LocalArchiveImport request,
         IProgress<LocalArchiveProgress>? progress, CancellationToken ct)
+    {
+        ValidateImport(request);
+        var entry = request.Selection.Entry;
+        var selected = request.Companions.Prepend(entry).ToArray();
+        var paths = selected.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+
+        using var volume = OpenVolume(allowMissing: false)!;
+        VerifyMarker(volume);
+        VerifyFiles(volume, selected, ct);
+        var detected = FindCompanions(volume, entry, request.Selection.Platform, ct);
+        ValidateParts(request, detected, paths);
+        using var archive = OpenMetadata(volume, write: true)!;
+        return await RegisterAsync(volume, archive, request, progress, ct).ConfigureAwait(false);
+    }
+
+    private static void ValidateImport(LocalArchiveImport request)
     {
         if (request.Companions.Length >= MaxPackageFiles || !Enum.IsDefined(request.Type) ||
             !IsLabel(request.Name, 256) || !OptionalLabel(request.Version, 256) || !OptionalLabel(request.Language, 64) ||
@@ -70,13 +86,17 @@ internal sealed partial class LocalArchiveStore
         var entry = request.Selection.Entry;
         var selected = request.Companions.Prepend(entry).ToArray();
         var paths = selected.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+        if (request.Selection.Transfer == null && selected.Any(file => !TransferPath(file.Path)))
+            throw new LocalArchiveException(LocalArchiveFailure.UnsafeFile);
         if (paths.Count != selected.Length || selected.Select(file => file.Stamp.Identity).Distinct().Count() != selected.Length)
             throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails);
 
-        using var volume = OpenVolume(allowMissing: false)!;
-        VerifyMarker(volume);
-        VerifyFiles(volume, selected, ct);
-        var detected = FindCompanions(volume, entry, request.Selection.Platform, ct);
+    }
+
+    private static void ValidateParts(LocalArchiveImport request,
+        (LocalArchivePartCandidate[] Candidates, bool LargeFolder) detected, HashSet<string> paths)
+    {
+        var entry = request.Selection.Entry;
         var selectedBinNames = request.Companions.Where(part => Path.GetDirectoryName(part.Path) == Path.GetDirectoryName(entry.Path))
             .Select(part => Path.GetFileName(part.Path)).ToArray();
         var knownBinNames = selectedBinNames.Concat(detected.Candidates.Where(part => part.Suggested)
@@ -88,7 +108,14 @@ internal sealed partial class LocalArchiveStore
         if (!request.ConfirmedParts && (detected.LargeFolder || detected.Candidates.Any(part => !paths.Contains(part.File.Path))))
             throw new LocalArchiveException(LocalArchiveFailure.UnconfirmedParts);
 
-        using var archive = OpenMetadata(volume, write: true)!;
+    }
+
+    private async Task<LocalArchiveImportResult> RegisterAsync(Volume volume, Metadata archive, LocalArchiveImport request,
+        IProgress<LocalArchiveProgress>? progress, CancellationToken ct, Guid? packageId = null, Guid? productId = null,
+        IReadOnlyDictionary<string, string>? copiedHashes = null)
+    {
+        var entry = request.Selection.Entry;
+        var selected = request.Companions.Prepend(entry).ToArray();
         var index = archive.Index;
         LocalArchiveProduct? product = null;
         if (request.Product is { } id && !index.Products.TryGetValue(id, out product))
@@ -124,9 +151,13 @@ internal sealed partial class LocalArchiveStore
                     throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, file.Path);
                 if (observation == null || previous?.Observation != observation)
                 {
-                    var digest = await HashAsync(volume, file, buffer, processed, total, progress, ct).ConfigureAwait(false);
-                    filesHashed++;
-                    bytesHashed += file.Stamp.Size;
+                    var digest = copiedHashes?.GetValueOrDefault(file.Path);
+                    if (digest == null)
+                    {
+                        digest = await HashAsync(volume, file, buffer, processed, total, progress, ct).ConfigureAwait(false);
+                        filesHashed++;
+                        bytesHashed += file.Stamp.Size;
+                    }
                     if (previous != null && previous.Sha256 != digest)
                         throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, file.Path);
                     if (previous == null)
@@ -152,10 +183,10 @@ internal sealed partial class LocalArchiveStore
             product == null && archive.Manifest.Products.Length >= MaxProducts)
             throw new LocalArchiveException(LocalArchiveFailure.ArchiveTooLarge);
 
-        var package = new LocalArchivePackage(Guid.NewGuid(), request.Type, request.Name, request.Selection.Platform,
+        var package = new LocalArchivePackage(packageId ?? Guid.NewGuid(), request.Type, request.Name, request.Selection.Platform,
             entry.Path, companions, DateTimeOffset.UtcNow, request.Version, request.Language, request.GameLink, request.OriginHint);
         var products = archive.Manifest.Products;
-        var updated = product == null ? new LocalArchiveProduct(Guid.NewGuid(), request.Title!, [package])
+        var updated = product == null ? new LocalArchiveProduct(productId ?? Guid.NewGuid(), request.Title!, [package])
             : product with { Packages = [.. product.Packages, package] };
         archive.Save(archive.Manifest with
         {
@@ -240,20 +271,25 @@ internal sealed partial class LocalArchiveStore
         return relative;
     }
 
-    private static DirectoryHandle OpenParent(Volume volume, string path, out string name)
+    private static DirectoryHandle OpenParent(Volume volume, string path, out string name) =>
+        OpenParent(volume.Root, path, out name);
+
+    private static DirectoryHandle OpenParent(DirectoryHandle root, string path, out string name, bool create = false)
     {
         if (!IsPath(path))
             throw new LocalArchiveException(LocalArchiveFailure.UnsafeFile, path);
         var parts = path.Split('/');
         name = parts[^1];
-        var parent = volume.Root.Duplicate();
+        var parent = root.Duplicate();
         try
         {
             for (var index = 0; index < parts.Length - 1; index++)
             {
-                var member = parent.ReadEntry(parts[index], out _) ??
+                var member = parent.ReadEntry(parts[index], out _);
+                var child = member != null ? parent.OpenChildDirectory(parts[index], member.Value) :
+                    create ? parent.CreateChildDirectory(parts[index]) :
                     throw new LocalArchiveException(LocalArchiveFailure.MissingFile, path);
-                var child = parent.OpenChildDirectory(parts[index], member);
+                if (member == null) parent.Flush();
                 parent.Dispose();
                 parent = child;
             }

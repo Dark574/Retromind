@@ -439,6 +439,7 @@ public sealed partial class LocalArchiveStoreTests
     {
         if (Environment.GetEnvironmentVariable("RETROMIND_TEST_OFFLINE_LOCAL_ARCHIVE") == "1")
             Assert.All(File.ReadLines("/proc/net/dev").Skip(2), line => Assert.Equal("lo", line.Split(':')[0].Trim()));
+        if (mode == "transfer") return await RunTransferProbe(profile, archive);
         var store = new LocalArchiveStore(profile, archive, mode == "interrupt-save" ? () => Environment.Exit(73) : null);
         if (mode.StartsWith("removal-", StringComparison.Ordinal)) return await RemovalProbe(store, profile, mode);
         var manifest = (await store.BrowseAsync())!;

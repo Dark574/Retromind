@@ -46,7 +46,12 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     internal LocalArchiveGameLink? GameLink => _gameLink;
     internal LocalArchiveEditResult? SavedEdit { get; private set; }
     internal event Action? EditSaved;
-    internal bool Imported { get; private set; }
+    internal bool Imported => ImportedResults.Count != 0;
+    internal List<LocalArchiveImportResult> ImportedResults { get; } = [];
+    [ObservableProperty] private string? _targetFolder;
+    [ObservableProperty] private string? _pendingTransfer;
+    [ObservableProperty] private bool _canReturn;
+    private bool _returning, _registeredPending;
     private readonly ProductChoice _newProduct = new(null, Get("NewProduct"));
     private LocalArchiveSelection? _selection;
     private bool _canRead;
@@ -71,7 +76,8 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         Func<string, CancellationToken, Task<bool>> openFolder, LocalArchivePackageEdit? edit = null,
         LocalArchiveCatalog? catalog = null, Func<LocalArchivePackageKey, bool>? packageInUse = null,
         Func<LocalArchiveManifest?, IReadOnlyList<LocalArchiveGameChoice>>? gameChoices = null,
-        Func<IReadOnlyList<LocalArchiveGameChoice>, LocalArchiveGameLink?, Task<LocalArchiveGameChoice?>>? chooseGame = null)
+        Func<IReadOnlyList<LocalArchiveGameChoice>, LocalArchiveGameLink?, Task<LocalArchiveGameChoice?>>? chooseGame = null,
+        Func<Task<string?>>? chooseTarget = null)
     {
         _store = store;
         _edit = edit;
@@ -84,18 +90,32 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         Product = _newProduct;
         PackageType = PackageTypes[0];
         Refresh = new AsyncRelayCommand(RefreshAsync, () => !Busy);
+        ChooseTarget = new AsyncRelayCommand(async () =>
+        {
+            if (chooseTarget == null) return;
+            var selected = await chooseTarget();
+            if (selected == null) return;
+            var relative = Path.GetRelativePath(_store.ArchiveFolder, selected);
+            if (relative != "." && !LocalArchiveStore.TransferPath(relative))
+            {
+                Status = Get("OutsideArchive");
+                return;
+            }
+            TargetFolder = relative == "." ? Path.GetFileName(TargetFolder ?? "Installer") :
+                Path.Combine(relative, Path.GetFileName(TargetFolder ?? "Installer"));
+        }, () => !Busy && NeedsTarget && chooseTarget != null);
         SelectInstaller = new AsyncRelayCommand(ct => PerformAsync(async () =>
         {
             var files = await chooseFiles(false);
             if (files is [var path])
                 await SelectAsync(path, ct);
-        }), () => !Busy && _canRead);
+        }), () => !Busy && _canRead && PendingTransfer == null);
         SelectParts = new AsyncRelayCommand(ct => PerformAsync(async () =>
         {
             var files = await chooseFiles(true);
             if (files.Length != 0)
                 await AddPartsAsync(files, ct);
-        }), () => !Busy && _canRead && _selection != null);
+        }), () => !Busy && _canRead && _selection != null && PendingTransfer == null);
         OpenFolder = new AsyncRelayCommand(ct => PerformAsync(async () =>
         {
             var folder = await _store.PrepareFolderAsync(ct);
@@ -111,6 +131,14 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         }, () => !Busy && _canRead && _chooseGame != null);
         ClearGame = new RelayCommand(() => SetGameLink(null), () => !Busy && _gameLink != null);
         Import = new AsyncRelayCommand(ImportAsync, CanImport);
+        ReturnTransfer = new AsyncRelayCommand(ct => PerformAsync(async () =>
+        {
+            await _store.ReturnTransferAsync(ct);
+            PendingTransfer = null;
+            CanReturn = false;
+            ClearSelection();
+            Status = Get("Returned");
+        }), () => !Busy && CanReturn && PendingTransfer != null);
         CancelImport = new RelayCommand(Import.Cancel, () => Import.CanBeCanceled);
         Import.PropertyChanged += (_, _) => CancelImport.NotifyCanExecuteChanged();
         if (edit != null && catalog != null)
@@ -129,6 +157,9 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         .Select(type => new TypeChoice(type, Get(type.ToString()))).ToArray();
     public ObservableCollection<PartChoice> Parts { get; } = [];
     public IAsyncRelayCommand Refresh { get; }
+    public IAsyncRelayCommand ChooseTarget { get; }
+    public IAsyncRelayCommand ReturnTransfer { get; }
+    public string ReturnLabel => Get("ReturnTransfer");
     public IAsyncRelayCommand SelectInstaller { get; }
     public IAsyncRelayCommand SelectParts { get; }
     public IAsyncRelayCommand OpenFolder { get; }
@@ -165,7 +196,23 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public string PickPartsLabel => Get("PickParts");
     public string PlatformLabel => Get("Platform");
     public string ConfirmationLabel => Get("ConfirmParts");
-    public string AddLabel => Get(IsEdit ? "Save" : "Register");
+    public string AddLabel => Get(IsEdit ? "Save" : PendingTransfer != null ? "ResumeTransfer" :
+        _selection?.Transfer?.Kind == LocalTransferKind.External ? "CopyRegister" :
+        NeedsTarget ? "MoveRegister" : "Register");
+    public bool NeedsTarget => _selection?.Transfer != null;
+    public bool ShowForm => PendingTransfer == null;
+    public string TargetLabel => Get("TargetFolder");
+    public string ChooseTargetLabel => Get("ChooseTarget");
+    public string? TargetPath => NeedsTarget ? Path.Combine(_store.ArchiveFolder, TargetFolder ?? "") : null;
+    public string? TransferHint => _selection == null ? null : Get(_selection.Transfer?.Kind switch
+    {
+        LocalTransferKind.External => "CopyHint",
+        LocalTransferKind.Gog => "MoveGogHint",
+        LocalTransferKind.Itch => "MoveItchHint",
+        _ => "RegisterHint"
+    });
+    public string PendingHint => Get(_returning ? "PendingReturn" : _registeredPending ?
+        "PendingRegistered" : "PendingTransfer") + Environment.NewLine + PendingTransfer;
     public string CloseLabel => Get("Close");
     public string CancelLabel => Get("CancelImport");
     public string IntegrityHint => Get("IntegrityHint");
@@ -200,6 +247,15 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     partial void OnOriginHintChanged(string? value) => FormChanged();
     partial void OnConfirmedPartsChanged(bool value) => FormChanged();
     partial void OnBusyChanged(bool value) => RefreshCommands();
+    partial void OnTargetFolderChanged(string? value) => FormChanged(nameof(TargetPath));
+    partial void OnCanReturnChanged(bool value) => ReturnTransfer?.NotifyCanExecuteChanged();
+    partial void OnPendingTransferChanged(string? value)
+    {
+        OnPropertyChanged(nameof(ShowForm));
+        OnPropertyChanged(nameof(PendingHint));
+        OnPropertyChanged(nameof(AddLabel));
+        RefreshCommands();
+    }
 
     private void FormChanged(string? property = null)
     {
@@ -213,6 +269,8 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     {
         Refresh.NotifyCanExecuteChanged();
         SelectInstaller.NotifyCanExecuteChanged();
+        ChooseTarget.NotifyCanExecuteChanged();
+        ReturnTransfer?.NotifyCanExecuteChanged();
         SelectParts.NotifyCanExecuteChanged();
         OpenFolder.NotifyCanExecuteChanged();
         ChooseGame.NotifyCanExecuteChanged();
@@ -226,8 +284,20 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         await PerformAsync(async () =>
         {
             await LoadProductsAsync(Product?.Id, ct);
+            await RefreshPendingAsync(ct);
             _canRead = true;
         });
+    }
+
+    private async Task RefreshPendingAsync(CancellationToken ct)
+    {
+        var pending = await _store.PendingTransferAsync(ct);
+        _returning = pending?.Returning == true;
+        _registeredPending = pending?.Registered == true;
+        PendingTransfer = pending?.Description;
+        CanReturn = pending is { Registered: false };
+        OnPropertyChanged(nameof(PendingHint));
+        FormChanged();
     }
 
     private async Task LoadProductsAsync(Guid? selected, CancellationToken ct)
@@ -271,12 +341,12 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private async Task SelectAsync(string path, CancellationToken ct)
     {
         ClearSelection();
-        var selection = await _store.InspectAsync(path, ct);
+        var selection = await _store.InspectImportAsync(path, ct);
         _selection = selection;
         foreach (var candidate in selection.Candidates)
             AddPart(candidate.File, candidate.Suggested);
         var name = Path.GetFileNameWithoutExtension(selection.Entry.Path);
-        var title = Path.GetFileName(Path.GetDirectoryName(selection.Entry.Path));
+        var title = selection.Transfer != null ? name : Path.GetFileName(Path.GetDirectoryName(selection.Entry.Path));
         if (string.IsNullOrWhiteSpace(title))
             title = name;
         if (string.IsNullOrWhiteSpace(Title) || Title == _suggestedTitle)
@@ -285,12 +355,26 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
             PackageName = name;
         _suggestedTitle = title;
         _suggestedName = name;
+        if (NeedsTarget) TargetFolder = await _store.SuggestTargetAsync(Title ?? name, ct);
         SelectionChanged();
     }
 
+    internal Task PrefillAsync(string[] paths) => PerformAsync(async () =>
+    {
+        if (!_canRead || PendingTransfer != null || paths.Length == 0) return;
+        var entries = paths.Where(path => LocalInstallerSource.Inspect(path) != null).ToArray();
+        if (entries.Length != 1)
+        {
+            Status = Get("SelectOneInstaller");
+            return;
+        }
+        await SelectAsync(entries[0], CancellationToken.None);
+        await AddPartsAsync(paths, CancellationToken.None);
+    });
+
     private async Task AddPartsAsync(string[] paths, CancellationToken ct)
     {
-        var added = await _store.InspectCompanionsAsync(paths, ct);
+        var added = await _store.InspectImportCompanionsAsync(_selection!, paths, ct);
         var members = Parts.Select(part => part.File.Path).Append(_selection!.Entry.Path).Concat(added.Select(file => file.Path))
             .Distinct(StringComparer.Ordinal).Count();
         if (members > LocalArchiveManifest.MaxPackageFiles)
@@ -328,16 +412,16 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private void SelectionChanged()
     {
         ConfirmedParts = false;
-        foreach (var property in new[] { nameof(Installer), nameof(Platform), nameof(TotalSize), nameof(NeedsConfirmation), nameof(HasInstaller), nameof(RequiredDetails) })
+        foreach (var property in new[] { nameof(Installer), nameof(Platform), nameof(TotalSize), nameof(NeedsConfirmation), nameof(HasInstaller), nameof(RequiredDetails), nameof(NeedsTarget), nameof(TransferHint), nameof(TargetPath), nameof(AddLabel) })
             OnPropertyChanged(property);
         RefreshCommands();
     }
 
-    private bool CanImport() => !Busy && _canRead && HasInstaller && PackageType != null && Product != null &&
+    private bool CanImport() => !Busy && _canRead && (PendingTransfer != null ? !_returning : HasInstaller && PackageType != null && Product != null &&
         (!ShowTitle || LocalArchiveManifest.IsLabel(Title?.Trim(), 256)) && LocalArchiveManifest.IsLabel(PackageName?.Trim(), 256) &&
         LocalArchiveManifest.OptionalLabel(Optional(Version), 256) && LocalArchiveManifest.OptionalLabel(Optional(Language), 64) &&
         LocalArchiveManifest.OptionalLabel(Optional(OriginHint), 256) &&
-        (!NeedsConfirmation || ConfirmedParts);
+        (!NeedsConfirmation || ConfirmedParts) && (!NeedsTarget || LocalArchiveStore.TransferPath(TargetFolder ?? "")));
 
     private Task ImportAsync(CancellationToken ct) => PerformAsync(async () =>
     {
@@ -362,10 +446,11 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
             ProgressText = string.Format(Get("CheckingFile"), Path.GetFileName(state.File),
                 StoreDiskSpaceHelper.FormatByteSize(state.Processed), StoreDiskSpaceHelper.FormatByteSize(state.Total));
         });
-        var result = await _store.ImportAsync(new(_selection!, Parts.Where(part => part.Selected).Select(part => part.File).ToArray(),
-            Product!.Id, Title?.Trim(), PackageType!.Type, PackageName!.Trim(), Optional(Version), Optional(Language), ConfirmedParts, _gameLink, Optional(OriginHint)),
+        var result = PendingTransfer != null ? await _store.ResumeTransferAsync(progress, ct) : await _store.ImportAsync(new(_selection!, Parts.Where(part => part.Selected).Select(part => part.File).ToArray(),
+            Product!.Id, Title?.Trim(), PackageType!.Type, PackageName!.Trim(), Optional(Version), Optional(Language), ConfirmedParts, _gameLink, Optional(OriginHint), TargetFolder),
             progress, ct);
-        Imported = true;
+        ImportedResults.Add(result);
+        PendingTransfer = null;
         ClearSelection();
         SetGameLink(null);
         OriginHint = null;
@@ -391,10 +476,19 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            Status = Get("Unavailable");
+            Status = (Import.IsRunning || ReturnTransfer.IsRunning) && (_selection?.Transfer != null || PendingTransfer != null)
+                ? Get("TransferFailed") + Environment.NewLine + ex.Message : Get("Unavailable");
         }
         finally
         {
+            if (!IsEdit && (Import.IsRunning || ReturnTransfer.IsRunning))
+            {
+                try
+                {
+                    await RefreshPendingAsync(CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+            }
             Busy = false;
             ProgressText = null;
         }

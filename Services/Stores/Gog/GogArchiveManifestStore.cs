@@ -600,7 +600,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         LinuxFileSystemHelper.EntryIdentity? Identity = null);
 
     private static FileStream? TryTakeArchiveLease(LinuxFileSystemHelper.DirectoryHandle directory,
-        out LinuxFileSystemHelper.EntryIdentity opened)
+        out LinuxFileSystemHelper.EntryIdentity opened, Guid? transfer = null)
     {
         var name = GogArchiveManifest.LeaseName;
         var expected = directory.ReadRegularFile(name);
@@ -617,7 +617,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
         }
         try
         {
-            if (LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream))
+            if (LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream) && ArchiveTransferGuard.Allows(directory, transfer))
                 return stream;
         }
         catch
@@ -639,10 +639,10 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
 
         internal void Verify() => volume.VerifyPath(Root);
 
-        internal FileStream? TryLease()
+        internal FileStream? TryLease(Guid? transfer = null)
         {
             Verify();
-            var stream = TryTakeArchiveLease(directory, out var opened);
+            var stream = TryTakeArchiveLease(directory, out var opened, transfer);
             if (stream == null)
                 return null;
             try
@@ -669,8 +669,9 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             var stream = directory.OpenRegularFile(name, FileMode.Open, FileAccess.Read, expected, out var opened);
             try
             {
-                if (exclusive ? LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream) :
-                    LinuxFileSystemHelper.DirectoryHandle.TryTakeSharedLease(stream))
+                if ((exclusive ? LinuxFileSystemHelper.DirectoryHandle.TryTakeExclusiveLease(stream) :
+                    LinuxFileSystemHelper.DirectoryHandle.TryTakeSharedLease(stream)) &&
+                    (!exclusive || ArchiveTransferGuard.Allows(directory)))
                 {
                     _lease = opened;
                     VerifyLease();

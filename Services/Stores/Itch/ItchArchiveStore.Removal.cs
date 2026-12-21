@@ -39,12 +39,21 @@ internal sealed partial class ItchArchiveStore
         return Lease(root, MarkerName, exclusive);
     }
 
-    private static FileStream Lease(DirectoryHandle root, string name, bool exclusive)
+    private static FileStream Lease(DirectoryHandle root, string name, bool exclusive, Guid? transfer = null)
     {
         var stamp = root.ObserveFile(name) ?? throw new ItchException(ItchFailure.ArchiveChanged);
         var stream = root.OpenRegularFile(name, FileMode.Open, FileAccess.Read, stamp.Identity, out _);
-        if ((exclusive ? DirectoryHandle.TryTakeExclusiveLease(stream) : DirectoryHandle.TryTakeSharedLease(stream)) &&
-            root.ObserveFile(name) == stamp && root.ObserveOpenedFile(stream) == stamp) return stream;
+        try
+        {
+            if ((exclusive ? DirectoryHandle.TryTakeExclusiveLease(stream) : DirectoryHandle.TryTakeSharedLease(stream)) &&
+                root.ObserveFile(name) == stamp && root.ObserveOpenedFile(stream) == stamp &&
+                (!exclusive || ArchiveTransferGuard.Allows(root, transfer))) return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
         stream.Dispose();
         throw new ItchException(ItchFailure.ArchiveBusy);
     }

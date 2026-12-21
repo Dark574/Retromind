@@ -1649,6 +1649,19 @@ using their own current handles, package receipts and approval documents.
   active product registration. Historical installation references remain in the library.
   Local imports and explicit verification retain current object and parent stamps;
   earlier exact ext filesystem observations can still identify an unchanged file.
+  The local import dialog also copies selected external files or moves unbound files from a confirmed
+  provider archive. All three entry paths use the same local package registration and preserve the
+  selected relative structure. A copy calculates its SHA-256 evidence as it writes the private
+  package directory. A same-mount move uses no-replace descriptor-relative renames, followed by
+  the ordinary local content check. The new package directory is published atomically without
+  replacing existing files. The local writer lease protects one bounded, checksummed transfer
+  intent until registration. For a provider move the provider writer lease validates its own
+  claims and a small operation marker protects the source after interruption. Recovery checks
+  the exact archive identities, filesystem bindings and member observations before resuming or
+  returning the captured files. Only durable local registration authorizes removing the exact
+  transferred GOG ignore paths. Retained provider receipts and unrelated ignores are unchanged.
+  The source marker and transfer intent are retired after the scoped metadata update.
+
   itch.io publication and explicit duplicate import retain the verified local package
   identity in the existing manifest, independently of HTTP validators. Older packages
   without adequate historical evidence are removable with the same current selection and

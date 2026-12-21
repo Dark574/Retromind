@@ -5064,7 +5064,7 @@ Zielordner
   <data name="Downloads.Gog.ConfirmUnknown" xml:space="preserve"><value>Weitere DLCs installieren? Retromind konnte nicht prüfen, ob die folgenden DLCs {0} benötigen. Die Installation kann fehlschlagen oder es können Probleme im Spiel auftreten.</value></data>
   <data name="LocalArchive.Add" xml:space="preserve"><value>Lokalen Installer hinzufügen …</value></data>
   <data name="LocalArchive.NewProduct" xml:space="preserve"><value>Neues lokales Spiel anlegen</value></data>
-  <data name="LocalArchive.LocationHint" xml:space="preserve"><value>Lege den Installer im Ordner „Lokal“ deines Spielearchivs ab. Du kannst eigene Unterordner verwenden. Retromind registriert die Dateien an ihrem vorhandenen Speicherort.</value></data>
+  <data name="LocalArchive.LocationHint" xml:space="preserve"><value>Wähle einen Installer aus deinen Dateien oder dem Spielearchiv.</value></data>
   <data name="LocalArchive.OpenFolder" xml:space="preserve"><value>Archivordner öffnen</value></data>
   <data name="LocalArchive.Refresh" xml:space="preserve"><value>Aktualisieren</value></data>
   <data name="LocalArchive.Product" xml:space="preserve"><value>Spiel</value></data>
@@ -5079,7 +5079,7 @@ Zielordner
   <data name="LocalArchive.PickParts" xml:space="preserve"><value>Dateien hinzufügen …</value></data>
   <data name="LocalArchive.Platform" xml:space="preserve"><value>Erkannte Plattform</value></data>
   <data name="LocalArchive.ConfirmParts" xml:space="preserve"><value>Ich bestätige, dass die ausgewählten Dateien das vollständige Paket bilden.</value></data>
-  <data name="LocalArchive.Register" xml:space="preserve"><value>Hinzufügen</value></data>
+  <data name="LocalArchive.Register" xml:space="preserve"><value>Registrieren</value></data>
   <data name="LocalArchive.Close" xml:space="preserve"><value>Schließen</value></data>
   <data name="LocalArchive.CancelImport" xml:space="preserve"><value>Import abbrechen</value></data>
   <data name="LocalArchive.MainGame" xml:space="preserve"><value>Hauptspiel</value></data>
@@ -5794,4 +5794,23 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   <data name="GogArchive.Ignored.MissingSingle" xml:space="preserve">
     <value>{0:N0} fehlt</value>
   </data>
+  <data name="LocalArchive.CopyRegister" xml:space="preserve"><value>Kopieren und hinzufügen</value></data>
+  <data name="LocalArchive.MoveRegister" xml:space="preserve"><value>Verschieben und hinzufügen</value></data>
+  <data name="LocalArchive.RegisterHint" xml:space="preserve"><value>Die Dateien werden am vorhandenen Speicherort registriert.</value></data>
+  <data name="LocalArchive.CopyHint" xml:space="preserve"><value>Die Dateien werden ins lokale Archiv kopiert. Die Originaldateien bleiben erhalten.</value></data>
+  <data name="LocalArchive.MoveGogHint" xml:space="preserve"><value>Die Dateien werden vom GOG-Archiv ins lokale Archiv verschoben. Bestehende Ignorierungen der übernommenen Dateien werden anschließend aufgehoben.</value></data>
+  <data name="LocalArchive.MoveItchHint" xml:space="preserve"><value>Die Dateien werden vom itch.io-Archiv ins lokale Archiv verschoben.</value></data>
+  <data name="LocalArchive.TargetFolder" xml:space="preserve"><value>Zielordner innerhalb von Lokal</value></data>
+  <data name="LocalArchive.ChooseTarget" xml:space="preserve"><value>Übergeordneten Ordner wählen …</value></data>
+  <data name="LocalArchive.TargetExists" xml:space="preserve"><value>Der Zielordner ist bereits vorhanden. Wähle einen anderen Zielordner.</value></data>
+  <data name="LocalArchive.PendingTransfer" xml:space="preserve"><value>Eine unterbrochene Übernahme wartet auf ihre Fortsetzung.</value></data>
+  <data name="LocalArchive.ResumeTransfer" xml:space="preserve"><value>Übernahme fortsetzen</value></data>
+  <data name="LocalArchive.SelectOneInstaller" xml:space="preserve"><value>Wähle genau einen Installer und seine zugehörigen Dateien aus.</value></data>
+  <data name="LocalArchive.TransferSelected" xml:space="preserve"><value>Ins lokale Archiv übernehmen …</value></data>
+  <data name="LocalArchive.ReturnTransfer" xml:space="preserve"><value>Dateien zurückführen</value></data>
+  <data name="LocalArchive.Returned" xml:space="preserve"><value>Die Übernahme wurde zurückgenommen.</value></data>
+  <data name="LocalArchive.InsufficientSpace" xml:space="preserve"><value>Für die Kopie ist nicht genug Speicherplatz im lokalen Archiv verfügbar.</value></data>
+  <data name="LocalArchive.TransferFailed" xml:space="preserve"><value>Die Übernahme konnte nicht abgeschlossen werden.</value></data>
+  <data name="LocalArchive.PendingRegistered" xml:space="preserve"><value>Das lokale Paket ist gespeichert. Die Übernahme muss noch abgeschlossen werden.</value></data>
+  <data name="LocalArchive.PendingReturn" xml:space="preserve"><value>Die Rückführung wurde unterbrochen. Setze sie mit „Dateien zurückführen“ fort.</value></data>
 </root>

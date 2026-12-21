@@ -157,11 +157,20 @@ internal sealed partial class DesktopDownloadWorkflow
                     if (OpenArchiveSettings != null) await OpenArchiveSettings();
                     return;
                 }
-                if ((await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
-                    gameChoices: overview!.GameLinkChoices)).Imported)
-                    await overview!.LoadLocalArchiveAsync();
+                await OpenLocalImportAsync([]);
             });
         overview = model;
+        model.ConfigureLocalTransfer(OpenLocalImportAsync);
+        async Task OpenLocalImportAsync(string[] paths)
+        {
+            var imported = await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
+                gameChoices: overview!.GameLinkChoices, prefill: paths.Length == 0 ? null : paths);
+            if (!imported.Imported) return;
+            await overview!.RefreshImportedLocalPackagesAsync(imported.ImportedResults);
+            await overview!.RefreshTransferredGogPathsAsync(imported.ImportedResults.SelectMany(result => result.MovedGogPaths ?? [])
+                .ToHashSet(StringComparer.Ordinal));
+        }
+
         model.ConfigureGameLinks(() => LocalArchiveGameChoices.Library(workspace.GetRootItems(), workspace.Settings));
         model.ConfigureLocalArchive(CreateLocalArchiveStore, async (catalog, edit) =>
             (await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
@@ -256,7 +265,8 @@ internal sealed partial class DesktopDownloadWorkflow
 
     internal LocalArchiveStore CreateLocalArchiveStore()
     {
-        return new LocalArchiveStore(AppPaths.DataRoot, protectedRoots: OtherArchiveRoots(), sharedSettings: workspace.Settings.Downloads);
+        return new LocalArchiveStore(AppPaths.DataRoot, protectedRoots: OtherArchiveRoots(), sharedSettings: workspace.Settings.Downloads,
+            transferQueue: manager, transferGog: _cleanupArchive);
     }
 
     internal string[] OtherArchiveRoots()

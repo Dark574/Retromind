@@ -372,13 +372,21 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         root.ReadExtFileSystemBinding() is { } ext ? "E" + ext :
             FormattableString.Invariant($"D{root.Identity.DeviceMajor:X8}{root.Identity.DeviceMinor:X8}:{root.Identity.Inode:X16}");
 
-    private static FileStream Lock(StoreDirectoryDeletionHelper.DirectoryIdentity root)
+    private static FileStream Lock(StoreDirectoryDeletionHelper.DirectoryIdentity root, Guid? transfer = null)
     {
         try
         {
             var path = Path.Combine(root.Path, LockName);
             var prior = StoreDirectoryDeletionHelper.ReadRegularChild(root, path, singleLink: true);
-            return OpenRegularFile(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, prior, out _, exclusiveLease: true);
+            var lease = OpenRegularFile(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, prior, out _, exclusiveLease: true);
+            try
+            {
+                using var handle = new DirectoryHandle(root.Path, root.Entry);
+                if (ArchiveTransferGuard.Allows(handle, transfer)) return lease;
+            }
+            catch { lease.Dispose(); throw; }
+            lease.Dispose();
+            throw new ItchException(ItchFailure.ArchiveBusy);
         }
         catch (IOException) { throw new ItchException(ItchFailure.ArchiveBusy); }
     }

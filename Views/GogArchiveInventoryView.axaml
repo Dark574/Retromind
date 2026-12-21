@@ -42,6 +42,7 @@
                                 IsVisible="{Binding CanReviewUnassignedArchive}" />
                         <Button Content="{x:Static p:GogArchiveStrings.IgnoredAdd}" Command="{Binding IgnoreArchiveFinding}"
                                 IsVisible="{Binding CanIgnoreArchiveFinding}" />
+                        <Button Content="{Binding TransferSelectedLabel}" Command="{Binding TransferArchiveFinding}" IsVisible="{Binding CanIgnoreArchiveFinding}" />
                     </WrapPanel>
                     <TextBlock Text="{x:Static p:GogArchiveStrings.ArchiveWideIssues}" FontWeight="SemiBold"
                                IsVisible="{Binding HasArchiveProblems}" />
@@ -425,6 +426,7 @@
                                                     IsVisible="{Binding SelectedNeedsImport}" />
                                             <Button Content="{x:Static p:GogArchiveStrings.IgnoredAdd}" Command="{Binding IgnoreProductFinding}"
                                                     IsVisible="{Binding CanIgnoreProductFinding}" />
+                                            <Button Content="{Binding TransferSelectedLabel}" Command="{Binding TransferProductFinding}" IsVisible="{Binding CanIgnoreProductFinding}" />
                                             <Button Content="{x:Static p:GogArchiveStrings.VerifySelectedSet}" Command="{Binding VerifySelectedInstaller}"
                                                     IsVisible="{Binding SelectedCanVerify}" />
                                             <Button Content="{x:Static p:GogArchiveStrings.CheckInstallerIntegrity}" Command="{Binding InvestigateInstaller}"
@@ -768,6 +770,7 @@
                         </ListBox.Styles>
                         <ListBox.ContextMenu>
                             <ContextMenu>
+                                <MenuItem Header="{Binding TransferSelectedLabel}" Command="{Binding TransferIgnoredSelection}" />
                                 <MenuItem Header="{x:Static p:GogArchiveStrings.IgnoredRelease}" Command="{Binding ReleaseIgnoredSelection}" />
                                 <MenuItem Header="{x:Static p:GogArchiveStrings.IgnoredOpenFolder}" Command="{Binding OpenIgnoredFolder}" />
                             </ContextMenu>
@@ -812,6 +815,7 @@
                 <WrapPanel ItemSpacing="8" LineSpacing="5">
                     <Button Content="{x:Static p:GogArchiveStrings.IgnoredAllVisible}" Command="{Binding SelectAllIgnored}" />
                     <Button Content="{x:Static p:GogArchiveStrings.IgnoredClearSelection}" Command="{Binding ClearIgnoredSelection}" />
+                    <Button Content="{Binding TransferSelectedLabel}" Command="{Binding TransferIgnoredSelection}" />
                     <Button Content="{x:Static p:GogArchiveStrings.IgnoredRelease}" Command="{Binding ReleaseIgnoredSelection}" />
                     <Button Content="{x:Static p:GogArchiveStrings.IgnoredOpenFolder}" Command="{Binding OpenIgnoredFolder}" />
                 </WrapPanel>

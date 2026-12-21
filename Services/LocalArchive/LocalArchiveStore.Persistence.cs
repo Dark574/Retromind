@@ -24,14 +24,24 @@ internal sealed partial class LocalArchiveStore
     private readonly string _profile;
     private readonly bool _defaultLocation;
     private readonly Action? _beforeManifestPublish;
+    private readonly Action<LocalTransferCheckpoint>? _transferCheckpoint;
     private readonly string[] _protectedRoots;
     private readonly DownloadSettings? _sharedSettings;
     private readonly bool _confirmingShared;
+    private readonly DownloadSettings? _transferSettings;
+    private readonly DownloadManagerService? _transferQueue;
+    private readonly Stores.Gog.GogArchiveManifestStore? _transferGog;
 
     internal LocalArchiveStore(string dataRoot, string? archiveRoot = null, Action? beforeManifestPublish = null,
-        string[]? protectedRoots = null, DownloadSettings? sharedSettings = null, bool confirmingShared = false)
+        string[]? protectedRoots = null, DownloadSettings? sharedSettings = null, bool confirmingShared = false, DownloadManagerService? transferQueue = null,
+        Stores.Gog.GogArchiveManifestStore? transferGog = null,
+        Action<LocalTransferCheckpoint>? transferCheckpoint = null)
     {
         _profile = Path.GetFullPath(dataRoot);
+        _transferSettings = sharedSettings;
+        _transferQueue = transferQueue;
+        _transferGog = transferGog;
+        _transferCheckpoint = transferCheckpoint;
         _sharedSettings = sharedSettings?.GameArchiveRoot != null ? sharedSettings : null;
         _confirmingShared = confirmingShared;
         _defaultLocation = archiveRoot == null && _sharedSettings == null;
@@ -161,7 +171,7 @@ internal sealed partial class LocalArchiveStore
     }
 
     private static Metadata? OpenMetadata(Volume volume, bool write, bool allowRemoval = false,
-        bool exclusive = false, LocalArchiveCatalog? observed = null)
+        bool exclusive = false, LocalArchiveCatalog? observed = null, bool allowTransfer = false)
     {
         DirectoryHandle? directory = null;
         FileStream? lease = null;
@@ -184,6 +194,8 @@ internal sealed partial class LocalArchiveStore
             var marker = directory.ObserveFile(MarkerName) ?? throw new LocalArchiveException(LocalArchiveFailure.Damaged);
             lease = directory.OpenRegularFile(MarkerName, FileMode.Open, FileAccess.Read, marker.Identity, out _);
             if (!(write || exclusive ? DirectoryHandle.TryTakeExclusiveLease(lease) : DirectoryHandle.TryTakeSharedLease(lease)))
+                throw new LocalArchiveException(LocalArchiveFailure.Busy);
+            if ((write || exclusive) && !allowTransfer && directory.ReadEntry(TransferJournalName, out _) != null)
                 throw new LocalArchiveException(LocalArchiveFailure.Busy);
             var archive = ReadIdentity(lease, marker);
             if (volume.Expected is { } expected && archive != expected)
@@ -459,6 +471,7 @@ internal sealed partial class LocalArchiveStore
     {
         internal LocalArchiveManifest Manifest => journal.Pending is { } pending ? manifest with { Removal = pending } : manifest;
         internal LocalArchiveIndex Index => index;
+        internal DirectoryHandle Directory => directory;
         internal LocalArchiveCatalog Catalog => new(Manifest, index, manifestStamp, journal.Stamp);
         internal FileStamp Stamp => manifestStamp;
         internal FileStamp? JournalStamp => journal.Stamp;

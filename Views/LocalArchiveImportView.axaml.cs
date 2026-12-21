@@ -18,12 +18,12 @@ public partial class LocalArchiveImportView : Window
     internal async Task<LocalArchiveImportViewModel> OpenAsync(Window owner, LocalArchiveStore store,
         Func<string, CancellationToken, Task<bool>> openFolder, LocalArchivePackageEdit? edit = null,
         LocalArchiveCatalog? catalog = null, Func<LocalArchivePackageKey, bool>? packageInUse = null,
-        Func<LocalArchiveManifest?, System.Collections.Generic.IReadOnlyList<LocalArchiveGameChoice>>? gameChoices = null)
+        Func<LocalArchiveManifest?, System.Collections.Generic.IReadOnlyList<LocalArchiveGameChoice>>? gameChoices = null, string[]? prefill = null)
     {
         var model = new LocalArchiveImportViewModel(store, PickAsync, openFolder, edit, catalog, packageInUse, gameChoices,
             gameChoices == null ? null : (choices, current) =>
                 new LocalArchiveGamePickerView { DataContext = new LocalArchiveGamePickerViewModel(choices, current) }
-                    .ShowDialog<LocalArchiveGameChoice?>(this));
+                    .ShowDialog<LocalArchiveGameChoice?>(this), PickTargetAsync);
         void CloseAfterEdit() => Avalonia.Threading.Dispatcher.UIThread.Post(Close);
         model.EditSaved += CloseAfterEdit;
         DataContext = model;
@@ -42,16 +42,32 @@ public partial class LocalArchiveImportView : Window
         }
         return model;
 
-        void OnOpened(object? sender, EventArgs args)
+        async void OnOpened(object? sender, EventArgs args)
         {
-            if (!model.IsEdit) model.Refresh.Execute(null);
+            if (!model.IsEdit)
+            {
+                await model.Refresh.ExecuteAsync(null);
+                if (prefill != null) await model.PrefillAsync(prefill);
+            }
         }
         void OnClosing(object? sender, WindowClosingEventArgs args)
         {
-            if (!model.Import.IsRunning)
+            if (!model.Import.IsRunning && !model.ReturnTransfer.IsRunning)
                 return;
             args.Cancel = true;
             model.Import.Cancel();
+            model.ReturnTransfer.Cancel();
+        }
+
+        async Task<string?> PickTargetAsync()
+        {
+            var suggested = await StorageProvider.TryGetFolderFromPathAsync(store.ArchiveFolder);
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = LocalArchiveStrings.Get("ChooseTarget"),
+                SuggestedStartLocation = suggested, AllowMultiple = false
+            });
+            return folders.FirstOrDefault()?.TryGetLocalPath();
         }
 
         async Task<string[]> PickAsync(bool multiple)

@@ -5,6 +5,7 @@ using System.IO;
 using Retromind.Helpers;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.LocalInstall;
+using Retromind.Services.LocalArchive;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 
@@ -36,36 +37,59 @@ public sealed partial class DownloadManagerService
         {
             var use = GetArchiveUse(ManualUsageKey(plan), [], replacement, manual: true);
             if (use != ArchiveUse.None) return use;
-            if (plan.Key.Provider == DownloadStore.Itch)
-            {
-                foreach (var job in _jobs.Where(job => !CanRemoveHistory(job) && job.Itch?.LocalSource != null))
-                {
-                    var source = job.Itch!.LocalSource!;
-                    if (StoreInstallPathHelper.TryResolveStoredPath(source.Path, out var path, _itchDataRoot ?? AppPaths.DataRoot) &&
-                        plan.Files.Any(file => FileSystemPathIdentity.Equals(path, Path.Combine(plan.Root, file.Name)) ||
-                            file.Current is { } stamp && stamp.Identity.Inode == source.Inode && stamp.Size == source.Length &&
-                            stamp.ChangeSeconds == source.ChangeSeconds && stamp.ChangeNanoseconds == source.ChangeNanoseconds &&
-                            stamp.WriteSeconds == source.WriteSeconds && stamp.WriteNanoseconds == source.WriteNanoseconds))
-                        return SourceUse(job);
-                }
-            }
-            var files = plan.Files.Select(file => Path.Combine(plan.Root, plan.Directory, file.Name)).ToArray();
-            foreach (var job in _jobs.Where(job => !CanRemoveHistory(job) && job.LocalArchive?.External != null))
-            {
-                var external = job.LocalArchive!.External!;
-                if (external.Identities?.Any(identity => plan.Files.Any(file => file.Current is { } actual &&
-                    ArchiveFileEvidence.SameEntry(identity, actual.Identity, ArchiveBinding.Remounted))) == true)
-                    return SourceUse(job);
-                if (!StoreInstallPathHelper.TryResolveStoredPath(external.Entry, out var entry, _itchDataRoot ?? AppPaths.DataRoot))
-                    continue;
-                var directory = Path.GetDirectoryName(entry)!;
-                if (files.Any(path => FileSystemPathIdentity.Equals(path, entry)) ||
-                    job.Platform == "windows" && InstallerPartNames.MatchCompanions(Path.GetFileName(entry), files
-                        .Where(path => FileSystemPathIdentity.Equals(directory, Path.GetDirectoryName(path)))
-                        .Select(Path.GetFileName).OfType<string>().ToArray()).Length != 0)
-                    return SourceUse(job);
-            }
-            return ArchiveUse.None;
+            return ExternalSourceUse(plan.Files.Select(file => (Path.Combine(plan.Root, plan.Directory, file.Name), file.Current)).ToArray(), plan.Key.Provider == DownloadStore.Itch);
+        }
+    }
+
+    private ArchiveUse ExternalSourceUse((string Path, LinuxFileSystemHelper.FileStamp? Stamp)[] files, bool includeItch = true)
+    {
+        foreach (var job in _jobs.Where(job => includeItch && !CanRemoveHistory(job) && job.Itch?.LocalSource != null))
+        {
+            var source = job.Itch!.LocalSource!;
+            if (StoreInstallPathHelper.TryResolveStoredPath(source.Path, out var path, _itchDataRoot ?? AppPaths.DataRoot) &&
+                files.Any(file => FileSystemPathIdentity.Equals(path, file.Path) ||
+                    file.Stamp is { } stamp && stamp.Identity.Inode == source.Inode && stamp.Size == source.Length &&
+                    stamp.ChangeSeconds == source.ChangeSeconds && stamp.ChangeNanoseconds == source.ChangeNanoseconds &&
+                    stamp.WriteSeconds == source.WriteSeconds && stamp.WriteNanoseconds == source.WriteNanoseconds))
+                return SourceUse(job);
+        }
+        foreach (var job in _jobs.Where(job => !CanRemoveHistory(job) && job.LocalArchive?.External != null))
+        {
+            var external = job.LocalArchive!.External!;
+            if (external.Identities?.Any(identity => files.Any(file => file.Stamp is { } actual &&
+                ArchiveFileEvidence.SameEntry(identity, actual.Identity, ArchiveBinding.Remounted))) == true)
+                return SourceUse(job);
+            if (!StoreInstallPathHelper.TryResolveStoredPath(external.Entry, out var entry, _itchDataRoot ?? AppPaths.DataRoot))
+                continue;
+            var directory = Path.GetDirectoryName(entry)!;
+            if (files.Any(file => FileSystemPathIdentity.Equals(file.Path, entry)) ||
+                job.Platform == "windows" && InstallerPartNames.MatchCompanions(Path.GetFileName(entry), files
+                    .Where(file => FileSystemPathIdentity.Equals(directory, Path.GetDirectoryName(file.Path)))
+                    .Select(file => Path.GetFileName(file.Path)).ToArray()).Length != 0)
+                return SourceUse(job);
+        }
+        return ArchiveUse.None;
+    }
+
+    internal IDisposable? ReserveLocalTransfer(LocalTransferKind kind, string root, string? archive,
+        (string Path, LinuxFileSystemHelper.FileStamp Stamp)[] files)
+    {
+        lock (_gate)
+        {
+            if (!_loaded || _persistenceFailed || _stopping ||
+                ExternalSourceUse(files.Select(file => (Path.Combine(root, file.Path), (LinuxFileSystemHelper.FileStamp?)file.Stamp)).ToArray()) != ArchiveUse.None)
+                return null;
+            // The provider writer lease serializes publication/cleanup. Only
+            // actual source consumers and an executing installation need the
+            // queue reservation here. Unresolved legacy GOG jobs still need
+            // their confirmed archive until they have an executable plan.
+            if (kind == LocalTransferKind.Gog && (archive == null || files.Any(file => IsGogArchiveSourceInUse(archive,
+                    Path.GetDirectoryName(file.Path) is { Length: > 0 } dir ? dir : ".")) ||
+                _jobs.Any(job => job.Store == DownloadStore.Gog && !CanRemoveHistory(job) &&
+                    job.GogPlan == null && (job.ArchiveTarget == null ||
+                        job.ArchiveTarget.Identity?.StartsWith("v1:" + archive + ":", StringComparison.Ordinal) == true))))
+                return null;
+            return TryBeginExclusiveInstallAccess(null);
         }
     }
 

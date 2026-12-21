@@ -66,7 +66,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ### Changed
 
 - Automatically remove superseded GOG installers after their verified replacements are saved in the archive, including archive-only downloads and DLCs. The optional imported-installer setting applies to future verified imports.
-- Register local Linux and Windows installers, including multipart packages and patches, in the game archive from their existing folders.
+- Add local Linux and Windows installers, including multipart packages and patches, directly to the game archive. Register files in place, copy external installers while keeping the originals, or move unbound and ignored installers from a confirmed provider archive. Resume interrupted imports without creating duplicate packages.
 - Decide whether to continue installing GOG add-ons when Retromind cannot verify their dependency on a skipped add-on. The decision applies to the selected installer versions in that job.
 - Prepare and install GOG games and their installed add-ons together from the Download Manager. Resume partial updates from their confirmed components after a restart, retry individual installers offline and review skipped or cancelled add-ons in the download history.
 - Resume a single GOG add-on installation from the game archive in the Download Manager after an interruption. If saving the library fails after the installer succeeds, save the result again without rerunning the installer.

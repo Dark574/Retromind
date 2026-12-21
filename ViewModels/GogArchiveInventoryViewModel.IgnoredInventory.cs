@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -72,6 +73,87 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand OpenIgnoredFolder { get; private set; } = null!;
     public IAsyncRelayCommand IgnoreArchiveFinding { get; private set; } = null!;
     public IAsyncRelayCommand IgnoreProductFinding { get; private set; } = null!;
+    public IAsyncRelayCommand TransferIgnoredSelection { get; private set; } = null!;
+    public IAsyncRelayCommand TransferArchiveFinding { get; private set; } = null!;
+    public IAsyncRelayCommand TransferProductFinding { get; private set; } = null!;
+    private Func<string[], Task>? _transferLocal;
+    internal void ConfigureLocalTransfer(Func<string[], Task> open)
+    {
+        _transferLocal = open;
+        RefreshIgnoredCommands();
+    }
+    public string TransferSelectedLabel => LocalArchiveStrings.Get("TransferSelected");
+    private bool CanTransferFinding(ArchiveFindingRow? row) => _transferLocal != null && CanIgnoreFinding(row);
+    private bool CanTransferIgnored => _transferLocal != null && !_disposed && !IsTargetLocked && IsIgnoredPage &&
+        _ignoredInventory?.Manifest?.Root != null && _selectedIgnoredRows.Count > 0 &&
+        _selectedIgnoredRows.All(row => !row.Evidence.Conflict && !row.Evidence.ReceiptUncertain &&
+            row.Evidence.Parts.All(part => part.Stamp != null && part.Links == 1));
+
+    private async Task TransferFindingAsync(ArchiveFindingRow? row)
+    {
+        if (!CanTransferFinding(row) || row?.Finding is not { } finding || _manifest?.Root is not { } root) return;
+        var paths = (finding.Installer?.Parts ?? [finding.Path]).Select(path => Path.Combine(root, path)).ToArray();
+        await _transferLocal!(paths);
+    }
+
+    private async Task TransferIgnoredAsync()
+    {
+        if (!CanTransferIgnored || _ignoredInventory?.Manifest?.Root is not { } root) return;
+        var paths = _selectedIgnoredRows.SelectMany(row => row.Evidence.Entry.Files.Select(name =>
+            Path.Combine(root, row.Evidence.Entry.Directory, name))).Distinct(StringComparer.Ordinal).ToArray();
+        await _transferLocal!(paths);
+    }
+
+    internal async Task RefreshTransferredGogPathsAsync(IReadOnlySet<string> paths)
+    {
+        if (_disposed || paths.Count == 0 || _manifest is not { } previous || ConfirmedSelectionFor(Root) is not { } selection)
+            return;
+        try
+        {
+            var result = await _manifestStore.ReadAfterLocalTransferAsync(selection, CancellationToken.None);
+            if (_disposed || result.Snapshot is not { } latest || latest.ArchiveId != previous.ArchiveId ||
+                latest.DirectoryIdentity != previous.DirectoryIdentity || selection != ConfirmedSelectionFor(Root)) return;
+            var references = previous.IgnoredImports.Where(entry => entry.Files.Any(name => paths.Contains(
+                entry.Directory == "." ? name : entry.Directory + "/" + name))).Select(entry => entry.Reference).ToHashSet();
+            references.UnionWith(_allImportRows.Where(row => row.Installer is { } installer &&
+                installer.Files.Any(name => paths.Contains(installer.Reference.Directory == "." ? name :
+                    installer.Reference.Directory + "/" + name))).Select(row => row.Installer!.Reference));
+            ApplyIgnoredMutation(previous, result, references, true, paths);
+            if (IsIgnoredPage && !ApplyTransferredIgnoredRows(previous, latest, paths))
+                await LoadIgnoredInventoryAsync(CancellationToken.None);
+            // ApplyIgnoredMutation already removes affected findings and marks
+            // the affected scopes. The store persisted a targeted refresh.
+            // Revalidating all previous local-check directories here would
+            // turn one transfer into an archive-wide filesystem check.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            OverviewStatus = LocalArchiveStrings.Get("RegisteredRefresh");
+        }
+    }
+    private bool ApplyTransferredIgnoredRows(GogArchiveManifestSnapshot previous, GogArchiveManifestSnapshot latest,
+        IReadOnlySet<string> paths)
+    {
+        if (_ignoredInventory is not { Manifest: { } observed } inventory ||
+            observed.ArchiveId != previous.ArchiveId || observed.PrimaryIdentity != previous.PrimaryIdentity)
+            return false;
+        var rows = inventory.Rows.Select(row =>
+        {
+            var members = row.Entry.Files.Where(name => !paths.Contains(
+                row.Entry.Directory == "." ? name : row.Entry.Directory + "/" + name)).ToImmutableArray();
+            return row with { Entry = row.Entry with { Files = members },
+                Parts = row.Parts.Where(part => members.Contains(part.Name, StringComparer.Ordinal)).ToArray() };
+        }).Where(row => !row.Entry.Files.IsEmpty).ToDictionary(row => row.Entry.Reference);
+        if (rows.Count != latest.IgnoredImports.Length || latest.IgnoredImports.Any(entry =>
+            !rows.TryGetValue(entry.Reference, out var row) || !row.Entry.Files.SequenceEqual(entry.Files)))
+            return false;
+        var selected = _selectedIgnoredRows.Select(row => row.Evidence.Entry.Reference).ToHashSet();
+        SetIgnoredInventory(new(inventory.Status, latest, latest.IgnoredImports.Select(entry => rows[entry.Reference]).ToArray()));
+        SetIgnoredSelection(_allIgnoredRows.Where(row => selected.Contains(row.Evidence.Entry.Reference)));
+        IgnoredStatus = LocalArchiveStrings.Get("Registered");
+        return true;
+    }
+
     public IRelayCommand SelectAllIgnored { get; private set; } = null!;
     public IRelayCommand ClearIgnoredSelection { get; private set; } = null!;
     public IRelayCommand<string> SortIgnored { get; private set; } = null!;
@@ -115,6 +197,9 @@ public sealed partial class GogArchiveInventoryViewModel
             OnPropertyChanged(nameof(IgnoredStateHeader));
             FilterIgnoredRows();
         }, _ => !IsTargetLocked);
+        TransferIgnoredSelection = new AsyncRelayCommand(TransferIgnoredAsync, () => CanTransferIgnored);
+        TransferArchiveFinding = new AsyncRelayCommand(() => TransferFindingAsync(SelectedArchiveFinding), () => CanTransferFinding(SelectedArchiveFinding));
+        TransferProductFinding = new AsyncRelayCommand(() => TransferFindingAsync(SelectedProductFinding), () => CanTransferFinding(SelectedProductFinding));
         IgnoreArchiveFinding = new AsyncRelayCommand(ct => IgnoreFindingAsync(SelectedArchiveFinding, ct), () => CanIgnoreFinding(SelectedArchiveFinding));
         IgnoreProductFinding = new AsyncRelayCommand(ct => IgnoreFindingAsync(SelectedProductFinding, ct), () => CanIgnoreFinding(SelectedProductFinding));
     }
@@ -147,6 +232,9 @@ public sealed partial class GogArchiveInventoryViewModel
         SortIgnored?.NotifyCanExecuteChanged();
         IgnoreArchiveFinding?.NotifyCanExecuteChanged();
         IgnoreProductFinding?.NotifyCanExecuteChanged();
+        TransferIgnoredSelection?.NotifyCanExecuteChanged();
+        TransferArchiveFinding?.NotifyCanExecuteChanged();
+        TransferProductFinding?.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanIgnoreArchiveFinding));
         OnPropertyChanged(nameof(CanIgnoreProductFinding));
         BackToArchive?.NotifyCanExecuteChanged();

@@ -161,6 +161,40 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
+    internal async Task RefreshImportedLocalPackagesAsync(IReadOnlyList<LocalArchiveImportResult> results)
+    {
+        if (_disposed || _localStore is not { } create || results.Count == 0) return;
+        if (_localCatalog == null || _localStock == null || _localLoading || _localBusy)
+        {
+            await LoadLocalArchiveAsync();
+            return;
+        }
+        try
+        {
+            var store = create();
+            var catalog = await store.CatalogAsync();
+            if (catalog == null || catalog.Manifest.Archive != _localCatalog.Manifest.Archive)
+            {
+                await LoadLocalArchiveAsync();
+                return;
+            }
+            var states = _localStock.Files.ToDictionary(StringComparer.Ordinal);
+            foreach (var result in results)
+            {
+                var package = catalog.Index.Products[result.Product].Packages.Single(p => p.Id == result.Package);
+                var stock = await store.CheckStockAsync(catalog, package);
+                foreach (var (path, state) in stock.Files) states[path] = state;
+            }
+            if (_disposed) return;
+            _localCatalog = catalog;
+            _localStock = new(states);
+            UpdateLocalProducts(results.Select(result => result.Product).Distinct().ToArray());
+            RebuildGameArchiveRows();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { await LoadLocalArchiveAsync(); }
+    }
+
     internal async Task LoadLocalArchiveAsync(bool checkStock = false)
     {
         if (_disposed || _localBusy || _localStore is not { } store) return;

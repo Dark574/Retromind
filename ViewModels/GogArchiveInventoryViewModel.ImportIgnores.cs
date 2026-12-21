@@ -105,14 +105,19 @@ public sealed partial class GogArchiveInventoryViewModel
         finally { IsPackageBusy = false; }
     }
     private void ApplyIgnoredMutation(GogArchiveManifestSnapshot expected, GogArchiveManifestWriteResult result,
-        IReadOnlySet<GogArchiveInstallerReference> references, bool remove)
+        IReadOnlySet<GogArchiveInstallerReference> references, bool remove, IReadOnlySet<string>? transferred = null)
     {
         var latest = result.Snapshot!;
         if (_importPreview is { } preview && preview.Manifest.ArchiveId == expected.ArchiveId &&
             preview.Manifest.PrimaryIdentity == expected.PrimaryIdentity)
         {
             var restored = new List<ImportRow>();
-            if (remove)
+            if (transferred != null)
+            {
+                foreach (var reference in references) _ignoredDrafts.Remove(reference);
+                _allImportRows = _allImportRows.Where(row => row.Installer == null || !references.Contains(row.Installer.Reference)).ToArray();
+            }
+            else if (remove)
             {
                 foreach (var reference in references)
                     if (_ignoredDrafts.Remove(reference, out var draft))
@@ -133,7 +138,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     row.Installer == null || !references.Contains(row.Installer.Reference)).ToArray();
             }
             _importPreview = preview with { Manifest = latest, Rows = preview.Rows
-                .Where(row => remove || row.Installer == null || !references.Contains(row.Installer.Reference))
+                .Where(row => remove && transferred == null || row.Installer == null || !references.Contains(row.Installer.Reference))
                 .Concat(restored.Select(row => row.Evidence)).ToArray() };
         }
         else
@@ -147,7 +152,7 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshIgnoredCounter();
         UpdateIgnoredImportRows(latest);
         FilterImportRows();
-        ImportStatus = remove
+        ImportStatus = transferred != null ? LocalArchiveStrings.Get("Registered") : remove
             ? Format("Import.IgnoreRemoved", "Removed {0} exclusions. Find folder suggestions to evaluate restored entries again.", references.Count)
             : Format("Import.IgnoreSaved", "Ignored {0} entries in this archive.", references.Count);
 
@@ -162,7 +167,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 _knownUpdates = knownUpdates with { Overview = _overview };
             var entries = remove ? expected.IgnoredImports : latest.IgnoredImports;
             var changed = entries.Where(entry => references.Contains(entry.Reference)).ToArray();
-            var folders = changed.Select(entry => entry.Directory).ToHashSet(StringComparer.Ordinal);
+            var folders = (transferred == null ? changed.Select(entry => entry.Directory) : transferred.Select(RelativeParent)).ToHashSet(StringComparer.Ordinal);
             if (_cleanupPreview is { } cleanup)
             {
                 _cleanupPreview = cleanup with { Overview = _overview,
@@ -171,7 +176,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 _removalIndex = Task.Run(() => new GogArchiveManifestStore.RemovalIndex(updated));
                 OnPropertyChanged(nameof(InstallerPresence));
             }
-            var paths = changed.SelectMany(entry => entry.Files.Select(name =>
+            var paths = transferred ?? changed.SelectMany(entry => entry.Files.Select(name =>
                 entry.Directory == "." ? name : entry.Directory + "/" + name)).ToHashSet(StringComparer.Ordinal);
             var retainedLocal = _storedChecks.Local;
             if (retainedLocal == null && LatestLocalAttempt?.Observation is { } prior)
@@ -195,7 +200,7 @@ public sealed partial class GogArchiveInventoryViewModel
                         if (observed.Directories.TryGetValue(folder, out var directory))
                             affected.UnionWith(directory.Products);
                 var findings = local.Findings;
-                if (!remove)
+                if (!remove || transferred != null)
                 {
                     findings = findings.Where(finding => finding.Kind != GogArchiveLocalFindingKind.InstallerCandidate ||
                         !(finding.Installer?.Parts ?? [finding.Path]).Any(paths.Contains)).ToArray();

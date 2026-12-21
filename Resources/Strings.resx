@@ -5062,7 +5062,7 @@ Destination
   <data name="Downloads.Gog.ConfirmUnknown" xml:space="preserve"><value>Continue installing add-ons? Retromind could not verify whether the add-ons below require {0}. Installation or gameplay may fail.</value></data>
   <data name="LocalArchive.Add" xml:space="preserve"><value>Add local installer…</value></data>
   <data name="LocalArchive.NewProduct" xml:space="preserve"><value>Create a local game</value></data>
-  <data name="LocalArchive.LocationHint" xml:space="preserve"><value>Put the installer in the “Lokal” folder of your game archive. You can use your own subfolders. Retromind registers the files where they are.</value></data>
+  <data name="LocalArchive.LocationHint" xml:space="preserve"><value>Choose an installer from your files or from the game archive.</value></data>
   <data name="LocalArchive.OpenFolder" xml:space="preserve"><value>Open archive folder</value></data>
   <data name="LocalArchive.Refresh" xml:space="preserve"><value>Refresh</value></data>
   <data name="LocalArchive.Product" xml:space="preserve"><value>Game</value></data>
@@ -5077,7 +5077,7 @@ Destination
   <data name="LocalArchive.PickParts" xml:space="preserve"><value>Add files…</value></data>
   <data name="LocalArchive.Platform" xml:space="preserve"><value>Detected platform</value></data>
   <data name="LocalArchive.ConfirmParts" xml:space="preserve"><value>I confirm that the selected files make up the complete package.</value></data>
-  <data name="LocalArchive.Register" xml:space="preserve"><value>Add</value></data>
+  <data name="LocalArchive.Register" xml:space="preserve"><value>Register</value></data>
   <data name="LocalArchive.Close" xml:space="preserve"><value>Close</value></data>
   <data name="LocalArchive.CancelImport" xml:space="preserve"><value>Cancel import</value></data>
   <data name="LocalArchive.MainGame" xml:space="preserve"><value>Main game</value></data>
@@ -5792,4 +5792,23 @@ The files and existing assignments remain in place.</value>
   <data name="GogArchive.Ignored.MissingSingle" xml:space="preserve">
     <value>{0:N0} missing</value>
   </data>
+  <data name="LocalArchive.CopyRegister" xml:space="preserve"><value>Copy and add</value></data>
+  <data name="LocalArchive.MoveRegister" xml:space="preserve"><value>Move and add</value></data>
+  <data name="LocalArchive.RegisterHint" xml:space="preserve"><value>The files will be registered at their current location.</value></data>
+  <data name="LocalArchive.CopyHint" xml:space="preserve"><value>The files will be copied into the local archive. The originals will remain in place.</value></data>
+  <data name="LocalArchive.MoveGogHint" xml:space="preserve"><value>The files will be moved from the GOG archive into the local archive. Existing ignores for the transferred files will then be removed.</value></data>
+  <data name="LocalArchive.MoveItchHint" xml:space="preserve"><value>The files will be moved from the itch.io archive into the local archive.</value></data>
+  <data name="LocalArchive.TargetFolder" xml:space="preserve"><value>Destination folder within the local archive</value></data>
+  <data name="LocalArchive.ChooseTarget" xml:space="preserve"><value>Choose parent folder …</value></data>
+  <data name="LocalArchive.TargetExists" xml:space="preserve"><value>The destination already exists. Choose a different destination folder.</value></data>
+  <data name="LocalArchive.PendingTransfer" xml:space="preserve"><value>An interrupted import is waiting to be resumed.</value></data>
+  <data name="LocalArchive.ResumeTransfer" xml:space="preserve"><value>Resume import</value></data>
+  <data name="LocalArchive.SelectOneInstaller" xml:space="preserve"><value>Select exactly one installer and its associated parts.</value></data>
+  <data name="LocalArchive.TransferSelected" xml:space="preserve"><value>Move to local archive …</value></data>
+  <data name="LocalArchive.ReturnTransfer" xml:space="preserve"><value>Return files</value></data>
+  <data name="LocalArchive.Returned" xml:space="preserve"><value>The import was rolled back.</value></data>
+  <data name="LocalArchive.InsufficientSpace" xml:space="preserve"><value>There is insufficient free space in the local archive for the copy.</value></data>
+  <data name="LocalArchive.TransferFailed" xml:space="preserve"><value>The import could not be completed.</value></data>
+  <data name="LocalArchive.PendingRegistered" xml:space="preserve"><value>The local package has been saved. The import still needs to be finalized.</value></data>
+  <data name="LocalArchive.PendingReturn" xml:space="preserve"><value>Returning the files was interrupted. Select Return files to continue.</value></data>
 </root>
