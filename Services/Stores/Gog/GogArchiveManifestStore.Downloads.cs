@@ -57,7 +57,7 @@ internal sealed partial class GogArchiveManifestStore
     }
 
     private static IEnumerable<(string Sha256, long Size)> ByteEvidence(GogArchivePackageReceipt value) => value.Files
-        .Select(part => (part.Sha256, part.Size))
+        .Select(part => (Sha256: part.Sha256.ToUpperInvariant(), part.Size))
         .OrderBy(part => part.Sha256, StringComparer.Ordinal).ThenBy(part => part.Size);
 
     // Inform the installation dialog using existing archive metadata. Installation still verifies the payload.
@@ -125,7 +125,8 @@ internal sealed partial class GogArchiveManifestStore
             receipt.Evidence == GogArchiveReceiptEvidence.Provider && receipt.Platform == order.Platform &&
             receipt.Language == order.Language && IncludesInstaller(snapshot.Assignments, assignment,
                 receipt.SourceDirectory, receipt.Files.Select(file => file.RelativePath))).ToArray();
-        if (order.Generations.All(id => variant.Any(receipt => receipt.GenerationId == id))) return;
+        if (order.Generations.All(id => variant.Any(receipt => receipt.GenerationId == id)) &&
+            (order.Predecessor == null || variant.Any(receipt => GogArchivePredecessor.From(receipt) == order.Predecessor))) return;
         // A selected game update may have already published this exact offer and
         // retired the predecessor before the independent archive order starts.
         // The normal publication/reuse path still verifies that package; a stale
@@ -597,9 +598,9 @@ internal sealed partial class GogArchiveManifestStore
             var tips = variant.Where(candidate => !candidate.IsFullyRemoved && !replaced.Contains(candidate.GenerationId)).Take(2).ToArray();
             if (tips is not [var previous] || previous.HasRemoval || previous.Pending != null ||
                 previous.Origin is not (GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Adopted) ||
-                !published.IsReplacementFor(previous) || KnownNonNewerVersion(published, previous) ||
-                !HasNewerVersion(published, previous) ||
+                !published.IsReplacementFor(previous) || !HasOrderedReplacement(published, previous) ||
                 order != null && !order.Generations.Contains(previous.GenerationId) ||
+                order?.Predecessor is { } pinned && pinned != GogArchivePredecessor.From(previous) ||
                 !IncludesInstaller(snapshot.Assignments, assignment, previous.SourceDirectory,
                     previous.Files.Select(part => part.RelativePath)))
                 return published;
@@ -612,7 +613,7 @@ internal sealed partial class GogArchiveManifestStore
                 return linked;
             var imported = order != null ? order.ImportedCleanupConsent : installAuthorization?.ImportedCleanupConsent;
             var approvedImport = previous.Origin == GogArchiveReceiptOrigin.Adopted ?
-                CaptureImportedCleanup(archive, destination.Settings, published, [previous], imported) : null;
+                CaptureImportedCleanup(archive, destination.Settings, previous, imported) : null;
             if (previous.Origin == GogArchiveReceiptOrigin.Adopted && approvedImport == null)
                 return linked;
             return linked with

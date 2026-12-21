@@ -5,7 +5,6 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Retromind.Helpers;
 using Retromind.Models;
-using Retromind.Services.ArchiveRemoval;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -42,14 +41,14 @@ internal sealed partial class GogArchiveManifestStore
         suppressions == null || receipt.Files.Any(part => IsInstallerEntry(part.RelativePath) &&
             suppressions.Entries.ContainsKey(new(receipt.Assignment.ProductId, new(receipt.SourceDirectory, part.RelativePath))));
 
+    // Called after the shared replacement, suppression and file ownership checks.
     private static bool TryGetImportedCleanup(DownloadSettings selection, GogArchiveOverview overview, GogArchivePackageReceipt previous,
-        GogArchivePackageReceipt replacement, ArchiveFileReferences references, CleanupSuppressions? suppressions, out Guid granted)
+        GogArchivePackageReceipt replacement, out Guid granted)
     {
         granted = default;
         if (selection.ConfirmedGogImportedCleanupConsent is not { } consent || replacement.ImportedCleanupConsent != consent ||
             previous.ImportCleanupConsent != consent || previous.Cleanup is { } progress && progress.ImportedConsent != consent ||
-            !IsVerifiedImport(previous) || !HasNewerVersion(replacement, previous) || IsSuppressed(previous, suppressions) ||
-            ReplacementConflict(overview, references, previous, replacement) != null)
+            !IsVerifiedImport(previous))
             return false;
         var entry = previous.Files.Single(part => IsInstallerEntry(part.RelativePath));
         if (overview.Manifest.Assignments.FirstOrDefault(a => a.ProductId == previous.Assignment.ProductId) is not { } assignment ||
@@ -59,24 +58,21 @@ internal sealed partial class GogArchiveManifestStore
         return true;
     }
 
-    private static Guid? CaptureImportedCleanup(Archive archive, DownloadSettings settings, GogArchivePackageReceipt replacement,
-        GogArchivePackageReceipt[] predecessors, Guid? importedConsent) =>
+    private static Guid? CaptureImportedCleanup(Archive archive, DownloadSettings settings, GogArchivePackageReceipt previous,
+        Guid? importedConsent) =>
         importedConsent != null && importedConsent == settings.ConfirmedGogImportedCleanupConsent &&
-        predecessors is [var previous] && previous.ImportCleanupConsent == importedConsent && IsVerifiedImport(previous) &&
-        HasNewerVersion(replacement, previous) && !IsSuppressed(previous, ReadCleanupSuppressions(archive)) ? importedConsent : null;
+        previous.ImportCleanupConsent == importedConsent && IsVerifiedImport(previous) &&
+        !IsSuppressed(previous, ReadCleanupSuppressions(archive)) ? importedConsent : null;
 
-    private static bool HasNewerVersion(GogArchivePackageReceipt current, GogArchivePackageReceipt previous) =>
-        ComparePublicationVersions(current.VersionLabel, previous.VersionLabel) > 0;
-
-    private static bool KnownNonNewerVersion(GogArchivePackageReceipt current, GogArchivePackageReceipt previous) =>
-        current.Files.Select(f => (f.Size, f.Sha256.ToUpperInvariant())).Order()
-            .SequenceEqual(previous.Files.Select(f => (f.Size, f.Sha256.ToUpperInvariant())).Order()) || !HasNewerVersion(current, previous);
+    private static bool HasOrderedReplacement(GogArchivePackageReceipt current, GogArchivePackageReceipt previous) =>
+        ComparePublicationVersions(current.VersionLabel, previous.VersionLabel) > 0 &&
+        !ByteEvidence(current).SequenceEqual(ByteEvidence(previous));
 
     // Recognize ordered numeric versions and common, consistently formatted
     // GOG build labels. Different release channels and opaque labels are ambiguous.
     private static int? ComparePublicationVersions(string? current, string? previous)
     {
-        const string pattern = @"\A(?<prefix>v|alpha[ _]|beta[ _])?(?<number>[0-9]+(?:\.[0-9]+){0,3})(?<letter>[a-z])?(?:(?<format>-p| r)(?<build>[0-9]+))?\z";
+        const string pattern = @"\A(?<prefix>v|alpha[ _]|beta[ _])?(?<number>[0-9]+(?:\.[0-9]+){0,3})(?<letter>[a-z])?(?:(?<format>-p| r| GOG v)(?<build>[0-9]+)|(?<metadata>\+[0-9a-zA-Z._-]+))?\z";
         var newer = Regex.Match(current ?? "", pattern, RegexOptions.CultureInvariant);
         var older = Regex.Match(previous ?? "", pattern, RegexOptions.CultureInvariant);
         if (!newer.Success || !older.Success || newer.Groups["prefix"].Value != older.Groups["prefix"].Value)
@@ -93,6 +89,10 @@ internal sealed partial class GogArchiveManifestStore
         if (newer.Groups["letter"].Success != older.Groups["letter"].Success) return null;
         order = string.CompareOrdinal(newer.Groups["letter"].Value, older.Groups["letter"].Value);
         if (order != 0) return order;
+        // A provider can publish another build of the same version or roll it
+        // back. Opaque build metadata cannot establish the direction.
+        if (newer.Groups["metadata"].Success || older.Groups["metadata"].Success)
+            return newer.Groups["metadata"].Value == older.Groups["metadata"].Value ? 0 : null;
         if (!newer.Groups["build"].Success && !older.Groups["build"].Success) return 0;
         if (newer.Groups["format"].Value != older.Groups["format"].Value) return null;
         return long.TryParse(newer.Groups["build"].Value, out var newerBuild) &&

@@ -82,6 +82,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RemovalUsageChanged() => Dispatcher.UIThread.Post(() =>
     {
         if (_disposed || IsTargetLocked || _removal == null || _removalQueue == null) return;
+        OnPropertyChanged(nameof(SelectedCleanupDetails));
         if (_removalQueue.GetRemovalUse(_removal) != _removal.Use || _removal.Block == ArchiveBusy)
         {
             ResetRemoval();
@@ -156,6 +157,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void NotifyRemoval()
     {
+        OnPropertyChanged(nameof(SelectedCleanupDetails));
         OnPropertyChanged(nameof(CanRetryCleanup));
         OnPropertyChanged(nameof(RetryCleanupLabel));
         RetryCleanup.NotifyCanExecuteChanged();

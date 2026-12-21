@@ -430,7 +430,8 @@ public sealed partial class GogArchiveInventory
 
             var plan = new GogArchiveUpdatePlan(overview.Manifest.ArchiveId!, id, parent, assignment?.RelativePath,
                 BuildOffer(), (prior.Length == 0 ? historical : prior.Select(receipt => receipt.GenerationId)).ToImmutableArray(), prior.Length == 0
-                    ? GogArchivePlanKind.ArchiveCurrentOffer : GogArchivePlanKind.ReplaceDifferentPackage);
+                    ? GogArchivePlanKind.ArchiveCurrentOffer : GogArchivePlanKind.ReplaceDifferentPackage,
+                prior is [var predecessor] ? GogArchivePredecessor.From(predecessor) : null);
             return Result(prior.Length == 0 ? GogArchiveUpdateStatus.OfferWithoutReceipt : GogArchiveUpdateStatus.UpdateAvailable, plan)
                 with { ObservedOffer = plan.Offer, Problem = prior.Length == 0 ? new(GogArchiveCheckIssue.MissingReceipt) : null };
 

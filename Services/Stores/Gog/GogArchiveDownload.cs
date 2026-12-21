@@ -40,7 +40,8 @@ internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, Archiv
 internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Account, GogArchiveProduct Product,
     GogArchiveProduct? BaseProduct, string RelativeDirectory, GogInstallPlatform Platform, string Language, string GroupId,
     string ProviderRevision, ImmutableArray<string> Generations, GogArchiveDownloadReason Reason, Guid? CleanupConsent = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ImportedCleanupConsent = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ImportedCleanupConsent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogArchivePredecessor? Predecessor = null)
 {
     internal bool IsValid => Target is { IsConfirmed: true, IsValid: true } && IsDigest(Account) &&
         Product != null && GogInstallService.IsArchiveProductId(Product.Id) && ValidTitle(Product.Title) &&
@@ -53,6 +54,8 @@ internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Accoun
         IsDigest(ProviderRevision) && Enum.IsDefined(Reason) && !Generations.IsDefault &&
         Generations.Length <= 128 && Generations.All(IsDigest) &&
         CleanupConsent != Guid.Empty && (!PinsPredecessors || Generations.Length != 0) &&
+        (Predecessor == null || PinsPredecessors && Generations.Contains(Predecessor.GenerationId) &&
+            IsDigest(Predecessor.PackageRevision) && IsDigest(Predecessor.PayloadRevision)) &&
         (CleanupConsent == null || Reason == GogArchiveDownloadReason.UpdateVariant) &&
         (ImportedCleanupConsent == null || ImportedCleanupConsent != Guid.Empty && CleanupConsent != null &&
             Reason == GogArchiveDownloadReason.UpdateVariant);

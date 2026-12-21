@@ -105,12 +105,20 @@ public sealed partial class GogArchiveDownloadTests
         checkedAt = Assert.Single(cache.ReadOffers(target, new HashSet<string> { product }),
             offer => offer.Platform == GogInstallPlatform.Linux).AttemptedAt;
         Assert.Equal(previous.GenerationId, Assert.Single(planned.Generations));
+        Assert.Equal(GogArchivePredecessor.From(previous), planned.Predecessor);
 
         Assert.Equal(settings.GogCleanupConsent, planned.CleanupConsent);
         if (historicalPickerJob)
-            planned = planned with { Reason = GogArchiveDownloadReason.ArchiveOffer, CleanupConsent = null };
+            planned = planned with { Reason = GogArchiveDownloadReason.ArchiveOffer, CleanupConsent = null, Predecessor = null };
 
         var execution = Execution(settings, planned);
+        using (var queue = new DownloadQueueStore(root.GetPath("f13-queue.json")))
+        {
+            queue.Load();
+            queue.Save([execution.Job]);
+        }
+        using (var queue = new DownloadQueueStore(root.GetPath("f13-queue.json")))
+            Assert.Equal(planned.Predecessor, Assert.Single(queue.Load().Jobs).ArchiveDownload!.Predecessor);
         var result = await downloader.DownloadAsync(execution, product, GogInstallPlatform.Linux, null, null, default);
         Assert.Equal(DownloadState.Completed, result.State);
         var overview = await store.LoadOverviewAsync(settings);
@@ -138,7 +146,7 @@ public sealed partial class GogArchiveDownloadTests
             using var previewReads = new GogArchiveManifestTests.OpenMonitor([oldPath, currentPath]);
             var preview = await store.PreviewReviewedCleanupAsync(settings, default);
             var row = Assert.Single(preview.Rows, item => item.Previous.GenerationId == previous.GenerationId);
-            Assert.Equal(GogArchiveCleanupReason.NoReplacement, row.Reason);
+            Assert.Equal(GogArchiveCleanupReason.UnlinkedReplacement, row.Reason);
             Assert.False(previewReads.HasActivity());
             Assert.Empty((await store.LoadOverviewAsync(settings)).Receipts.Single(receipt => receipt.GenerationId == current.GenerationId).Replaces);
         }
@@ -256,7 +264,7 @@ public sealed partial class GogArchiveDownloadTests
             cache.RecordOffers(GogArchiveTarget.Capture(settings), offers.Overview.CheckBinding!,
                 api.Inventory.ArchiveAccount(offers.Comparison.AccountGeneration)!,
                 [oldOffer with { Revision = new string('A', 64) }]);
-            plan = plan with { Reason = GogArchiveDownloadReason.ArchiveOffer };
+            plan = plan with { Reason = GogArchiveDownloadReason.ArchiveOffer, Predecessor = null };
         }
         var result = await downloader.DownloadAsync(Execution(settings, plan), product, GogInstallPlatform.Linux, null, null, default);
         Assert.Equal(DownloadState.Completed, result.State);

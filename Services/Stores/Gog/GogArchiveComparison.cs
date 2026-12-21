@@ -76,7 +76,8 @@ internal sealed record GogArchiveOfferPart(string Name, long Size, string Md5);
 internal sealed record GogArchiveOffer(GogInstallPlatform Platform, string Language, string? GroupId,
     string VersionLabel, ImmutableArray<GogArchiveOfferPart> Files);
 internal sealed record GogArchiveUpdatePlan(string ArchiveId, string ProductId, string? BaseProductId,
-    string? RelativeDirectory, GogArchiveOffer Offer, ImmutableArray<string> GenerationIds, GogArchivePlanKind Kind);
+    string? RelativeDirectory, GogArchiveOffer Offer, ImmutableArray<string> GenerationIds, GogArchivePlanKind Kind,
+    GogArchivePredecessor? Predecessor = null);
 
 internal sealed record GogArchiveVariantComparison(string ProductId, GogInstallPlatform? Platform, string? Language,
     GogArchiveUpdateStatus Status, string? CurrentVersion = null, GogArchiveUpdatePlan? Plan = null)

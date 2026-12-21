@@ -3708,6 +3708,12 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Für k�
   <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
     <value>Keine dokumentierte Ablösung</value>
   </data>
+  <data name="GogArchive.Cleanup.Reason.UnlinkedReplacement" xml:space="preserve">
+    <value>Weitere Generationen dieser Variante vorhanden. Für diesen Installer ist keine eindeutige Ablösungsbeziehung gespeichert.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.UnclearVersionOrder" xml:space="preserve">
+    <value>Unterschiedliche Generationen dieser Variante vorhanden. Die zeitliche Versionsfolge ist nicht sicher nachweisbar.</value>
+  </data>
   <data name="GogArchive.Cleanup.Reason.InsufficientEvidence" xml:space="preserve">
     <value>Variante oder Installer sind nicht vollständig nachgewiesen</value>
   </data>
@@ -3722,6 +3728,9 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Für k�
   </data>
   <data name="GogArchive.Cleanup.Reason.AdoptedConsentRequired" xml:space="preserve">
     <value>Für die Entfernung dieses Installers aus dem Archiv fehlt die gesonderte Zustimmung</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.ImportCleanupDisabled" xml:space="preserve">
+    <value>Die automatische Entfernung importierter Installer ist deaktiviert.</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.SharedFiles" xml:space="preserve">
     <value>Mindestens eine Datei gehört zu mehreren Installer-Sätzen</value>
@@ -3952,7 +3961,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Retromind entfernt ausschließlich eindeutig zugeordnete Installer nach erfolgreicher Prüfung ihres Ersatzes. Unbekannte oder veränderte Dateien bleiben erhalten.</value></data>
   <data name="GogArchive.Original.Protection.ChangedFile" xml:space="preserve"><value>Dateimerkmale des Installers weichen vom Paketbeleg ab.</value></data>
   <data name="GogArchive.Original.Protection.ChangedDirectory" xml:space="preserve"><value>Die Identität des Installer-Ordners weicht vom Paketbeleg ab.</value></data>
-  <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>Der historische Paketbeleg enthält keine Angaben zu den ursprünglichen Dateirechten.</value></data>
+  <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>Historischer Hinweis: Die ursprünglichen Dateirechte sind unbekannt. Bei einer zulässigen Bereinigung ist eine Inhaltsprüfung erforderlich.</value></data>
   <data name="GogArchive.Original.Protection.MissingRecordedDirectory" xml:space="preserve"><value>Der historische Paketbeleg enthält keine Angaben zur ursprünglichen Identität des Installer-Ordners.</value></data>
   <data name="GogArchive.Original.Protection.UnconfirmedMount" xml:space="preserve"><value>Die gespeicherte Mount-ID weicht ab. Die aktuelle Einbindung ist für diese Löschfreigabe nicht bestätigt.</value></data>
   <data name="GogArchive.Cleanup.VolumeBindingMismatch" xml:space="preserve"><value>Das Archivmedium stimmt nicht mit der gespeicherten Bindung für die Bereinigung überein. Die Bereinigung ist gesperrt.</value></data>

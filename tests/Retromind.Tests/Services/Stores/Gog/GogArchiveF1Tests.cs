@@ -197,6 +197,8 @@ public sealed class GogArchiveF1Tests
             return Task.CompletedTask;
         });
         Assert.Equal(11, plans.Count);
+        Assert.All(plans, plan => Assert.Equal(GogArchivePredecessor.From(
+            Assert.Single(overview.Receipts, receipt => receipt.Assignment.ProductId == plan.Product.Id)), plan.Predecessor));
         foreach (var id in ids)
             root.CreateFile("archive/Game/" + id + "-new.sh", id + "new");
         await Adopt(api, setup with { Snapshot = await setup.Store.LoadAsync(setup.Settings) });

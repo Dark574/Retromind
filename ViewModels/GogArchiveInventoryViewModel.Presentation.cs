@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Retromind.Helpers;
 using Retromind.Resources;
+using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
@@ -101,7 +102,11 @@ public sealed partial class GogArchiveInventoryViewModel
                 installer.Version, installer.Name);
             var next = replacement == null ? null : Format("Presentation.Replacement", "Replacement · {0} · {1}",
                 OverviewGenerationRow.GetDisplayVersion(replacement), Path.GetFullPath(Path.Combine(ArchivePathForDisplay, replacement.SourceDirectory)));
-            return string.Join(Environment.NewLine, new[] { ArchiveCleanupPolicy, previous, next, installer.CleanupDetails }
+            var use = installer.Cleanup?.IsCandidate == true && _removal is { } plan &&
+                _removalQueue != null && _planningFor == RemovalSelection
+                ? _removalQueue.GetRemovalUse(plan, replacement) : ArchiveUse.None;
+            var deferred = use != ArchiveUse.None ? DescribeUse(_removal!, use) : null;
+            return string.Join(Environment.NewLine, new[] { ArchiveCleanupPolicy, previous, next, deferred, installer.CleanupDetails }
                 .Where(text => !string.IsNullOrEmpty(text)).Distinct());
         }
     }

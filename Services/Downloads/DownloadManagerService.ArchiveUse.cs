@@ -30,7 +30,7 @@ public sealed partial class DownloadManagerService
 
     internal ArchiveUse GetRemovalUse(ArchiveRemovalPlan plan) => GetRemovalUse(plan, null);
 
-    private ArchiveUse GetRemovalUse(ArchiveRemovalPlan plan, GogArchivePackageReceipt? replacement)
+    internal ArchiveUse GetRemovalUse(ArchiveRemovalPlan plan, GogArchivePackageReceipt? replacement)
     {
         lock (_gate)
         {

@@ -831,7 +831,7 @@ public sealed partial class GogArchiveInventoryViewModel
         internal GogArchiveCleanupRow? Cleanup { get; set; }
         internal bool AutomaticRemovalSuppressed { get; set; }
         internal bool HasCompletedRemoval => Receipt?.IsFullyRemoved == true;
-        internal bool IsCleanupCandidate => Cleanup?.IsCandidate == true || Cleanup is { CanCheck: true, Replacement: not null, Reason: GogArchiveCleanupReason.RetentionDisabled or GogArchiveCleanupReason.NoCurrentConsent or GogArchiveCleanupReason.AdoptedConsentRequired };
+        internal bool IsCleanupCandidate => Cleanup?.IsCandidate == true || Cleanup is { CanCheck: true, Replacement: not null, Reason: GogArchiveCleanupReason.RetentionDisabled or GogArchiveCleanupReason.NoCurrentConsent or GogArchiveCleanupReason.AdoptedConsentRequired or GogArchiveCleanupReason.ImportCleanupDisabled };
         internal bool CleanupNeedsAttention => HasCompletedRemoval || Receipt?.RemovalHistory is { RemovedParts.IsEmpty: false } ||
             HasInterruptedCleanup || ProtectionReasons.Any(reason => IsReceiptDifference(reason.Kind)) ||
             Receipt?.Cleanup is { } progress && (progress.Block != GogArchiveCleanupBlock.None ||
@@ -869,6 +869,7 @@ public sealed partial class GogArchiveInventoryViewModel
         public string ShortInstallerPresence => ShortInstallerIssue.Length != 0 ? ShortInstallerIssue :
             Presence?.State == GogArchivePresenceState.Complete ? Label("Complete", "Complete") : Label("OfferUnknown", "Unknown");
         public bool HasCleanupDetails => AutomaticRemovalSuppressed || Cleanup?.Replacement != null ||
+            Cleanup?.Reason is GogArchiveCleanupReason.UnlinkedReplacement or GogArchiveCleanupReason.UnclearVersionOrder ||
             CleanupNeedsAttention || ProtectionReasons.Any();
         internal string BlockedCleanupMessage
         {

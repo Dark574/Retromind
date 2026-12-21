@@ -3706,6 +3706,12 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
     <value>No documented replacement</value>
   </data>
+  <data name="GogArchive.Cleanup.Reason.UnlinkedReplacement" xml:space="preserve">
+    <value>Other generations of this variant exist. No unambiguous replacement is recorded for this installer.</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.UnclearVersionOrder" xml:space="preserve">
+    <value>Different generations of this variant exist. Their chronological version order cannot be established reliably.</value>
+  </data>
   <data name="GogArchive.Cleanup.Reason.InsufficientEvidence" xml:space="preserve">
     <value>The variant or installer was not fully verified</value>
   </data>
@@ -3720,6 +3726,9 @@ Keep all installer versions turns off automatic cleanup.</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.AdoptedConsentRequired" xml:space="preserve">
     <value>Removing this installer from the archive requires separate consent</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.ImportCleanupDisabled" xml:space="preserve">
+    <value>Automatic removal of imported installers is disabled.</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.SharedFiles" xml:space="preserve">
     <value>At least one file is referenced by multiple sets</value>
@@ -3950,7 +3959,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Cleanup.Safety" xml:space="preserve"><value>Retromind removes only clearly assigned installers after verifying their replacement. Unknown or modified files are kept.</value></data>
   <data name="GogArchive.Original.Protection.ChangedFile" xml:space="preserve"><value>Installer file metadata differs from the package receipt.</value></data>
   <data name="GogArchive.Original.Protection.ChangedDirectory" xml:space="preserve"><value>The installer folder identity differs from the package receipt.</value></data>
-  <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>The historical package receipt does not record the original file permissions.</value></data>
+  <data name="GogArchive.Original.Protection.MissingRecordedMode" xml:space="preserve"><value>Historical note: The original file permissions are unknown. An eligible cleanup requires content verification.</value></data>
   <data name="GogArchive.Original.Protection.MissingRecordedDirectory" xml:space="preserve"><value>The historical package receipt does not record the original installer folder identity.</value></data>
   <data name="GogArchive.Original.Protection.UnconfirmedMount" xml:space="preserve"><value>The recorded mount ID differs. The current mount is unconfirmed for this removal approval.</value></data>
   <data name="GogArchive.Cleanup.VolumeBindingMismatch" xml:space="preserve"><value>The archive medium does not match the stored cleanup binding. Cleanup is blocked.</value></data>

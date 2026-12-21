@@ -51,7 +51,8 @@ internal static class GogArchiveDownloadPlanning
             var job = new GogArchiveDownload(target, account, product, parent, path, offer.Platform, offer.Language,
                 group, revision, plan.GenerationIds, reason,
                 reason == GogArchiveDownloadReason.UpdateVariant ? settings.CleanupConsentFor(plan.ArchiveId) : null,
-                ImportedCleanupConsent: reason == GogArchiveDownloadReason.UpdateVariant ? settings.ConfirmedGogImportedCleanupConsent : null);
+                ImportedCleanupConsent: reason == GogArchiveDownloadReason.UpdateVariant ? settings.ConfirmedGogImportedCleanupConsent : null,
+                Predecessor: plan.Predecessor);
             if (job.IsValid)
                 result.Add(new(job, directory.Kind == GogArchiveDirectoryPlanKind.New));
         }
@@ -78,7 +79,7 @@ internal static class GogArchiveDownloadPlanning
                 plan.BaseProductId == null ? null : products.GetValueOrDefault(plan.BaseProductId),
                 path, offer.Platform, offer.Language, group, GogArchiveOfferBasis.Revision(product.Id, offer),
                 plan.GenerationIds, GogArchiveDownloadReason.UpdateVariant, settings.CleanupConsentFor(plan.ArchiveId),
-                ImportedCleanupConsent: settings.ConfirmedGogImportedCleanupConsent);
+                ImportedCleanupConsent: settings.ConfirmedGogImportedCleanupConsent, Predecessor: plan.Predecessor);
             if (job.IsValid) yield return job;
         }
     }
