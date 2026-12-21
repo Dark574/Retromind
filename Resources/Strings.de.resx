@@ -4514,10 +4514,10 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
     <value>{0:N0} Produkte</value>
   </data>
   <data name="GogArchive.Presentation.UpdatesOne" xml:space="preserve">
-    <value>{0:N0} Update</value>
+    <value>{0:N0} verfügbares Update</value>
   </data>
   <data name="GogArchive.Presentation.UpdatesMany" xml:space="preserve">
-    <value>{0:N0} Updates</value>
+    <value>{0:N0} verfügbare Updates</value>
   </data>
   <data name="GogArchive.Presentation.UpdatesUnchecked" xml:space="preserve">
     <value>Updates ungeprüft</value>
@@ -5403,12 +5403,6 @@ Zielordner
   <data name="GogArchive.Updates.ArchiveStarting" xml:space="preserve">
     <value>Suche nach GOG-Updates …</value>
   </data>
-  <data name="GogArchive.Updates.ArchiveProgress" xml:space="preserve">
-    <value>{0} von {1} Produkten · {2} Updates gefunden · {3} eingereiht · {4} fehlgeschlagen</value>
-  </data>
-  <data name="GogArchive.Updates.ArchiveSummary" xml:space="preserve">
-    <value>{0} Produkte geprüft · {1} Updates gefunden · {2} eingereiht · {3} Prüfungen fehlgeschlagen</value>
-  </data>
   <data name="GogArchive.Updates.ArchiveCancelled" xml:space="preserve">
     <value>Suche abgebrochen.</value>
   </data>
@@ -5422,4 +5416,139 @@ Zielordner
     <value>Letzte Anbieterprüfung fehlgeschlagen {0:g}</value>
   </data>
   <data name="GogArchive.Updates.FoundGames" xml:space="preserve"><value>{0} Spielupdates</value></data>
+  <data name="GogArchive.Updates.FilterFailed" xml:space="preserve">
+    <value>Prüffehler</value>
+  </data>
+  <data name="GogArchive.Updates.FilterNotComparable" xml:space="preserve">
+    <value>Nicht vergleichbar</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckAttempt" xml:space="preserve">
+    <value>Letzte Prüfung {0:g}</value>
+  </data>
+  <data name="GogArchive.Manager.OfferCheckEndpoint" xml:space="preserve">
+    <value>Abfrage: {0}</value>
+  </data>
+  <data name="GogArchive.Updates.Endpoint.Library" xml:space="preserve">
+    <value>GOG-Bibliothek</value>
+  </data>
+  <data name="GogArchive.Updates.Endpoint.Ownership" xml:space="preserve">
+    <value>Produktbesitz</value>
+  </data>
+  <data name="GogArchive.Updates.Endpoint.Product" xml:space="preserve">
+    <value>Produktinformationen</value>
+  </data>
+  <data name="GogArchive.Updates.Endpoint.Downlink" xml:space="preserve">
+    <value>Installer-Link-Metadaten</value>
+  </data>
+  <data name="GogArchive.Updates.Endpoint.Checksum" xml:space="preserve">
+    <value>Installer-Prüfsumme</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.MissingReceipt" xml:space="preserve">
+    <value>Für diesen Installer fehlt ein anbieterbestätigter Paketbeleg. Prüfe die lokalen Archivbefunde.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.NoMatchingOffer" xml:space="preserve">
+    <value>GOG führt derzeit kein passendes Installer-Angebot.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.NotOwned" xml:space="preserve">
+    <value>Das Produkt ist nicht im aktuellen GOG-Besitzbestand aufgeführt.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.AmbiguousVariant" xml:space="preserve">
+    <value>Die Installer-Varianten lassen sich nicht eindeutig zuordnen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.UnconfirmedRelationship" xml:space="preserve">
+    <value>Die Zuordnung dieses DLCs zum Hauptspiel konnte nicht bestätigt werden.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.ConflictingEvidence" xml:space="preserve">
+    <value>Die MD5-Prüfsumme stimmt überein, aber die gespeicherte und angebotene Dateigröße weichen ab. Ein verlässlicher Vergleich ist nicht möglich.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.PublicationPending" xml:space="preserve">
+    <value>Der Installer wird archiviert. Nach Abschluss erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.IncompleteMetadata" xml:space="preserve">
+    <value>GOG hat nicht alle für den Vergleich erforderlichen Installer-Metadaten bereitgestellt. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.InvalidMetadata" xml:space="preserve">
+    <value>Die GOG-Metadaten konnten nicht verarbeitet werden. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.Network" xml:space="preserve">
+    <value>Die Verbindung zu GOG ist fehlgeschlagen. Verbindung prüfen und erneut versuchen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.Timeout" xml:space="preserve">
+    <value>Die GOG-Anfrage hat zu lange gedauert. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.SignInRequired" xml:space="preserve">
+    <value>Keine gültige GOG-Sitzung verfügbar. Anmelden und erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.AccessDenied" xml:space="preserve">
+    <value>GOG hat die Anfrage abgelehnt. Anmeldung prüfen und erneut versuchen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.RateLimited" xml:space="preserve">
+    <value>GOG hat die Zahl der Anfragen vorübergehend begrenzt. Später erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.HttpError" xml:space="preserve">
+    <value>GOG hat einen HTTP-Fehler zurückgegeben. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.Unknown" xml:space="preserve">
+    <value>Die genaue Ursache ist nicht dokumentiert. Produkt zur genaueren Diagnose erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Count.Progress" xml:space="preserve">
+    <value>{0} von {1} Produkten</value>
+  </data>
+  <data name="GogArchive.Updates.Count.ProcessedOne" xml:space="preserve">
+    <value>{0} Produkt geprüft</value>
+  </data>
+  <data name="GogArchive.Updates.Count.ProcessedMany" xml:space="preserve">
+    <value>{0} Produkte geprüft</value>
+  </data>
+  <data name="GogArchive.Updates.Count.FoundOne" xml:space="preserve">
+    <value>{0} Variantenupdate gefunden</value>
+  </data>
+  <data name="GogArchive.Updates.Count.FoundMany" xml:space="preserve">
+    <value>{0} Variantenupdates gefunden</value>
+  </data>
+  <data name="GogArchive.Updates.Count.QueuedOne" xml:space="preserve">
+    <value>{0} Downloadauftrag eingereiht</value>
+  </data>
+  <data name="GogArchive.Updates.Count.QueuedMany" xml:space="preserve">
+    <value>{0} Downloadaufträge eingereiht</value>
+  </data>
+  <data name="GogArchive.Updates.Count.SuccessfulOne" xml:space="preserve">
+    <value>{0} erfolgreich</value>
+  </data>
+  <data name="GogArchive.Updates.Count.SuccessfulMany" xml:space="preserve">
+    <value>{0} erfolgreich</value>
+  </data>
+  <data name="GogArchive.Updates.Count.NotComparableOne" xml:space="preserve">
+    <value>{0} ohne Vergleichsgrundlage</value>
+  </data>
+  <data name="GogArchive.Updates.Count.NotComparableMany" xml:space="preserve">
+    <value>{0} ohne Vergleichsgrundlage</value>
+  </data>
+  <data name="GogArchive.Updates.Count.FailedOne" xml:space="preserve">
+    <value>{0} Prüfung fehlgeschlagen</value>
+  </data>
+  <data name="GogArchive.Updates.Count.FailedMany" xml:space="preserve">
+    <value>{0} Prüfungen fehlgeschlagen</value>
+  </data>
+  <data name="GogArchive.Updates.Count.SkippedOne" xml:space="preserve">
+    <value>{0} übersprungen</value>
+  </data>
+  <data name="GogArchive.Updates.Count.SkippedMany" xml:space="preserve">
+    <value>{0} übersprungen</value>
+  </data>
+  <data name="GogArchive.Updates.Count.NotReachedOne" xml:space="preserve">
+    <value>{0} Produkt nicht geprüft</value>
+  </data>
+  <data name="GogArchive.Updates.Count.NotReachedMany" xml:space="preserve">
+    <value>{0} Produkte nicht geprüft</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.MissingInstallerLink" xml:space="preserve">
+    <value>GOG hat keine Installer-Link-Metadaten angegeben. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.MissingChecksumLink" xml:space="preserve">
+    <value>GOG hat keinen Prüfsummenlink für den Installer angegeben. Produkt erneut prüfen.</value>
+  </data>
+  <data name="GogArchive.Updates.Issue.IncompleteChecksum" xml:space="preserve">
+    <value>Der GOG-Prüfsummenbeleg enthält keine vollständige Dateigröße und MD5-Prüfsumme. Produkt erneut prüfen.</value>
+  </data>
 </root>

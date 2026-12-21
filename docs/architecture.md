@@ -1384,8 +1384,9 @@ See the [GOG archive contracts and audit closeout](gog-provider.md#offline-insta
 The same profile state retains completed provider observations by product and variant and content
 observations by installer generation. A snapshot binds these observations to the confirmed archive
 identity and the observed mount. Provider results also bind to the account fingerprint and the
-relevant receipts. The configured GOG check interval limits how long a provider result is shown as
-current. The overview labels older or incompatible observations and does not request new provider
+relevant receipts. Successful archive comparisons remain valid while their identity is applicable.
+The overview preserves the successful time and separately presents a later failed attempt and its
+classified diagnostic. It does not request new provider
 data or read installer contents to restore these results. The independently replaceable profile
 documents contain display evidence only. Archive authorization, verification and recovery continue
 using their own current handles, package receipts and approval documents.
@@ -1559,6 +1560,10 @@ using their own current handles, package receipts and approval documents.
   of the last successful observation when later requests fail, and re-evaluates it against the current
   receipts after publication and predecessor retirement. Successful offer observations do not expire
   solely with age. Local metadata and content checks remain independent.
+  Explicit archive checks classify each product's outcome independently from its variant updates and
+  accepted queue jobs. A missing provider-verified receipt is a local comparison limitation and
+  does not trigger a product request solely for that product. Request-stage and HTTP-status diagnostics
+  are stored in the existing offer observation without response bodies or signed links.
   An archived update can become a manually installable managed queue entry with the same queue identity
   after all sources required by the existing installed family have been confirmed. The prepared plan
   pins those sources and uses the existing offline installation and recovery workflow.

@@ -163,7 +163,8 @@ internal sealed partial class DesktopDownloadWorkflow
     private async Task RunArchiveUpdatesAsync(DownloadSettings settings, string? productId, CancellationTokenSource cancellation)
     {
         var ct = cancellation.Token;
-        int checkedProducts = 0, total = 0, found = 0, queued = 0, failed = 0;
+        var counts = new ArchiveUpdateCounts();
+        int total = 0;
         var lastRefresh = DateTimeOffset.MinValue;
         var changedProducts = new HashSet<string>(StringComparer.Ordinal);
         var outcome = "";
@@ -185,12 +186,8 @@ internal sealed partial class DesktopDownloadWorkflow
                 updateScope: scope, ct: ct, productCompared: async product =>
                 {
                     ct.ThrowIfCancellationRequested();
-                    checkedProducts++;
                     changedProducts.UnionWith(product.Variants.Select(row => row.ProductId));
-                    found += product.Variants.Count(row => row.Status == GogArchiveUpdateStatus.UpdateAvailable);
-                    if (product.Variants.Any(row => row.Status is GogArchiveUpdateStatus.MetadataError or GogArchiveUpdateStatus.Unverifiable or
-                        GogArchiveUpdateStatus.NotOffered or GogArchiveUpdateStatus.NotInAccount or GogArchiveUpdateStatus.Ambiguous or
-                        GogArchiveUpdateStatus.PossibleChange)) failed++;
+                    counts.Record(product.Variants);
                     var plans = GogArchiveDownloadPlanning.ObservedUpdates(gogArchive, settings, overview, product).ToArray();
                     await UiThreadHelper.InvokeAsync(() =>
                     {
@@ -200,10 +197,8 @@ internal sealed partial class DesktopDownloadWorkflow
                             cancellation.Cancel();
                             return;
                         }
-                        queued += manager.EnqueueArchives(plans);
-                        _archiveUpdateText = string.Format(GogArchiveStrings.Get("Updates.ArchiveProgress",
-                            "{0} of {1} products · {2} updates found · {3} queued · {4} failed"),
-                            checkedProducts, total, found, queued, failed);
+                        counts.Queued += manager.EnqueueArchives(plans);
+                        _archiveUpdateText = counts.Describe(total, running: true);
                         ShowArchiveUpdateProgress();
                     }).ConfigureAwait(false);
                     if (DateTimeOffset.UtcNow - lastRefresh >= TimeSpan.FromMilliseconds(500))
@@ -213,9 +208,11 @@ internal sealed partial class DesktopDownloadWorkflow
                         changedProducts.Clear();
                     }
                 }).ConfigureAwait(false);
-            if (result.Status != GogArchiveComparisonStatus.Complete)
+            if (result.Status is not (GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial))
             {
                 outcome = GogArchiveStrings.Get("Comparison." + result.Status, result.Status.ToString());
+                if (result.Problem is { } problem)
+                    outcome += " · " + GogArchiveStrings.DescribeCheckProblem(problem);
                 if (result.RetryAt is { } retry)
                     outcome += " · " + string.Format(GogArchiveStrings.Get("ComparisonRetryAfter", "Retry after {0:g}"), retry.ToLocalTime());
             }
@@ -226,8 +223,8 @@ internal sealed partial class DesktopDownloadWorkflow
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine(ex);
-            outcome = GogArchiveStrings.Get("Comparison.Unavailable", "GOG could not be reached.");
+            System.Diagnostics.Debug.WriteLine($"[GOG] Archive check failed ({ex.GetType().Name}).");
+            outcome = GogArchiveStrings.DescribeCheckProblem(new(GogArchiveCheckIssue.Unknown));
         }
         finally
         {
@@ -235,8 +232,7 @@ internal sealed partial class DesktopDownloadWorkflow
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
             await UiThreadHelper.InvokeAsync(() =>
             {
-                _archiveUpdateText = string.Format(GogArchiveStrings.Get("Updates.ArchiveSummary",
-                    "{0} products checked · {1} updates found · {2} queued · {3} checks failed"), checkedProducts, found, queued, failed);
+                _archiveUpdateText = counts.Describe(total, running: false);
                 if (outcome.Length != 0) _archiveUpdateText += " · " + outcome;
                 _archiveUpdateCancellation = null;
                 ShowArchiveUpdateProgress();

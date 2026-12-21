@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -12,6 +16,50 @@ internal enum GogArchiveUpdateStatus
 
 internal enum GogArchiveComparisonStatus { Complete, Partial, SignInRequired, AccessDenied, RateLimited, AccountChanged, ArchiveChanged, Unavailable }
 internal enum GogArchivePlanKind { ReplaceDifferentPackage, ArchiveCurrentOffer }
+
+internal enum GogArchiveCheckIssue
+{
+    MissingReceipt, NoMatchingOffer, NotOwned, AmbiguousVariant, UnconfirmedRelationship, ConflictingEvidence,
+    PublicationPending, IncompleteMetadata, InvalidMetadata, Network, Timeout, SignInRequired, AccessDenied,
+    RateLimited, HttpError, Unknown, MissingInstallerLink, MissingChecksumLink, IncompleteChecksum
+}
+
+// Persist only the classified cause and request stage. Exception messages, response bodies,
+// URLs and credentials must never become part of a stored comparison.
+internal sealed record GogArchiveCheckProblem(GogArchiveCheckIssue Issue, GogArchiveApiEndpoint? Endpoint = null,
+    int? HttpStatus = null)
+{
+    internal bool IsSkipped => Issue == GogArchiveCheckIssue.PublicationPending;
+    internal bool IsFailure => Issue is GogArchiveCheckIssue.IncompleteMetadata or GogArchiveCheckIssue.InvalidMetadata or
+        GogArchiveCheckIssue.Network or GogArchiveCheckIssue.Timeout or GogArchiveCheckIssue.SignInRequired or
+        GogArchiveCheckIssue.AccessDenied or GogArchiveCheckIssue.RateLimited or GogArchiveCheckIssue.HttpError or GogArchiveCheckIssue.Unknown or
+        GogArchiveCheckIssue.MissingInstallerLink or GogArchiveCheckIssue.MissingChecksumLink or GogArchiveCheckIssue.IncompleteChecksum;
+
+    internal static GogArchiveCheckProblem FromException(Exception error, GogArchiveApiEndpoint? endpoint = null) => error switch
+    {
+        HttpRequestException { StatusCode: HttpStatusCode.Unauthorized } => new(GogArchiveCheckIssue.SignInRequired, endpoint, 401),
+        HttpRequestException { StatusCode: HttpStatusCode.Forbidden } => new(GogArchiveCheckIssue.AccessDenied, endpoint, 403),
+        HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => new(GogArchiveCheckIssue.RateLimited, endpoint, 429),
+        HttpRequestException { StatusCode: { } status } => new(GogArchiveCheckIssue.HttpError, endpoint, (int)status),
+        TimeoutException or OperationCanceledException => new(GogArchiveCheckIssue.Timeout, endpoint),
+        HttpRequestException => new(GogArchiveCheckIssue.Network, endpoint),
+        JsonException or InvalidDataException or System.Xml.XmlException => new(GogArchiveCheckIssue.InvalidMetadata, endpoint),
+        IOException => new(GogArchiveCheckIssue.Network, endpoint),
+        _ => new(GogArchiveCheckIssue.Unknown, endpoint)
+    };
+
+    internal static GogArchiveCheckProblem? Legacy(GogArchiveUpdateStatus status, bool hasReceipt) => status switch
+    {
+        GogArchiveUpdateStatus.Current or GogArchiveUpdateStatus.UpdateAvailable or GogArchiveUpdateStatus.Unchecked => null,
+        GogArchiveUpdateStatus.NoInstallerProven or GogArchiveUpdateStatus.OfferWithoutReceipt => new(GogArchiveCheckIssue.MissingReceipt),
+        GogArchiveUpdateStatus.NotOffered => new(hasReceipt ? GogArchiveCheckIssue.NoMatchingOffer : GogArchiveCheckIssue.MissingReceipt),
+        GogArchiveUpdateStatus.NotInAccount => new(GogArchiveCheckIssue.NotOwned),
+        GogArchiveUpdateStatus.Ambiguous => new(GogArchiveCheckIssue.AmbiguousVariant),
+        GogArchiveUpdateStatus.Unverifiable when !hasReceipt => new(GogArchiveCheckIssue.MissingReceipt),
+        GogArchiveUpdateStatus.Unverifiable or GogArchiveUpdateStatus.MetadataError or GogArchiveUpdateStatus.PossibleChange => new(GogArchiveCheckIssue.Unknown),
+        _ => null
+    };
+}
 
 internal sealed record GogArchiveOfferPart(string Name, long Size, string Md5);
 internal sealed record GogArchiveOffer(GogInstallPlatform Platform, string Language, string? GroupId,
@@ -25,6 +73,7 @@ internal sealed record GogArchiveVariantComparison(string ProductId, GogInstallP
     internal GogArchiveOffer? ObservedOffer { get; init; }
     internal string? MatchingGeneration { get; init; }
     internal DateTimeOffset? CheckedAt { get; init; }
+    internal GogArchiveCheckProblem? Problem { get; init; }
 }
 internal sealed record GogArchiveComparisonMetrics(int LibraryRequests, int OwnershipRequests, int ProductRequests,
     int DownlinkRequests, int ChecksumRequests, TimeSpan Elapsed)
@@ -37,4 +86,5 @@ internal sealed record GogArchiveComparison(GogArchiveComparisonStatus Status, o
     GogArchiveComparisonMetrics Metrics, DateTimeOffset? RetryAt = null)
 {
     internal IReadOnlyList<GogArchiveVariantComparison>? ObservedVariants { get; init; }
+    internal GogArchiveCheckProblem? Problem { get; init; }
 }

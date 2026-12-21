@@ -70,7 +70,8 @@ public sealed partial class GogArchiveInventory
                 if (!overview.CanCompare || !store.IsCurrentOverview(settings, overview, ct))
                     return comparison.Finish(GogArchiveComparisonStatus.ArchiveChanged);
                 if (_archiveRetryAt is { } retry && retry > DateTimeOffset.UtcNow)
-                    return comparison.Finish(GogArchiveComparisonStatus.RateLimited, retry);
+                    return comparison.Finish(GogArchiveComparisonStatus.RateLimited, retry,
+                        problem: new(GogArchiveCheckIssue.RateLimited));
                 GogArchiveComparison result;
                 try { result = await comparison.RunAsync(extraProductId, onlySelected, knownCatalog, includeCurrentDownload, updateScope,
                     productCompared != null ? ProductCompared : null).ConfigureAwait(false); }
@@ -83,7 +84,8 @@ public sealed partial class GogArchiveInventory
                 catch (GogArchiveRateLimit limited)
                 {
                     _archiveRetryAt = limited.RetryAt;
-                    result = comparison.Finish(GogArchiveComparisonStatus.RateLimited, limited.RetryAt);
+                    result = comparison.Finish(GogArchiveComparisonStatus.RateLimited, limited.RetryAt,
+                        problem: comparison.DescribeFailure(limited));
                 }
                 catch (ComparisonAccountChangedException)
                 {
@@ -92,11 +94,17 @@ public sealed partial class GogArchiveInventory
                 catch (Exception ex) when (IsComparisonMetadataError(ex, ct))
                 {
                     result = comparison.Finish(IsAccessDenied(ex)
-                        ? GogArchiveComparisonStatus.AccessDenied : GogArchiveComparisonStatus.Unavailable);
+                        ? GogArchiveComparisonStatus.AccessDenied : GogArchiveComparisonStatus.Unavailable,
+                        problem: comparison.DescribeFailure(ex));
                 }
                 ct.ThrowIfCancellationRequested();
                 if (productCompared != null && result.ObservedVariants is { Count: > 0 } observed)
-                    SaveUnrecorded(result, observed);
+                {
+                    // Report the interrupted product once, along with any completed variants.
+                    // A catalogue-wide failure with no attempted product has no product result.
+                    foreach (var group in observed.Where(row => !recorded.Contains(row.ProductId)).GroupBy(row => row.ProductId))
+                        await ProductCompared(result with { Variants = group.ToArray() }).ConfigureAwait(false);
+                }
                 if (productCompared == null && !store.IsCurrentOverview(settings, overview, ct))
                     return comparison.Finish(GogArchiveComparisonStatus.ArchiveChanged);
                 if (productCompared == null && CheckStore != null && overview.CheckBinding is { } binding &&
@@ -118,7 +126,7 @@ public sealed partial class GogArchiveInventory
         { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
 
     private static bool IsComparisonMetadataError(Exception error, CancellationToken ct) => !ct.IsCancellationRequested &&
-        error is HttpRequestException or JsonException or IOException or InvalidOperationException or TimeoutException or OperationCanceledException;
+        error is HttpRequestException or JsonException or IOException or InvalidDataException or InvalidOperationException or TimeoutException or OperationCanceledException;
 
     private sealed class ComparisonAccountChangedException : Exception;
 
@@ -128,6 +136,7 @@ public sealed partial class GogArchiveInventory
     {
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private readonly Dictionary<string, GogInstallService.ArchiveProductMetadata?> _products = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, GogArchiveCheckProblem> _productProblems = new(StringComparer.Ordinal);
         private readonly Dictionary<string, GogArchiveFileMetadata> _parts = new(StringComparer.Ordinal);
         private readonly Dictionary<string, GogDownloadChecksum?> _checksums = new(StringComparer.Ordinal);
         private readonly List<GogArchiveVariantComparison> _results = [];
@@ -136,6 +145,7 @@ public sealed partial class GogArchiveInventory
         private string? _currentProductTitle;
         private string? _currentProductId;
         private (GogInstallPlatform Platform, string Language)? _currentVariant;
+        private GogArchiveApiEndpoint? _currentEndpoint;
         private long _lastReport;
         private bool _partial;
         private object _generation = account.Generation;
@@ -146,7 +156,7 @@ public sealed partial class GogArchiveInventory
         {
             CheckAccount();
             if (await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false) is not { } session)
-                return Finish(GogArchiveComparisonStatus.SignInRequired);
+                return Finish(GogArchiveComparisonStatus.SignInRequired, problem: new(GogArchiveCheckIssue.SignInRequired));
             if (!account.HasToken)
                 _generation = session.Generation; // A saved login may establish the first session in this process.
             CheckAccount();
@@ -161,10 +171,12 @@ public sealed partial class GogArchiveInventory
             }
             else
             {
+                _currentEndpoint = GogArchiveApiEndpoint.Library;
                 var games = await library.GetOwnedGamesAsync(session, ct, () => { _libraryRequests++; Report(); }, refresh: true)
                     .ConfigureAwait(false);
                 var token = await TokenAsync().ConfigureAwait(false);
                 _ownershipRequests++;
+                _currentEndpoint = GogArchiveApiEndpoint.Ownership;
                 Report();
                 owned = await installer.ReadOwnedProductIdsAsync(token, ct,
                     requireOwnedList: true, metadataOnly: true).ConfigureAwait(false);
@@ -221,7 +233,9 @@ public sealed partial class GogArchiveInventory
                 Report();
                 var assignment = assigned.GetValueOrDefault(id);
                 var history = receipts[id].ToArray();
-                if (productCompared != null && owned.Contains(id) && !publishing.Contains(id))
+                var missingBasis = productCompared != null && !history.Any(receipt =>
+                    receipt.Evidence == GogArchiveReceiptEvidence.Provider && !receipt.HasRemoval);
+                if (productCompared != null && owned.Contains(id) && !publishing.Contains(id) && !missingBasis)
                 {
                     try
                     {
@@ -242,25 +256,33 @@ public sealed partial class GogArchiveInventory
                 if (publishing.Contains(id))
                 {
                     _partial = true;
-                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.Unverifiable);
+                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.Unverifiable, new(GogArchiveCheckIssue.PublicationPending));
                 }
+                else if (missingBasis)
+                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.NoInstallerProven, new(GogArchiveCheckIssue.MissingReceipt));
                 else if (!owned.Contains(id))
-                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.NotInAccount);
+                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.NotInAccount, new(GogArchiveCheckIssue.NotOwned));
                 else if (_products.GetValueOrDefault(id) is not { } metadata || !metadata.HasInstallerList)
                 {
                     _partial = true;
-                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.Unverifiable);
+                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.Unverifiable,
+                        _productProblems.GetValueOrDefault(id) ?? new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Product));
                 }
                 else if (candidates.Length > 1 || assignment != null && candidates.Length == 1 &&
                     assignment.BaseProductId != candidates[0])
-                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.MetadataError);
+                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.MetadataError,
+                        new(GogArchiveCheckIssue.UnconfirmedRelationship, GogArchiveApiEndpoint.Product));
                 else if (assignment?.BaseProductId != null && candidates.Length == 0)
-                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.Unverifiable);
+                    ReportWithoutOffer(id, history, GogArchiveUpdateStatus.Unverifiable,
+                        _productProblems.GetValueOrDefault(assignment.BaseProductId) ?? new(GogArchiveCheckIssue.UnconfirmedRelationship));
                 else
                     await CompareProductAsync(id, assignment, candidates.SingleOrDefault(), metadata, history,
                         extraProductId == id, includeCurrentDownload, archivedOnly: productCompared != null).ConfigureAwait(false);
+                _partial |= _results.Skip(start).Any(row => row.Problem?.IsFailure == true);
                 _processed++;
                 _currentProductId = null;
+                _currentVariant = null;
+                _currentEndpoint = null;
                 if (productCompared != null)
                 {
                     var parent = candidates.Length == 1 ? candidates[0] : assignment?.BaseProductId;
@@ -303,7 +325,9 @@ public sealed partial class GogArchiveInventory
             if (keys.Length == 0)
             {
                 _results.Add(new(id, null, null, data.HasCompleteVariantList
-                    ? GogArchiveUpdateStatus.NotOffered : GogArchiveUpdateStatus.Unverifiable));
+                    ? GogArchiveUpdateStatus.NotOffered : GogArchiveUpdateStatus.Unverifiable)
+                    { Problem = new(data.HasCompleteVariantList ? GogArchiveCheckIssue.NoMatchingOffer :
+                        GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Product) });
                 return;
             }
 
@@ -315,7 +339,9 @@ public sealed partial class GogArchiveInventory
                 if (groups.Length != 1)
                 {
                     _results.Add(new(id, key.Platform, key.Language, groups.Length > 1 ? GogArchiveUpdateStatus.Ambiguous :
-                        data.HasCompleteVariantList ? GogArchiveUpdateStatus.NotOffered : GogArchiveUpdateStatus.Unverifiable));
+                        data.HasCompleteVariantList ? GogArchiveUpdateStatus.NotOffered : GogArchiveUpdateStatus.Unverifiable)
+                        { Problem = new(groups.Length > 1 ? GogArchiveCheckIssue.AmbiguousVariant : data.HasCompleteVariantList ?
+                            GogArchiveCheckIssue.NoMatchingOffer : GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Product) });
                     continue;
                 }
 
@@ -324,7 +350,8 @@ public sealed partial class GogArchiveInventory
                 if (!group.HasConsistentFileList || data.HasUnknownPlatform || !data.HasCompleteVariantList &&
                     data.Groups.Any(candidate => candidate.Platform == group.Platform && candidate.Language.Length == 0))
                 {
-                    _results.Add(new(id, key.Platform, key.Language, GogArchiveUpdateStatus.Unverifiable, group.Version));
+                    _results.Add(new(id, key.Platform, key.Language, GogArchiveUpdateStatus.Unverifiable, group.Version)
+                    { Problem = new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Product) });
                     continue;
                 }
 
@@ -368,7 +395,9 @@ public sealed partial class GogArchiveInventory
             if (!complete)
             {
                 var changed = prior.Length > 0 && prior.All(receipt => NamesOrDigestDiffer(receipt, parts, namesComplete));
-                return Result(changed ? GogArchiveUpdateStatus.PossibleChange : GogArchiveUpdateStatus.Unverifiable);
+                return Result(changed ? GogArchiveUpdateStatus.PossibleChange : GogArchiveUpdateStatus.Unverifiable) with
+                { Problem = parts.Select(part => part.Problem).FirstOrDefault(problem => problem != null) ??
+                    new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Checksum) };
             }
 
             if (prior.Where(receipt => Matches(receipt, parts)).OrderByDescending(receipt => receipt.VerifiedUtc)
@@ -384,18 +413,18 @@ public sealed partial class GogArchiveInventory
             {
                 prior = prior.Where(receipt => receipt.GroupId == group.Id && group.Id != null).ToArray();
                 if (prior.Length == 0)
-                    return Result(GogArchiveUpdateStatus.Ambiguous);
+                    return Result(GogArchiveUpdateStatus.Ambiguous) with { Problem = new(GogArchiveCheckIssue.AmbiguousVariant) };
             }
 
             if (prior.Any(receipt => parts.Any(part => receipt.Files.Any(file => file.RelativePath == part.Name &&
                 SameDigest(file.ProviderMd5, part.Md5) && file.Size != part.Size))))
-                return Result(GogArchiveUpdateStatus.Unverifiable); // Contradictory size for a matching whole-file MD5.
+                return Result(GogArchiveUpdateStatus.Unverifiable) with { Problem = new(GogArchiveCheckIssue.ConflictingEvidence) };
 
             var plan = new GogArchiveUpdatePlan(overview.Manifest.ArchiveId!, id, parent, assignment?.RelativePath,
                 BuildOffer(), (prior.Length == 0 ? historical : prior.Select(receipt => receipt.GenerationId)).ToImmutableArray(), prior.Length == 0
                     ? GogArchivePlanKind.ArchiveCurrentOffer : GogArchivePlanKind.ReplaceDifferentPackage);
             return Result(prior.Length == 0 ? GogArchiveUpdateStatus.OfferWithoutReceipt : GogArchiveUpdateStatus.UpdateAvailable, plan)
-                with { ObservedOffer = plan.Offer };
+                with { ObservedOffer = plan.Offer, Problem = prior.Length == 0 ? new(GogArchiveCheckIssue.MissingReceipt) : null };
 
             GogArchiveOffer BuildOffer() => new(group.Platform, group.Language, group.Id, group.Version,
                 parts.Select(part => new GogArchiveOfferPart(part.Name!, part.Size!.Value, part.Md5!.ToUpperInvariant()))
@@ -415,12 +444,12 @@ public sealed partial class GogArchiveInventory
         private static bool IsMd5(string? value) => value is { Length: 32 } && value.All(Uri.IsHexDigit);
         private static bool SameDigest(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
-        private void ReportWithoutOffer(string id, GogArchivePackageReceipt[] receipts, GogArchiveUpdateStatus status)
+        private void ReportWithoutOffer(string id, GogArchivePackageReceipt[] receipts, GogArchiveUpdateStatus status, GogArchiveCheckProblem problem)
         {
             var variants = receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Provider)
                 .Select(receipt => ((GogInstallPlatform?)receipt.Platform, receipt.Language)).Distinct().ToArray();
             foreach (var (platform, language) in variants.Length == 0 ? [(null, null)] : variants)
-                _results.Add(new(id, platform, language, status));
+                _results.Add(new(id, platform, language, status) { Problem = problem });
         }
 
         private async Task<GogInstallService.ArchiveProductMetadata?> ProductAsync(string id, string title)
@@ -430,6 +459,7 @@ public sealed partial class GogArchiveInventory
             GogInstallService.ArchiveProductMetadata? result = null;
             try
             {
+                _currentEndpoint = GogArchiveApiEndpoint.Product;
                 var token = await TokenAsync().ConfigureAwait(false);
                 var firstProduct = _productRequests == 0;
                 _currentProductId = id;
@@ -439,7 +469,7 @@ public sealed partial class GogArchiveInventory
                 result = await installer.ReadArchiveProductAsync(id, token, ct, metadataOnly: true).ConfigureAwait(false);
             }
             catch (Exception ex) when (IsComparisonMetadataError(ex, ct) && !IsAccessDenied(ex) && ex is not GogArchiveRateLimit)
-            { _partial = true; }
+            { _partial = true; _productProblems[id] = DescribeFailure(ex); }
             _products.Add(id, result);
             _currentProductId = null;
             return result;
@@ -448,18 +478,19 @@ public sealed partial class GogArchiveInventory
         private async Task<GogArchiveFileMetadata> PartAsync(GogInstallService.ArchivePart part)
         {
             if (part.Downlink is not { Length: > 0 } key)
-                return new(null, null, null, null);
+                return new(null, null, null, null) { Problem = new(GogArchiveCheckIssue.MissingInstallerLink, GogArchiveApiEndpoint.Downlink) };
             if (!_parts.TryGetValue(key, out var result))
             {
                 try
                 {
+                    _currentEndpoint = GogArchiveApiEndpoint.Downlink;
                     result = await installer.ReadComparisonPartAsync(part, await TokenAsync().ConfigureAwait(false), _checksums,
-                        () => { _downlinks++; Report(); }, () => { _checksumRequests++; Report(); }, ct).ConfigureAwait(false);
+                        () => { _downlinks++; Report(); }, () => { _currentEndpoint = GogArchiveApiEndpoint.Checksum; _checksumRequests++; Report(); }, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (IsComparisonMetadataError(ex, ct) && !IsAccessDenied(ex) && ex is not GogArchiveRateLimit)
                 {
                     _partial = true;
-                    result = new(null, null, null, null);
+                    result = new(null, null, null, null) { Problem = DescribeFailure(ex) };
                 }
                 _parts.Add(key, result);
             }
@@ -494,9 +525,11 @@ public sealed partial class GogArchiveInventory
         }
 
         internal IReadOnlyList<GogArchiveVariantComparison> Results => _results;
+        internal GogArchiveCheckProblem DescribeFailure(Exception error) => GogArchiveCheckProblem.FromException(error, _currentEndpoint);
 
         internal GogArchiveComparison Finish(GogArchiveComparisonStatus status, DateTimeOffset? retry = null,
-            IReadOnlyList<GogArchiveProduct>? products = null, IReadOnlyList<GogArchiveVariantComparison>? variants = null)
+            IReadOnlyList<GogArchiveProduct>? products = null, IReadOnlyList<GogArchiveVariantComparison>? variants = null,
+            GogArchiveCheckProblem? problem = null)
         {
             if (!ct.IsCancellationRequested)
                 Report(force: true);
@@ -504,14 +537,27 @@ public sealed partial class GogArchiveInventory
             if (status is GogArchiveComparisonStatus.RateLimited or GogArchiveComparisonStatus.Unavailable or
                 GogArchiveComparisonStatus.AccessDenied)
             {
-                incomplete = _currentProductId is { } id
-                    ? [.. _results, new(id, _currentVariant?.Platform, _currentVariant?.Language, GogArchiveUpdateStatus.Unverifiable)]
-                    : _results.ToArray();
+                if (_currentProductId is { } id && problem != null)
+                {
+                    // Attribute a failed product request to its existing variants, so their
+                    // previous successful observations can be retained during the write.
+                    if (_currentVariant is { } variant)
+                        incomplete = [.. _results, new(id, variant.Platform, variant.Language, GogArchiveUpdateStatus.Unverifiable)
+                            { Problem = problem }];
+                    else
+                    {
+                        ReportWithoutOffer(id, overview.Receipts.Where(receipt => receipt.Assignment.ProductId == id).ToArray(),
+                            GogArchiveUpdateStatus.Unverifiable, problem);
+                        incomplete = _results.ToArray();
+                    }
+                }
+                else incomplete = _results.ToArray();
             }
             return new GogArchiveComparison(status, _generation, products ?? [], variants ?? [],
                 new(_libraryRequests, _ownershipRequests, _productRequests, _downlinks, _checksumRequests, _clock.Elapsed), retry)
             {
-                ObservedVariants = incomplete
+                ObservedVariants = incomplete,
+                Problem = problem
             };
         }
     }

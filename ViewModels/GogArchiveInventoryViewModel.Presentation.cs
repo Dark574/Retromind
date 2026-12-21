@@ -142,14 +142,12 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         GogArchiveUpdateStatus.Current => new(Label("Current", "Current")),
         GogArchiveUpdateStatus.UpdateAvailable => new(GogArchiveStrings.Get("Update.UpdateAvailable", "Update available"), true),
-        GogArchiveUpdateStatus.MetadataError => new(Label("Error", "Error"), true),
         _ => new(Label("Unchecked", "Unchecked"))
     };
 
     internal static GogArchiveUpdateStatus DisplayOfferStatus(GogArchiveUpdateStatus status) => status switch
     {
         GogArchiveUpdateStatus.Current or GogArchiveUpdateStatus.UpdateAvailable => status,
-        GogArchiveUpdateStatus.MetadataError or GogArchiveUpdateStatus.NotOffered or GogArchiveUpdateStatus.NotInAccount => GogArchiveUpdateStatus.MetadataError,
         _ => GogArchiveUpdateStatus.Unchecked
     };
 
@@ -159,8 +157,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (statuses.Contains(GogArchiveUpdateStatus.UpdateAvailable)) return ShortOffer(GogArchiveUpdateStatus.UpdateAvailable);
         if (statuses.Length != 0 && statuses.All(status => status == GogArchiveUpdateStatus.Current))
             return ShortOffer(GogArchiveUpdateStatus.Current) with { Attention = variants.Any(variant => variant.HasProviderError) };
-        if (statuses.Contains(GogArchiveUpdateStatus.MetadataError)) return ShortOffer(GogArchiveUpdateStatus.MetadataError);
-        return ShortOffer(GogArchiveUpdateStatus.Unchecked) with { Attention = variants.Any(variant => variant.HasProviderError) };
+        return ShortOffer(GogArchiveUpdateStatus.Unchecked) with { Attention = variants.Any(variant => variant.HasProviderError || variant.HasNoComparisonBasis) };
     }
 
     private static Version? DottedVersion(OverviewGenerationRow row) =>

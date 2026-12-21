@@ -138,8 +138,9 @@ public sealed partial class GogArchiveInventoryViewModel
     public IReadOnlyList<OverviewFilter> OverviewStatusOptions { get; } =
         new[] { new OverviewFilter(null, GameArchiveStrings.Get("AllUpdates", "All update statuses")) }
         .Concat(new[] { GogArchiveUpdateStatus.Current, GogArchiveUpdateStatus.UpdateAvailable,
-            GogArchiveUpdateStatus.Unchecked, GogArchiveUpdateStatus.MetadataError }
-            .Select(status => new OverviewFilter(status.ToString(), StatusName(status)))).ToArray();
+            GogArchiveUpdateStatus.Unchecked }.Select(status => new OverviewFilter(status.ToString(), StatusName(status))))
+        .Append(new OverviewFilter(nameof(GogArchiveUpdateStatus.MetadataError), GogArchiveStrings.Get("Updates.FilterFailed", "Check failed")))
+        .Append(new OverviewFilter("NotComparable", GogArchiveStrings.Get("Updates.FilterNotComparable", "Not comparable"))).ToArray();
     public IReadOnlyList<OverviewFilter> OverviewLocalOptions { get; } =
         [AllFilter("Manager.AnyLocal", "All local statuses"),
             new("Attention", GogArchiveStrings.Attention),
@@ -446,7 +447,8 @@ public sealed partial class GogArchiveInventoryViewModel
                 var matching = stored.GetValueOrDefault(key);
                 var cached = storedProduct is { } product && (matching == null || product.Observation.AttemptedAt > matching.Observation.AttemptedAt)
                     ? matching != null && !matching.Historical && matching.Observation.SucceededAt != null
-                        ? matching with { Observation = matching.Observation with { AttemptedAt = product.Observation.AttemptedAt } }
+                        ? matching with { Observation = matching.Observation with { AttemptedAt = product.Observation.AttemptedAt,
+                            Problem = product.Observation.CheckProblem } }
                         : product
                     : matching;
                 var comparison = listed.GetValueOrDefault(key) ?? productComparison;
@@ -472,7 +474,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 {
                     archivedKeys.Add((platform, set.Language));
                     if (keys.Add((platform, set.Language)))
-                        variants.Add(new(platform, set.Language, productComparison, []));
+                        variants.Add(new(platform, set.Language, productComparison, [], storedProduct));
                 }
             if (assignment != null)
                 variants.RemoveAll(variant => variant.Platform != null && !archivedKeys.Contains((variant.Platform, variant.Language)));
@@ -579,8 +581,13 @@ public sealed partial class GogArchiveInventoryViewModel
         (LanguageFilter?.Key == null || row.Language == LanguageFilter.Key);
 
     private bool MatchesVariantFilter(OverviewVariantRow row) => MatchesPlatformAndLanguage(row) &&
-        (StatusFilter?.Key == null || row.Status.ToString() == StatusFilter.Key ||
-            StatusFilter.Key == nameof(GogArchiveUpdateStatus.MetadataError) && row.HasProviderError);
+        (StatusFilter?.Key switch
+        {
+            null => true,
+            nameof(GogArchiveUpdateStatus.MetadataError) => row.HasProviderError,
+            "NotComparable" => row.HasNoComparisonBasis,
+            var status => row.Status.ToString() == status
+        });
 
     private static string ComparisonName(GogArchiveComparisonStatus status) =>
         GogArchiveStrings.Get("Comparison." + status, status.ToString());
@@ -670,8 +677,11 @@ public sealed partial class GogArchiveInventoryViewModel
             Variant = platform == null ? GogArchiveStrings.Get("OverviewProductOffer", "Product offer") : platform + " · " +
                 (language ?? GogArchiveStrings.Get("OverviewUnknown", "Unknown"));
             StatusLabel = StatusName(Status);
-            HasProviderError = stored is { Observation: { } failed } && failed.SucceededAt != failed.AttemptedAt && !stored.Historical;
-            ShortStatus = ShortOffer(Status) with { Attention = ShortOffer(Status).Attention || HasProviderError };
+            var problem = stored != null ? stored.Historical ? null : stored.Observation.CheckProblem :
+                comparison?.Problem ?? (comparison == null ? null : GogArchiveCheckProblem.Legacy(comparison.Status, ordered.Length != 0));
+            HasProviderError = problem?.IsFailure == true;
+            HasNoComparisonBasis = problem is { IsFailure: false, IsSkipped: false };
+            ShortStatus = ShortOffer(Status) with { Attention = ShortOffer(Status).Attention || HasProviderError || HasNoComparisonBasis };
             PreferredGeneration = Status == GogArchiveUpdateStatus.Current
                 ? stored != null ? stored.Observation.MatchingGeneration : comparison?.MatchingGeneration : null;
             var available = Generations.Where(row => !row.HasCompletedRemoval).ToArray();
@@ -694,17 +704,29 @@ public sealed partial class GogArchiveInventoryViewModel
                     CheckSummary = Format("Manager.LastOfferSuccess", "Last successful comparison {0:g}", success.ToLocalTime());
                 if (observation.Version is { Length: > 0 } version)
                     Details += " · " + Format("OverviewOfferVersion", "GOG offers {0}", version);
-                if (observation.SucceededAt != observation.AttemptedAt)
+                if (problem != null)
                 {
                     if (CheckSummary.Length != 0) CheckSummary += " · ";
-                    CheckSummary += Format("Manager.OfferCheckFailed", "Provider check failed {0:g}", observation.AttemptedAt.ToLocalTime());
+                    CheckSummary += problem.IsFailure
+                        ? Format("Manager.OfferCheckFailed", "Provider check failed {0:g}", observation.AttemptedAt.ToLocalTime())
+                        : Format("Manager.OfferCheckAttempt", "Last check {0:g}", observation.AttemptedAt.ToLocalTime());
                 }
             }
             else if (comparison is { CheckedAt: { } checkedAt, ObservedOffer: not null })
                 CheckSummary = Format("Manager.LastOfferSuccess", "Last successful comparison {0:g}", checkedAt.ToLocalTime());
             else if (comparison == null && providerChecked is { } when)
                 Details += " · " + Format("Manager.ProviderEvidenceAt", "Provider evidence recorded {0:g}", when.ToLocalTime());
+            if (problem != null)
+            {
+                if (CheckSummary.Length != 0) CheckSummary += " · ";
+                CheckSummary += GogArchiveStrings.DescribeCheckProblem(problem);
+            }
             if (CheckSummary.Length != 0) Details += " · " + CheckSummary;
+            if (problem?.Endpoint is { } endpoint)
+                Details += " · " + Format("Manager.OfferCheckEndpoint", "Request: {0}",
+                    GogArchiveStrings.Get("Updates.Endpoint." + endpoint, endpoint.ToString()));
+            if (problem?.HttpStatus is { } code)
+                Details += " · HTTP " + code;
         }
 
         internal GogInstallPlatform? Platform { get; }
@@ -716,6 +738,7 @@ public sealed partial class GogArchiveInventoryViewModel
         internal string DisplayVersion { get; }
         internal string VersionDetails { get; }
         internal bool HasProviderError { get; }
+        internal bool HasNoComparisonBasis { get; }
         internal string CheckSummary { get; } = string.Empty;
         public string StatusLabel { get; }
         public string OfferLabel => Variant + " · " + ShortStatus.Text;

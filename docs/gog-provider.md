@@ -710,7 +710,13 @@ Downloads and game or DLC installations share the archive publisher. Each DLC ha
 package and independent installation result. An eligible automatic removal depends on the durable
 newer archive publication and current consent. Actual prepared sources, pending staging handoffs and
 active installers remain protected until their consumers release them. The queue retains real handoff
-and installation evidence across restarts. The central update view queues game and archive updates.
+and installation evidence across restarts. The Download Manager checks installed games, while the
+Game archive checks its registered GOG products and queues proven variant replacements. Products
+without provider-verified receipts are classified as not comparable. A failed request retains its
+safe diagnostic (reason, request type and optional HTTP status) and the previous successful offer.
+The archive summary counts completed product outcomes separately from variant updates and accepted
+download jobs. Use the check-failed or not-comparable filter and the selected product's existing
+technical details to investigate or retry a comparison.
 [Completion handoff](../Services/Stores/Gog/GogArchiveManifestStore.Handoff.cs) · [Cleanup execution](../Services/Stores/Gog/GogArchiveManifestStore.Remove.cs)
 
 <a id="manually-remove-a-checked-managed-predecessor"></a>

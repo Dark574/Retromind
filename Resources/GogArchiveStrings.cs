@@ -12,6 +12,9 @@ public static class GogArchiveStrings
     public static string SearchProductUpdates => Get("Updates.SearchProduct", "Check for GOG updates");
     public static string ArchiveUpdateHint => Get("Updates.ArchiveHint", "Updates for archived GOG variants are added to the download queue automatically.");
 
+    internal static string DescribeCheckProblem(GogArchiveCheckProblem problem) =>
+        Get("Updates.Issue." + problem.Issue, "The comparison could not be completed. Retry the product check.");
+
     public static string OverviewInstallerSets => Get("Manager.InstallerSets", "Installer sets");
     public static string RevokeAutomaticRemoval => Get("Original.RevokeAutomaticRemoval", "Revoke removal approval");
     public static string CleanupAll => Get("Cleanup.All", "All cleanup statuses");

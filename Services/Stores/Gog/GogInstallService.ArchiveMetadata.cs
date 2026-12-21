@@ -109,7 +109,7 @@ public sealed partial class GogInstallService
     {
         var result = new GogArchiveFileMetadata(null, null, null, null);
         if (string.IsNullOrWhiteSpace(part.Downlink))
-            return (result, null);
+            return (result with { Problem = new(GogArchiveCheckIssue.MissingInstallerLink, GogArchiveApiEndpoint.Downlink) }, null);
 
         using var request = CreateAuthorizedRequest(RequireArchiveDownlinkUri(part.Downlink), accessToken);
         downlinkStarted();
@@ -119,12 +119,12 @@ public sealed partial class GogInstallService
         var link = ParseResolvedDownlink(System.Text.Encoding.UTF8.GetString(
             await ReadArchiveJsonAsync(response, ct).ConfigureAwait(false)));
         if (link == null)
-            return (result, null);
+            return (result with { Problem = new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Downlink) }, null);
 
         var name = ResolveFileName(link.DownloadUrl, string.Empty);
         if (string.IsNullOrWhiteSpace(name) || GogInstallerStagingPathHelper.SanitizeFileName(name) != name ||
             name is "." or ".." || name.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase))
-            return (result, null);
+            return (result with { Problem = new(GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Downlink) }, null);
         return (result with { Name = name }, link);
     }
 
@@ -136,8 +136,10 @@ public sealed partial class GogInstallService
             uri.UserInfo.Length != 0 || !uri.IsDefaultPort || !Uri.TryCreate(link.DownloadUrl, UriKind.Absolute, out var payload) ||
             Uri.Compare(payload, uri, UriComponents.SchemeAndServer | UriComponents.Path,
                 UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0)
-            return result;
+            return result with { Problem = result.Problem ?? new(string.IsNullOrWhiteSpace(link?.ChecksumUrl)
+                ? GogArchiveCheckIssue.MissingChecksumLink : GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Checksum) };
 
+        GogArchiveCheckProblem? problem = null;
         if (!checksums.TryGetValue(uri.AbsoluteUri, out var checksum))
         {
             checksums.Add(uri.AbsoluteUri, null);
@@ -160,12 +162,19 @@ public sealed partial class GogInstallService
                     using var reader = XmlReader.Create(stream, CreateChecksumXmlReaderSettings());
                     if (TryParseDownloadChecksum(reader, out var parsed))
                         checksum = parsed;
+                    else
+                        problem = new(GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Checksum);
                 }
-                catch (Exception ex) when (ex is XmlException or InvalidDataException) { }
+                catch (Exception ex) when (ex is XmlException or InvalidDataException)
+                { problem = new(GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Checksum); }
             }
+            else
+                problem = new(GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Checksum);
             checksums[uri.AbsoluteUri] = checksum;
         }
-        return result with { Size = checksum?.TotalSize, Md5 = checksum?.Md5 };
+        return result with { Size = checksum?.TotalSize, Md5 = checksum?.Md5,
+            Problem = problem ?? (checksum is { TotalSize: > 0, Md5: { Length: 32 } } ? null :
+                new(GogArchiveCheckIssue.IncompleteChecksum, GogArchiveApiEndpoint.Checksum)) };
     }
 
     private static bool IsMislabeledChecksumXml(HttpResponseMessage response, Uri checksumUri,

@@ -22,7 +22,7 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
             yield return new(row.ProductId, row.Platform, row.Language, offer?.GroupId, row.CurrentVersion,
                 offer == null ? null : Revision(row.ProductId, offer), Key(row.ProductId, receipts),
                 receipts.Select(receipt => receipt.GenerationId).ToArray(), row.MatchingGeneration,
-                row.Status, checkedAt, successful ? checkedAt : null, Offer: offer);
+                row.Status, checkedAt, successful ? checkedAt : null, Offer: offer, Problem: row.Problem);
         }
     }
 
@@ -41,6 +41,8 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
     // subsequent request. Re-evaluate the authoritative offer against complete sets.
     internal GogArchiveOfferObservation RecognizePublishedOffer(GogArchiveOfferObservation row, GogArchivePresence presence)
     {
+        if (row.Problem == null && row.CheckProblem is { } problem)
+            row = row with { Problem = problem };
         if (row.SucceededAt == null || row.Platform == null || string.IsNullOrEmpty(row.Language))
             return row;
         var prior = row.SucceededAt == row.AttemptedAt ? row.Status : row.LastSuccessfulStatus;

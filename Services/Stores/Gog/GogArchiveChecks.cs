@@ -44,8 +44,11 @@ internal sealed record GogArchiveOfferObservation(string ProductId, GogInstallPl
     string? GroupId, string? Version, string? Revision, string Basis, string[] Generations, string? MatchingGeneration,
     GogArchiveUpdateStatus Status, DateTimeOffset AttemptedAt, DateTimeOffset? SucceededAt,
     GogArchiveCheckBinding? Binding = null, GogArchiveUpdateStatus? LastSuccessfulStatus = null, string? LastSuccessfulVersion = null,
-    GogArchiveOffer? Offer = null)
+    GogArchiveOffer? Offer = null, GogArchiveCheckProblem? Problem = null)
 {
+    internal GogArchiveCheckProblem? CheckProblem => Problem ?? (SucceededAt == AttemptedAt ? null :
+        GogArchiveCheckProblem.Legacy(Status, Generations.Length != 0));
+
     internal GogArchiveOfferObservation CarryPreviousSuccess(GogArchiveOfferObservation? previous)
     {
         if (SucceededAt != null || previous?.SucceededAt is not { } last)

@@ -168,10 +168,16 @@ public sealed class DownloadUpdatesProgressTests
             api.Failures["/products/10861"] = HttpStatusCode.ServiceUnavailable;
         var retryAt = DateTimeOffset.UtcNow.AddMinutes(2);
         if (scenario == "limited")
+        {
+            // A rate limit must occur on a product that actually needs a provider comparison.
+            api.AddProduct("10000", "Product 10000", [], api.Group("linux", "en", "one", "1", api.Part("setup.sh", "game")));
+            root.CreateFile("archive/Product 10000/setup.sh", "game");
+            Saved(await Adopt(api, new(store, settings, await store.LoadAsync(settings))));
             api.Responses["/products/10000"] = () => new(HttpStatusCode.TooManyRequests)
             {
                 Headers = { RetryAfter = new RetryConditionHeaderValue(retryAt) }
             };
+        }
         var updates = new ConcurrentQueue<GogArchiveComparisonProgress>();
         if (count > 0)
             api.BeforeRequest = async (path, ct) =>
@@ -222,12 +228,13 @@ public sealed class DownloadUpdatesProgressTests
             Assert.Equal(previous, api.MetadataRequests);
             return;
         }
-        Assert.Equal(scenario == "large" ? GogArchiveComparisonStatus.Partial : GogArchiveComparisonStatus.Complete, result.Status);
+        Assert.Equal(GogArchiveComparisonStatus.Complete, result.Status);
         Assert.Equal(count, done.ProductsCompared);
         Assert.Null(done.ProductTitle);
-        Assert.Equal(count + 2, done.Requests);
-        Assert.Equal(ids, api.RequestPaths.Where(path => path.StartsWith("/products/", StringComparison.Ordinal))
-            .Select(path => path["/products/".Length..]));
+        Assert.Equal(2, done.Requests);
+        Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/products/", StringComparison.Ordinal));
+        Assert.Equal(count, result.Variants.Count);
+        Assert.All(result.Variants, row => Assert.Equal(GogArchiveCheckIssue.MissingReceipt, row.Problem?.Issue));
     }
 
     private static Task<int> NeverQueue(DownloadUpdateCheck _, IReadOnlyList<DownloadUpdatesViewModel.Row> __, CancellationToken ct) =>

@@ -13,6 +13,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Added
 - Check all archived GOG games and DLCs for updates directly in the Game archive, or check a selected game family or DLC. Confirmed installer updates enter the existing Download Manager automatically. The comparison continues when the archive window is closed and successful results remain valid across restarts. The library still shows available updates to the installed game independently.
+- GOG archive update results distinguish successful checks, missing comparison evidence and provider failures. See the cause of a failed check, filter for affected products and retry individual products or families.
 - Remove assigned GOG installers without a package receipt, historically modified installers and incomplete installer sets directly from the Game archive with one confirmation. Missing installers can be retired from the archive without a repair or store connection.
 - Open the configured **Game archive** directly from the desktop title bar, including when its storage device is disconnected.
 - Configure a single game archive folder under **Settings → Game archive**. Retromind creates fixed subfolders for GOG, itch.io and local installers. Existing archives remain at their previous locations until migration.
