@@ -3705,14 +3705,11 @@ Die Entfernung ist endgültig und lässt sich nicht rückgängig machen. Für k�
   <data name="GogArchive.Cleanup.Status.VolumeUnavailable" xml:space="preserve">
     <value>Archivmedium nicht verfügbar</value>
   </data>
-  <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
-    <value>Keine dokumentierte Ablösung</value>
-  </data>
   <data name="GogArchive.Cleanup.Reason.UnlinkedReplacement" xml:space="preserve">
-    <value>Weitere Generationen dieser Variante vorhanden. Für diesen Installer ist keine eindeutige Ablösungsbeziehung gespeichert.</value>
+    <value>Diese Version bleibt erhalten, weil keine eindeutige Ablösung nachgewiesen ist.</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.UnclearVersionOrder" xml:space="preserve">
-    <value>Unterschiedliche Generationen dieser Variante vorhanden. Die zeitliche Versionsfolge ist nicht sicher nachweisbar.</value>
+    <value>Diese Version bleibt erhalten, weil die Versionsreihenfolge nicht sicher belegt ist.</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.InsufficientEvidence" xml:space="preserve">
     <value>Variante oder Installer sind nicht vollständig nachgewiesen</value>
@@ -3948,9 +3945,9 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Die Freigabe konnte nicht gelesen oder gespeichert werden. Prüfe Archivmedium, Dateiänderungen und Zugriff und lade die Archivübersicht neu.</value></data>
   <data name="GogArchive.Manager.InstallerSets" xml:space="preserve"><value>Installer-Sätze</value></data>
   <data name="GogArchive.Original.RevokeAutomaticRemoval" xml:space="preserve"><value>Löschfreigabe widerrufen</value></data>
-  <data name="GogArchive.Cleanup.All" xml:space="preserve"><value>Alle Bereinigungsstatus</value></data>
-  <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Bereinigungskandidaten</value></data>
-  <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Handlungsbedarf bei der Bereinigung</value></data>
+  <data name="GogArchive.Cleanup.All" xml:space="preserve"><value>Alle Installer</value></data>
+  <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>GOG: ersetzte Installer</value></data>
+  <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>GOG: Bereinigung prüfen</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Bereinigungslauf abgeschlossen. Das Ergebnis steht beim Installer-Satz.</value></data>
   <data name="GogArchive.Cleanup.ManualSafetyCheckFailed" xml:space="preserve"><value>Eine Sicherheitsprüfung hat die Entfernung gestoppt.</value></data>
   <data name="GogArchive.Cleanup.IncludeImported" xml:space="preserve"><value>Auch importierte, gegen GOG verifizierte Installer einbeziehen</value></data>
@@ -3968,7 +3965,6 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
   <data name="GogArchive.InstallerSet.Complete" xml:space="preserve"><value>Vollständig</value></data>
   <data name="GogArchive.InstallerSet.ChangedFile" xml:space="preserve"><value>Dateimerkmale weichen ab</value></data>
   <data name="GogArchive.InstallerSet.ChangedDirectory" xml:space="preserve"><value>Ordneridentität weicht ab</value></data>
-  <data name="GogArchive.InstallerSet.CleanupDetails" xml:space="preserve"><value>Bereinigungsstatus</value></data>
   <data name="GogArchive.InstallerSet.ReviewCleanup" xml:space="preserve"><value>Bereinigungsstatus prüfen</value></data>
   <data name="GogArchive.InstallerSet.InterruptedCleanup" xml:space="preserve"><value>Bereinigung unterbrochen. Löschverlauf prüfen.</value></data>
   <data name="GogArchive.ModeObservation.Permissions" xml:space="preserve"><value>Beobachtete Dateirechte · {0}</value></data>
@@ -4615,9 +4611,6 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="GogArchive.Presentation.NoLocalFindings" xml:space="preserve">
     <value>Keine Befunde</value>
   </data>
-  <data name="GogArchive.Presentation.AutomaticRemoval" xml:space="preserve">
-    <value>Automatische Entfernung möglich</value>
-  </data>
   <data name="GogArchive.Presentation.MissingReplacement" xml:space="preserve">
     <value>Der Ersatzinstaller ist unvollständig.</value>
   </data>
@@ -4628,7 +4621,7 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
     <value>Die Datei- oder Ordnermetadaten haben sich geändert.</value>
   </data>
   <data name="GogArchive.Presentation.CleanupBlocked" xml:space="preserve">
-    <value>Prüfe die Bereinigungsdetails.</value>
+    <value>Prüfe die technischen Details.</value>
   </data>
   <data name="GogArchive.Presentation.Predecessor" xml:space="preserve">
     <value>Vorgänger · {0} · {1}</value>
@@ -4671,9 +4664,6 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   </data>
   <data name="GogArchive.Presentation.InstallerPlatform" xml:space="preserve">
     <value>System</value>
-  </data>
-  <data name="GogArchive.Presentation.CleanupDetailsTitle" xml:space="preserve">
-    <value>Bereinigungsdetails</value>
   </data>
   <data name="GogArchive.Presentation.MultiplePlatforms" xml:space="preserve">
     <value>Mehrere</value>
@@ -4985,7 +4975,7 @@ Zielordner
   <data name="Downloads.Reason.GogPreparationRequired" xml:space="preserve"><value>Für diesen GOG-Auftrag fehlt eine vollständige lokale Installerbeschreibung. Wähle „Erneut versuchen“, um den Auftrag erneut vorzubereiten.</value></data>
   <data name="Downloads.Reason.GogDlcInstallerUnavailable" xml:space="preserve"><value>Für einen installierten Zusatzinhalt fehlt ein überprüfbarer Installer für dieses Spiel, diese Plattform und diese Sprache. Die Installation wurde nicht begonnen.</value></data>
   <data name="Downloads.Reason.GogPreparationCapacity" xml:space="preserve"><value>Die Warteschlange hat keinen Platz für alle Installerverweise und Installationsnachweise. Entferne abgeschlossene Aufträge und wähle „Erneut versuchen“.</value></data>
-  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Einige Bestandteile wurden nicht abgeschlossen. Bestätigte Installationen bleiben erhalten. Prüfe die Liste der Bestandteile und wähle, wie du fortfahren möchtest.</value></data>
+  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Einige Bestandteile wurden nicht abgeschlossen. Bestätigte Installationen bleiben erhalten. Prüfe die betroffenen Bestandteile und wähle, wie du fortfahren möchtest.</value></data>
   <data name="Downloads.Gog.FamilyReadyOffline" xml:space="preserve"><value>Spiel und Zusatzinhalte offline vorbereitet</value></data>
   <data name="Downloads.Gog.FamilyPartial" xml:space="preserve"><value>Installation teilweise abgeschlossen</value></data>
   <data name="Downloads.Gog.CheckPreparation" xml:space="preserve"><value>Installationsquellen prüfen</value></data>
@@ -5009,9 +4999,6 @@ Zielordner
   <data name="Downloads.Gog.End" xml:space="preserve"><value>Verbleibende Installation abbrechen</value></data>
   <data name="Downloads.Gog.Save" xml:space="preserve"><value>Installationsergebnis speichern</value></data>
   <data name="Downloads.Gog.ReleaseBlocked" xml:space="preserve"><value>Blockierte DLCs auslassen</value></data>
-  <data name="Downloads.Gog.ComponentDetails" xml:space="preserve"><value>Installationsbestandteile</value></data>
-  <data name="Downloads.Gog.Version" xml:space="preserve"><value>Hauptspielversion {0}</value></data>
-  <data name="Downloads.Gog.Revision" xml:space="preserve"><value>Revision des Hauptspiels {0}</value></data>
   <data name="Downloads.Gog.MainGame" xml:space="preserve"><value>Hauptspiel</value></data>
   <data name="Downloads.Gog.ConfirmSkip" xml:space="preserve"><value>„{0}“ überspringen? Der fehlgeschlagene Installer könnte Dateien verändert haben. Spielstände können von diesem DLC abhängen.</value></data>
   <data name="Downloads.Gog.ConfirmRedownload" xml:space="preserve"><value>Den ursprünglich vorbereiteten Installer für „{0}“ erneut von GOG laden? Eine andere Revision erfordert eine neue Updateplanung.</value></data>
@@ -5029,7 +5016,7 @@ Zielordner
   <data name="Downloads.Gog.Status.Cancelled" xml:space="preserve"><value>Abgebrochen</value></data>
   <data name="Downloads.Gog.Status.Retained" xml:space="preserve"><value>Unverändert beibehalten</value></data>
   <data name="Downloads.Gog.Status.Pending" xml:space="preserve"><value>Vorbereitung ausstehend</value></data>
-  <data name="Downloads.Gog.ComponentInstallerFailed" xml:space="preserve"><value>Der Installer ist fehlgeschlagen. Einzelheiten stehen im Installationsprotokoll.</value></data>
+  <data name="Downloads.Gog.ComponentInstallerFailed" xml:space="preserve"><value>Einzelheiten stehen im Installationsprotokoll.</value></data>
   <data name="Downloads.Gog.ComponentPrerequisite" xml:space="preserve"><value>Ein erforderlicher DLC wurde noch nicht erfolgreich installiert.</value></data>
   <data name="Downloads.Gog.ComponentUnverifiedDependency" xml:space="preserve"><value>Die Kompatibilität dieses DLCs ohne den übersprungenen DLC ist ungeklärt.</value></data>
   <data name="Downloads.Gog.ComponentUserSkipped" xml:space="preserve"><value>Nach einem Installationsfehler oder Abbruch auf Wunsch ausgelassen.</value></data>
@@ -5066,8 +5053,6 @@ Zielordner
   <data name="Downloads.Gog.ArchiveDlcInstall" xml:space="preserve"><value>Lokale DLC-Installation</value></data>
   <data name="Downloads.Gog.DlcRecheck" xml:space="preserve"><value>Lokale Quelle prüfen und installieren</value></data>
   <data name="Downloads.Gog.EndDlc" xml:space="preserve"><value>DLC-Installation abbrechen</value></data>
-  <data name="Downloads.Gog.DlcVersion" xml:space="preserve"><value>DLC-Version {0}</value></data>
-  <data name="Downloads.Gog.DlcRevision" xml:space="preserve"><value>DLC-Revision {0}</value></data>
   <data name="Downloads.Gog.PendingDlcSaveHint" xml:space="preserve"><value>Speichere das Installationsergebnis des DLCs. Der Installer wird nicht erneut ausgeführt.</value></data>
   <data name="Downloads.Gog.ConfirmEndDlc" xml:space="preserve"><value>DLC-Installation abbrechen? Bereits vorgenommene Änderungen bleiben erhalten. Ein erfolgreiches Ergebnis kann weiterhin gespeichert werden.</value></data>
   <data name="Downloads.Gog.ArchiveChecking" xml:space="preserve"><value>Lokale Installer werden geprüft</value></data>
@@ -5389,7 +5374,7 @@ Zielordner
   <data name="GameArchive.Configuration.Concurrent" xml:space="preserve"><value>Die Archivkonfiguration wurde in einem anderen Einstellungsfenster geändert. Öffne die Einstellungen erneut.</value></data>
   <data name="GogArchive.Delete.InstallationProtected" xml:space="preserve"><value>{0} · {1}: Eine Installation oder ihre Archivnachbearbeitung ist noch offen. Bitte den Download-Manager prüfen.</value></data>
   <data name="GogArchive.Delete.SupersedeCleanup" xml:space="preserve"><value>Der frühere automatische Bereinigungsversuch endete vor dem ersten Dateieingriff. Mit dieser Bestätigung wird er durch deine aktuelle Auswahl ersetzt.</value></data>
-  <data name="GogArchive.Delete.CleanupProtected" xml:space="preserve"><value>{0} · {1}: Eine frühere Bereinigung erfordert Wiederherstellung. Bitte die Bereinigungsdetails und eine gegebenenfalls verfügbare Wiederholung prüfen.</value></data>
+  <data name="GogArchive.Delete.CleanupProtected" xml:space="preserve"><value>{0} · {1}: Eine frühere Bereinigung erfordert Wiederherstellung. Bitte die technischen Details und eine gegebenenfalls verfügbare Wiederholung prüfen.</value></data>
   <data name="GogArchive.Presentation.CleanupOperation" xml:space="preserve"><value>Bereinigungsvorgang · {0}</value></data>
   <data name="GogArchive.Cleanup.SeparateCompletion" xml:space="preserve"><value>Eine spätere separate Installation hat den früheren Vorgang erledigt. Seine Löschfreigabe ist aufgehoben.</value></data>
   <data name="GogArchive.Cleanup.AbandonedInstallation" xml:space="preserve"><value>Der frühere Installationsvorgang wurde ohne Bestätigung seiner Ausführung beendet.</value></data>
@@ -5623,4 +5608,9 @@ Zielordner
   <data name="GogArchive.Manager.OfferCheckObservedBytes" xml:space="preserve">
     <value>Ermittelt: {0:N0} Byte</value>
   </data>
+  <data name="GogArchive.ClearSearch" xml:space="preserve"><value>Suche löschen</value></data>
+  <data name="GogArchive.Cleanup.Multiple" xml:space="preserve"><value>GOG: mehrere Generationen</value></data>
+  <data name="Downloads.LibrarySelection" xml:space="preserve"><value>Bibliotheksauswahl beim Öffnen · {0}</value></data>
+  <data name="Downloads.Gog.ComponentIssues" xml:space="preserve"><value>Bestandteilfehler …</value></data>
+  <data name="GogArchive.Presentation.DifferentOffer" xml:space="preserve"><value>Weicht vom aktuellen GOG-Angebot ab</value></data>
 </root>

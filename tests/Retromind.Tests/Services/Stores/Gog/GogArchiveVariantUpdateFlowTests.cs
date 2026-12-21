@@ -201,7 +201,7 @@ public sealed partial class GogArchiveDownloadTests
             Assert.Contains(persisted.AttemptedAt.ToLocalTime().ToString("g"), variant.Details);
             Assert.Equal("Linux", entry.Platform);
             Assert.Equal(newVersion, entry.Version);
-            Assert.False(entry.Product.HasMultipleArchiveVariants);
+            Assert.False(entry.Product.HasMultipleOffers);
             Assert.Contains(GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed"),
                 entry.Product.InstallerSets.Single(set => set.Key == current.GenerationId).ContentCheck);
         }
@@ -296,7 +296,7 @@ public sealed partial class GogArchiveDownloadTests
         await model.LoadAssignments.ExecuteAsync(null);
 
         var row = Assert.Single(model.ArchiveRows);
-        Assert.True(row.Product.HasMultipleArchiveVariants);
+        Assert.True(row.Product.HasMultipleOffers);
         Assert.Equal(new (GogInstallPlatform, string?)[] { (GogInstallPlatform.Linux, "en"), (GogInstallPlatform.Windows, "de") },
             row.Product.Variants.Select(variant => (variant.Platform!.Value, variant.Language)));
         Assert.Contains(row.Product.InstallerSets, set => set.Receipt?.Platform == GogInstallPlatform.Windows &&

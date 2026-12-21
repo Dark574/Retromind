@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -10,12 +11,10 @@ namespace Retromind.ViewModels;
 
 public sealed partial class DownloadManagerViewModel
 {
-    public sealed record ComponentStatus(string Title, string State, string? Detail);
+    public bool HasGogRecoveryActions => ShowGogContinue || ShowGogLocalRetry || ShowGogRedownload || ShowGogSkip ||
+        ShowGogEnd || ShowGogSave || ShowGogReleaseBlocked || ShowGogAcceptUnknown;
 
-    public bool ShowGogRecovery => Selected?.Job.GogPlan is { IsCheckpointed: true } plan && (plan.HasStarted || plan.Local != null);
-    public ComponentStatus[] GogRecoveryComponents => Selected?.Job.GogPlan?.Components.Select(part =>
-        new ComponentStatus(ComponentTitle(part), ComponentState(part), ComponentDetail(part, Selected!.Job.GogPlan!))).ToArray() ?? [];
-    public string? GogRecoveryHint => Selected?.Job.GogPlan switch
+    private static string? RecoveryHint(GogPreparedInstallPlan plan) => plan switch
     {
         { IsStandaloneDlc: true, HasPendingSave: true } => T("Downloads.Gog.PendingDlcSaveHint", "Save the add-on installation result. The installer will not run again."),
         { StopAfterCurrent: true } => T("Downloads.Gog.StopAfterCurrent", "The current installer will finish. No further installers will start."),
@@ -40,12 +39,6 @@ public sealed partial class DownloadManagerViewModel
         ? T("Downloads.Gog.EndDlc", "End add-on installation") : T("Downloads.Gog.End", "End remaining installation");
     public string GogSaveLabel => T("Downloads.Gog.Save", "Save installation result");
     public string GogReleaseBlockedLabel => T("Downloads.Gog.ReleaseBlocked", "Omit blocked add-ons");
-    public string GogComponentsLabel => T("Downloads.Gog.ComponentDetails", "Installation components");
-    public string? GogRevision => Selected?.Job.GogPlan is { } plan ? (plan.Base.ArchiveVersion ?? plan.Base.Installer?.Version) is { Length: > 0 } version
-        ? string.Format(CultureInfo.CurrentCulture, plan.IsStandaloneDlc ? T("Downloads.Gog.DlcVersion", "Add-on version {0}") :
-            T("Downloads.Gog.Version", "Main game version {0}"), version)
-        : string.Format(CultureInfo.CurrentCulture, plan.IsStandaloneDlc ? T("Downloads.Gog.DlcRevision", "Add-on revision {0}") :
-            T("Downloads.Gog.Revision", "Main game revision {0}"), plan.Base.Revision[..12]) : null;
 
     public IAsyncRelayCommand GogContinue { get; private set; } = null!;
     public IAsyncRelayCommand GogLocalRetry { get; private set; } = null!;
@@ -121,7 +114,7 @@ public sealed partial class DownloadManagerViewModel
 
     private void RefreshGogRecovery()
     {
-        foreach (var name in new[] { nameof(ShowGogRecovery), nameof(GogRecoveryComponents), nameof(GogRecoveryHint), nameof(GogRevision),
+        foreach (var name in new[] { nameof(HasGogRecoveryActions),
                      nameof(ShowGogContinue), nameof(ShowGogLocalRetry), nameof(ShowGogRedownload), nameof(ShowGogSkip),
                      nameof(ShowGogEnd), nameof(ShowGogSave), nameof(ShowGogReleaseBlocked), nameof(ShowGogAcceptUnknown), nameof(GogContinueLabel),
                      nameof(GogEndLabel) })
@@ -133,6 +126,24 @@ public sealed partial class DownloadManagerViewModel
     private static string ComponentTitle(GogPreparedInstallComponent part) =>
         (part.Title ?? (part.Parent == null ? T("Downloads.Gog.MainGame", "Main game") : part.Product)) +
         (part.ArchiveVersion is { Length: > 0 } version ? " · " + version : "");
+
+    private static IEnumerable<GogPreparedInstallComponent> AffectedComponents(DownloadJob job, GogPreparedInstallPlan plan)
+    {
+        var started = plan.HasStarted;
+        return plan.Components.Where(part => part.State is GogInstallComponentState.Failed or GogInstallComponentState.Uncertain or
+            GogInstallComponentState.AppliedPendingSave or GogInstallComponentState.Skipped or GogInstallComponentState.Blocked ||
+            started && part.State == GogInstallComponentState.Cancelled ||
+            job.State == DownloadState.Completed && !part.IsSatisfied);
+    }
+
+    private static string? DescribeComponentIssues(DownloadJob job, GogPreparedInstallPlan plan)
+    {
+        var notices = AffectedComponents(job, plan)
+            .Select(part => string.Join(" · ", new[] { ComponentTitle(part), ComponentState(part), ComponentDetail(part, plan) }
+                .Where(text => !string.IsNullOrEmpty(text))))
+            .Append(RecoveryHint(plan)).Where(text => !string.IsNullOrEmpty(text)).ToArray();
+        return notices.Length == 0 ? null : string.Join(Environment.NewLine, notices);
+    }
 
     private static string ComponentState(GogPreparedInstallComponent part) => part.State switch
     {
@@ -154,7 +165,7 @@ public sealed partial class DownloadManagerViewModel
         GogInstallProblem.Source when plan.Local != null => T("Downloads.Gog.ArchiveSource", "The selected archive source is missing or has changed."),
         GogInstallProblem.Source => T("Downloads.Reason.GogPreparedSourceUnavailable", "The prepared source is unavailable."),
         GogInstallProblem.Storage => T("Downloads.Reason.InstallationSpace", "Not enough space for installation."),
-        GogInstallProblem.Installer => T("Downloads.Gog.ComponentInstallerFailed", "The installer could not finish. See the installation log for details."),
+        GogInstallProblem.Installer => T("Downloads.Gog.ComponentInstallerFailed", "See the installation log for details."),
         GogInstallProblem.Prerequisite => T("Downloads.Gog.ComponentPrerequisite", "A required add-on has not completed.") +
             " " + string.Join(", ", plan.Components.Where(required => part.Requires?.Contains(required.Product) == true &&
                 !required.IsSatisfied).Select(ComponentTitle)),

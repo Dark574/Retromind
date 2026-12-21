@@ -33,7 +33,6 @@ public sealed partial class GogArchiveInventoryViewModel
     private ILookup<string, OverviewProductRow> _archiveFamilies = Enumerable.Empty<OverviewProductRow>().ToLookup(row => row.FamilyId);
     private IReadOnlyList<OverviewFilter> _languageOptions = [];
     private OverviewProductRow? _selectedOverviewProduct;
-    private OverviewVariantRow? _selectedOverviewVariant;
     private OverviewGenerationRow? _selectedOverviewGeneration;
     private IReadOnlyList<OverviewGenerationRow> _selectedInstallerSets = [];
 
@@ -184,25 +183,11 @@ public sealed partial class GogArchiveInventoryViewModel
         get => _selectedOverviewProduct;
         set
         {
-            var variant = SelectedOverviewVariant;
             var key = SelectedOverviewGeneration?.Key;
             if (!SetProperty(ref _selectedOverviewProduct, value))
                 return;
             UpdateInstallerSets(key);
-            SelectedOverviewVariant = value?.Variants.FirstOrDefault(v => variant != null &&
-                v.Platform == variant.Platform && v.Language == variant.Language && MatchesVariantFilter(v)) ??
-                value?.Variants.FirstOrDefault(MatchesVariantFilter) ?? value?.Variants.FirstOrDefault();
-            SelectInstallerSet(key);
             RefreshLocalProduct();
-        }
-    }
-    public OverviewVariantRow? SelectedOverviewVariant
-    {
-        get => _selectedOverviewVariant;
-        set
-        {
-            if (SetProperty(ref _selectedOverviewVariant, value))
-                SelectedOverviewGeneration = DefaultInstallerSet();
         }
     }
     public OverviewGenerationRow? SelectedOverviewGeneration
@@ -210,6 +195,8 @@ public sealed partial class GogArchiveInventoryViewModel
         get => _selectedOverviewGeneration;
         set
         {
+            if (value != null && !_selectedInstallerSets.Contains(value))
+                return;
             if (!SetProperty(ref _selectedOverviewGeneration, value))
                 return;
             CheckInstallerIntegrity.NotifyCanExecuteChanged();
@@ -223,7 +210,8 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void UpdateInstallerSets(string? key)
     {
-        var sets = SelectedOverviewProduct?.InstallerSets.Where(MatchesInstallerSet).ToArray() ?? [];
+        var sets = SelectedOverviewProduct is { } product
+            ? product.InstallerSets.Where(row => MatchesInstallerSet(product, row)).ToArray() : [];
         if (!_selectedInstallerSets.SequenceEqual(sets))
         {
             SetProperty(ref _selectedInstallerSets, sets, nameof(SelectedInstallerSets));
@@ -232,8 +220,8 @@ public sealed partial class GogArchiveInventoryViewModel
         SelectInstallerSet(key);
     }
 
-    private bool MatchesInstallerSet(OverviewGenerationRow row) =>
-        CleanupFilter?.Key == null || MatchesCleanupFilter(row) && MatchesInstallerPlatformAndLanguage(row);
+    private bool MatchesInstallerSet(OverviewProductRow product, OverviewGenerationRow row) =>
+        MatchesInstallerPlatformAndLanguage(row) && MatchesCleanupFilter(product, row);
 
     private static bool MatchesProductSearch(OverviewProductRow row, string search) =>
         search.Length == 0 || row.Title.Contains(search, StringComparison.CurrentCultureIgnoreCase) ||
@@ -242,11 +230,14 @@ public sealed partial class GogArchiveInventoryViewModel
     private void SelectInstallerSet(string? key) =>
         SelectedOverviewGeneration = SelectedInstallerSets.FirstOrDefault(row => row.Key == key) ?? DefaultInstallerSet();
 
-    private OverviewGenerationRow? DefaultInstallerSet() =>
-        SelectedInstallerSets.FirstOrDefault(row => row.Receipt != null && row.Key == SelectedOverviewVariant?.PreferredGeneration)
-        ?? SelectedInstallerSets.FirstOrDefault(row => row.Receipt is { } receipt &&
-            receipt.Platform == SelectedOverviewVariant?.Platform && receipt.Language == SelectedOverviewVariant?.Language)
-        ?? SelectedInstallerSets.FirstOrDefault();
+    private OverviewGenerationRow? DefaultInstallerSet()
+    {
+        var variants = SelectedOverviewProduct?.Variants.Where(MatchesVariantFilter).ToArray() ?? [];
+        return SelectedInstallerSets.FirstOrDefault(row => variants.Any(variant => row.Key == variant.PreferredGeneration))
+            ?? SelectedInstallerSets.FirstOrDefault(row => variants.Any(variant =>
+                row.Platform == variant.Platform?.ToString() && row.Language == variant.Language))
+            ?? SelectedInstallerSets.FirstOrDefault();
+    }
 
     private static OverviewFilter AllFilter(string key, string fallback) => new(null, GogArchiveStrings.Get(key, fallback));
 
@@ -537,10 +528,7 @@ public sealed partial class GogArchiveInventoryViewModel
             replacement = retired?.Cleanup?.Replacement ?? retired?.RemovalHistory?.Replacement;
         }
         if (replacement != null && SelectedInstallerSets.FirstOrDefault(row => row.Receipt?.GenerationId == replacement) is { } current)
-        {
-            SelectedOverviewVariant = SelectedOverviewProduct?.Variants.FirstOrDefault(variant => variant.Generations.Contains(current));
             SelectedOverviewGeneration = current;
-        }
     }
 
     private void FilterOverview()
@@ -549,9 +537,6 @@ public sealed partial class GogArchiveInventoryViewModel
         var search = TitleSearch.Trim();
         OverviewProducts = _overviewProducts.Where(row => MatchesProductSearch(row, search) && MatchesOverviewFilters(row)).ToArray();
         SelectedOverviewProduct = OverviewProducts.FirstOrDefault(row => row.Id == selected) ?? OverviewProducts.FirstOrDefault();
-        if (SelectedOverviewProduct?.Variants.FirstOrDefault(MatchesVariantFilter) is { } match &&
-            (SelectedOverviewVariant == null || !MatchesVariantFilter(SelectedOverviewVariant)))
-            SelectedOverviewVariant = match;
         RebuildArchiveTable();
         UpdateInstallerSets(SelectedOverviewGeneration?.Key);
         RefreshOriginalApprovalCommands();
@@ -569,7 +554,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private IEnumerable<OverviewVariantRow> VisibleOfferVariants(OverviewProductRow row) =>
         !HasVariantFilters ? row.Variants : row.Variants.Where(variant => MatchesVariantFilter(variant) && (CleanupFilter?.Key == null ||
-            row.InstallerSets.Any(set => MatchesInstallerSet(set) && set.Platform == variant.Platform?.ToString() &&
+            row.InstallerSets.Any(set => MatchesInstallerSet(row, set) && set.Platform == variant.Platform?.ToString() &&
                 set.Language == variant.Language)));
 
     private bool MatchesInstallerPlatformAndLanguage(OverviewGenerationRow row) =>
@@ -653,7 +638,6 @@ public sealed partial class GogArchiveInventoryViewModel
         public bool Registered { get; }
         public IReadOnlyList<OverviewVariantRow> Variants { get; }
         public bool HasMultipleOffers => Variants.Count > 1;
-        public bool HasMultipleArchiveVariants => Registered && HasMultipleOffers;
         internal IReadOnlyList<OverviewGenerationRow> InstallerSets { get; }
         internal IReadOnlyList<GogArchiveInstallerPresence> Presence { get; }
     }
@@ -753,7 +737,6 @@ public sealed partial class GogArchiveInventoryViewModel
         internal bool HasNoComparisonBasis { get; }
         internal string CheckSummary { get; } = string.Empty;
         public string StatusLabel { get; }
-        public string OfferLabel => Variant + " · " + ShortStatus.Text;
         public string TechnicalOffer => Variant + " · " + Details;
         public string Details { get; }
         public IReadOnlyList<OverviewGenerationRow> Generations { get; }
@@ -884,7 +867,22 @@ public sealed partial class GogArchiveInventoryViewModel
                      ProtectionReasons.Any(reason => reason.Kind == GogArchivePresenceIssueKind.UnconfirmedMount)))
                     return Label("UnconfirmedCleanupMedium", "The drive has not been confirmed for cleanup.");
                 return CleanupNeedsAttention && (Cleanup?.Replacement != null)
-                    ? Label("CleanupBlocked", "Review the cleanup details.") : string.Empty;
+                    ? Label("CleanupBlocked", "Review the technical details.") : string.Empty;
+            }
+        }
+        internal string ContextCleanupMessage
+        {
+            get
+            {
+                if (AutomaticRemovalSuppressed)
+                    return GogArchiveStrings.Get("Cleanup.Reason.OriginalDecisionProtected", "Automatic removal is blocked for this installer.");
+                if (HasChangedMetadata)
+                    return Label("CleanupChanged", "Installer or folder metadata has changed.");
+                if (Cleanup is { Reason: GogArchiveCleanupReason.UnlinkedReplacement or GogArchiveCleanupReason.UnclearVersionOrder } ||
+                    Cleanup?.Replacement != null && Cleanup.Reason != GogArchiveCleanupReason.None ||
+                    Receipt?.Cleanup is not null && CleanupNeedsAttention)
+                    return CleanupSummary ?? BlockedCleanupMessage;
+                return BlockedCleanupMessage;
             }
         }
         public string Variant => string.Join(" · ", new[] { Version, Platform, Language }.Where(value => !string.IsNullOrEmpty(value)));
@@ -955,7 +953,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 if (Receipt?.Cleanup?.Workspace?.Progress is { Phase: RemovalPhase.Prepared or RemovalPhase.Deleting } &&
                     Cleanup?.Reason == GogArchiveCleanupReason.None)
                     return GogArchiveStrings.Get("Cleanup.PreparedWorkspace", "Installer files are prepared. Resume cleanup.");
-                if (Cleanup is not { } row) return null;
+                if (Cleanup is not { } row || row.Reason == GogArchiveCleanupReason.NoReplacement) return null;
                 if (row.Previous.Cleanup is { Block: not GogArchiveCleanupBlock.None } progress)
                     return GogArchiveStrings.Get("Cleanup.Block." + progress.Block, progress.Block.ToString());
                 var message = GogArchiveStrings.Get("Cleanup.Status." + row.Status, row.Status.ToString());

@@ -159,7 +159,7 @@ public sealed class GogArchiveIntegrityTests
             () => Task.FromResult<string?>(null), _ => throw new InvalidOperationException("The check must not open a dialog."));
         Assert.False(model.CheckInstallerIntegrity.CanExecute(null));
         await model.LoadAssignments.ExecuteAsync(null);
-        var generations = model.SelectedOverviewVariant!.Generations;
+        var generations = model.SelectedInstallerSets;
         var old = Assert.Single(generations, generation => generation.Files.Count == 2);
         var newer = Assert.Single(generations, generation => generation.Files.Count == 1);
         Assert.Equal(old.Version, newer.Version);

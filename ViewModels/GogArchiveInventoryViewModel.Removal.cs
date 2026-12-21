@@ -56,7 +56,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 _removal.ProtectionTitle, _removal.ProtectionVersion ?? "") :
         _removal.Block == PendingPublication ? DescribeUse(_removal, ArchiveUse.Completion) :
         _removal.Block == PendingRemoval && _removal.ProtectionTitle != null
-            ? Format("Delete.CleanupProtected", "{0} · {1}: an earlier cleanup requires recovery. Check the cleanup details and any available retry action.",
+            ? Format("Delete.CleanupProtected", "{0} · {1}: an earlier cleanup requires recovery. Check the technical details and any available retry action.",
                 _removal.ProtectionTitle, _removal.ProtectionVersion ?? "") :
         _removal.Block == None && _removal.Operation != null ? DeleteText(_removal.MetadataOnly ? "PendingMetadata" : "PendingReview") :
         _removal.Block == Uncertain && _cleanupPreview?.Overview.Manifest.Document?.Removal is { } journal
@@ -83,6 +83,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (_disposed || IsTargetLocked || _removal == null || _removalQueue == null) return;
         OnPropertyChanged(nameof(SelectedCleanupDetails));
+        OnPropertyChanged(nameof(SelectedInstallerCleanup));
         if (_removalQueue.GetRemovalUse(_removal) != _removal.Use || _removal.Block == ArchiveBusy)
         {
             ResetRemoval();
@@ -158,6 +159,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void NotifyRemoval()
     {
         OnPropertyChanged(nameof(SelectedCleanupDetails));
+        OnPropertyChanged(nameof(SelectedInstallerCleanup));
         OnPropertyChanged(nameof(CanRetryCleanup));
         OnPropertyChanged(nameof(RetryCleanupLabel));
         RetryCleanup.NotifyCanExecuteChanged();

@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Retromind.Views"
         xmlns:vm="using:Retromind.ViewModels"
         xmlns:p="using:Retromind.Resources"
         x:Class="Retromind.Views.GogArchiveImportProductView"
@@ -24,7 +25,7 @@
                 </StackPanel>
             </Grid>
         </ScrollViewer>
-        <TextBox Grid.Row="1" x:Name="ProductSearch" Text="{Binding ImportProductInput}"
+        <views:ArchiveSearchBox Grid.Row="1" x:Name="ProductSearch" Text="{Binding ImportProductInput}"
                  PlaceholderText="{x:Static p:GogArchiveStrings.ImportSearchProducts}"
                  AutomationProperties.Name="{x:Static p:GogArchiveStrings.ImportSearchProducts}"
                  IsEnabled="{Binding !IsTargetLocked}" />

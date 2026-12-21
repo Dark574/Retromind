@@ -3703,14 +3703,11 @@ Keep all installer versions turns off automatic cleanup.</value>
   <data name="GogArchive.Cleanup.Status.VolumeUnavailable" xml:space="preserve">
     <value>Archive volume unavailable</value>
   </data>
-  <data name="GogArchive.Cleanup.Reason.NoReplacement" xml:space="preserve">
-    <value>No documented replacement</value>
-  </data>
   <data name="GogArchive.Cleanup.Reason.UnlinkedReplacement" xml:space="preserve">
-    <value>Other generations of this variant exist. No unambiguous replacement is recorded for this installer.</value>
+    <value>This version is kept because no unambiguous replacement is recorded.</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.UnclearVersionOrder" xml:space="preserve">
-    <value>Different generations of this variant exist. Their chronological version order cannot be established reliably.</value>
+    <value>This version is kept because the version order could not be established reliably.</value>
   </data>
   <data name="GogArchive.Cleanup.Reason.InsufficientEvidence" xml:space="preserve">
     <value>The variant or installer was not fully verified</value>
@@ -3946,9 +3943,9 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.Original.Error" xml:space="preserve"><value>Could not read or save the approval. Check the archive medium, file changes and access, then reload the archive overview.</value></data>
   <data name="GogArchive.Manager.InstallerSets" xml:space="preserve"><value>Installer sets</value></data>
   <data name="GogArchive.Original.RevokeAutomaticRemoval" xml:space="preserve"><value>Revoke removal approval</value></data>
-  <data name="GogArchive.Cleanup.All" xml:space="preserve"><value>All cleanup statuses</value></data>
-  <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>Cleanup candidates</value></data>
-  <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>Cleanup needs attention</value></data>
+  <data name="GogArchive.Cleanup.All" xml:space="preserve"><value>All installer sets</value></data>
+  <data name="GogArchive.Cleanup.Candidates" xml:space="preserve"><value>GOG: superseded installers</value></data>
+  <data name="GogArchive.Cleanup.Attention" xml:space="preserve"><value>GOG: review cleanup</value></data>
   <data name="GogArchive.Cleanup.Run.Finished" xml:space="preserve"><value>Cleanup run finished. See the status for this installer set.</value></data>
   <data name="GogArchive.Cleanup.ManualSafetyCheckFailed" xml:space="preserve"><value>Removal was stopped by a safety check.</value></data>
   <data name="GogArchive.Cleanup.IncludeImported" xml:space="preserve"><value>Also include imported installers verified against GOG</value></data>
@@ -3966,7 +3963,6 @@ Existing original installer deletion approvals in this archive will be revoked. 
   <data name="GogArchive.InstallerSet.Complete" xml:space="preserve"><value>Complete</value></data>
   <data name="GogArchive.InstallerSet.ChangedFile" xml:space="preserve"><value>File metadata differs</value></data>
   <data name="GogArchive.InstallerSet.ChangedDirectory" xml:space="preserve"><value>Folder identity differs</value></data>
-  <data name="GogArchive.InstallerSet.CleanupDetails" xml:space="preserve"><value>Cleanup status</value></data>
   <data name="GogArchive.InstallerSet.ReviewCleanup" xml:space="preserve"><value>Review cleanup status</value></data>
   <data name="GogArchive.InstallerSet.InterruptedCleanup" xml:space="preserve"><value>Cleanup interrupted. Review the removal history.</value></data>
   <data name="GogArchive.ModeObservation.Permissions" xml:space="preserve"><value>Observed permissions · {0}</value></data>
@@ -4613,9 +4609,6 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="GogArchive.Presentation.NoLocalFindings" xml:space="preserve">
     <value>No findings</value>
   </data>
-  <data name="GogArchive.Presentation.AutomaticRemoval" xml:space="preserve">
-    <value>Eligible for automatic cleanup</value>
-  </data>
   <data name="GogArchive.Presentation.MissingReplacement" xml:space="preserve">
     <value>The replacement installer is incomplete.</value>
   </data>
@@ -4626,7 +4619,7 @@ You confirm the association. itch.io has not verified the package.</value>
     <value>Installer or folder metadata has changed.</value>
   </data>
   <data name="GogArchive.Presentation.CleanupBlocked" xml:space="preserve">
-    <value>Review the cleanup details.</value>
+    <value>Review the technical details.</value>
   </data>
   <data name="GogArchive.Presentation.Predecessor" xml:space="preserve">
     <value>Predecessor · {0} · {1}</value>
@@ -4669,9 +4662,6 @@ You confirm the association. itch.io has not verified the package.</value>
   </data>
   <data name="GogArchive.Presentation.InstallerPlatform" xml:space="preserve">
     <value>Platform</value>
-  </data>
-  <data name="GogArchive.Presentation.CleanupDetailsTitle" xml:space="preserve">
-    <value>Cleanup details</value>
   </data>
   <data name="GogArchive.Presentation.MultiplePlatforms" xml:space="preserve">
     <value>Multiple</value>
@@ -4983,7 +4973,7 @@ Destination
   <data name="Downloads.Reason.GogPreparationRequired" xml:space="preserve"><value>This GOG job has no complete local installer description. Choose Retry to prepare it again.</value></data>
   <data name="Downloads.Reason.GogDlcInstallerUnavailable" xml:space="preserve"><value>An installed add-on has no verifiable installer for this game, platform and language. The installation has not started.</value></data>
   <data name="Downloads.Reason.GogPreparationCapacity" xml:space="preserve"><value>The download queue has no room for all installer references and installation receipts. Remove completed jobs and choose Retry.</value></data>
-  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Some components could not be completed. Confirmed installations are kept. Review the components and choose how to proceed.</value></data>
+  <data name="Downloads.Reason.GogInstallationPartial" xml:space="preserve"><value>Some components were not completed. Confirmed installations are preserved. Review the affected components and choose how to proceed.</value></data>
   <data name="Downloads.Gog.FamilyReadyOffline" xml:space="preserve"><value>Game and add-ons ready offline</value></data>
   <data name="Downloads.Gog.FamilyPartial" xml:space="preserve"><value>Installation partially completed</value></data>
   <data name="Downloads.Gog.CheckPreparation" xml:space="preserve"><value>Check installation sources</value></data>
@@ -5007,9 +4997,6 @@ Destination
   <data name="Downloads.Gog.End" xml:space="preserve"><value>End remaining installation</value></data>
   <data name="Downloads.Gog.Save" xml:space="preserve"><value>Save installation result</value></data>
   <data name="Downloads.Gog.ReleaseBlocked" xml:space="preserve"><value>Omit blocked add-ons</value></data>
-  <data name="Downloads.Gog.ComponentDetails" xml:space="preserve"><value>Installation components</value></data>
-  <data name="Downloads.Gog.Version" xml:space="preserve"><value>Main game version {0}</value></data>
-  <data name="Downloads.Gog.Revision" xml:space="preserve"><value>Main game revision {0}</value></data>
   <data name="Downloads.Gog.MainGame" xml:space="preserve"><value>Main game</value></data>
   <data name="Downloads.Gog.ConfirmSkip" xml:space="preserve"><value>Skip ‘{0}’? Its files may have been changed by the failed installer. Saves that depend on this add-on may be affected.</value></data>
   <data name="Downloads.Gog.ConfirmRedownload" xml:space="preserve"><value>Download the original installer for ‘{0}’ again from GOG? A different revision needs its own update plan.</value></data>
@@ -5027,7 +5014,7 @@ Destination
   <data name="Downloads.Gog.Status.Cancelled" xml:space="preserve"><value>Cancelled</value></data>
   <data name="Downloads.Gog.Status.Retained" xml:space="preserve"><value>Kept installed</value></data>
   <data name="Downloads.Gog.Status.Pending" xml:space="preserve"><value>Not prepared</value></data>
-  <data name="Downloads.Gog.ComponentInstallerFailed" xml:space="preserve"><value>The installer could not finish. See the installation log for details.</value></data>
+  <data name="Downloads.Gog.ComponentInstallerFailed" xml:space="preserve"><value>See the installation log for details.</value></data>
   <data name="Downloads.Gog.ComponentPrerequisite" xml:space="preserve"><value>A required add-on has not completed.</value></data>
   <data name="Downloads.Gog.ComponentUnverifiedDependency" xml:space="preserve"><value>Retromind could not verify that this add-on works without the skipped add-on.</value></data>
   <data name="Downloads.Gog.ComponentUserSkipped" xml:space="preserve"><value>Omitted at your request after an installation error or interruption.</value></data>
@@ -5064,8 +5051,6 @@ Destination
   <data name="Downloads.Gog.ArchiveDlcInstall" xml:space="preserve"><value>Local add-on installation</value></data>
   <data name="Downloads.Gog.DlcRecheck" xml:space="preserve"><value>Check local source and install</value></data>
   <data name="Downloads.Gog.EndDlc" xml:space="preserve"><value>End add-on installation</value></data>
-  <data name="Downloads.Gog.DlcVersion" xml:space="preserve"><value>Add-on version {0}</value></data>
-  <data name="Downloads.Gog.DlcRevision" xml:space="preserve"><value>Add-on revision {0}</value></data>
   <data name="Downloads.Gog.PendingDlcSaveHint" xml:space="preserve"><value>Save the add-on installation result. The installer will not run again.</value></data>
   <data name="Downloads.Gog.ConfirmEndDlc" xml:space="preserve"><value>End this add-on installation? Changes the installer already made will stay on disk. A successful result can still be saved.</value></data>
   <data name="Downloads.Gog.ArchiveChecking" xml:space="preserve"><value>Checking local installers</value></data>
@@ -5387,7 +5372,7 @@ Destination
   <data name="GameArchive.Configuration.Concurrent" xml:space="preserve"><value>The archive configuration changed in another settings window. Reopen settings before continuing.</value></data>
   <data name="GogArchive.Delete.InstallationProtected" xml:space="preserve"><value>{0} · {1}: an installation or its archive handoff is still open. Check the download manager.</value></data>
   <data name="GogArchive.Delete.SupersedeCleanup" xml:space="preserve"><value>The earlier automatic cleanup stopped before any files were removed. Your current confirmed selection replaces that attempt.</value></data>
-  <data name="GogArchive.Delete.CleanupProtected" xml:space="preserve"><value>{0} · {1}: an earlier cleanup requires recovery. Check the cleanup details and any available retry action.</value></data>
+  <data name="GogArchive.Delete.CleanupProtected" xml:space="preserve"><value>{0} · {1}: an earlier cleanup requires recovery. Check the technical details and any available retry action.</value></data>
   <data name="GogArchive.Presentation.CleanupOperation" xml:space="preserve"><value>Cleanup operation · {0}</value></data>
   <data name="GogArchive.Cleanup.SeparateCompletion" xml:space="preserve"><value>A later separate installation settled the earlier operation. Its deletion permission is retired.</value></data>
   <data name="GogArchive.Cleanup.AbandonedInstallation" xml:space="preserve"><value>The earlier installation intent was retired without confirming its execution.</value></data>
@@ -5621,4 +5606,9 @@ Destination
   <data name="GogArchive.Manager.OfferCheckObservedBytes" xml:space="preserve">
     <value>Observed: {0:N0} bytes</value>
   </data>
+  <data name="GogArchive.ClearSearch" xml:space="preserve"><value>Clear search</value></data>
+  <data name="GogArchive.Cleanup.Multiple" xml:space="preserve"><value>GOG: multiple generations</value></data>
+  <data name="Downloads.LibrarySelection" xml:space="preserve"><value>Library selection when opened · {0}</value></data>
+  <data name="Downloads.Gog.ComponentIssues" xml:space="preserve"><value>Component issues…</value></data>
+  <data name="GogArchive.Presentation.DifferentOffer" xml:space="preserve"><value>Differs from the current GOG offer</value></data>
 </root>

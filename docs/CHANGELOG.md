@@ -101,6 +101,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 
+- Clear archive searches directly in the search field, review relevant installer protection reasons in the selected installer, and use more of the Download Manager for the queue. Component-specific recovery remains available for incomplete installations.
+
 - GOG archive cleanup recognizes more ordered version labels and explains when a retained installer has no confirmed replacement or an ambiguous version order. Historical file permissions are shown as additional information.
 - Include large GOG archives with up to 15,000 products and additional installer generations in metadata backups, within the existing metadata size limits.
 - Reconnect the original game archive at a new path in Settings when its previous location is unavailable. The existing provider identities remain in use and automatic GOG cleanup requires renewed consent.

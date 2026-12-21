@@ -82,14 +82,30 @@ public sealed partial class GogArchiveInventoryViewModel
                 variant.Language == installer.Language).Take(2).ToArray();
             if (offers is not [var offer])
                 return product.HasMultipleOffers ? Label("OfferUnknown", "Unknown") : string.Empty;
+            if (offer.PreferredGeneration is { } preferred && installer.Key != preferred)
+                return Label("DifferentOffer", "Differs from the current GOG offer") +
+                    (product.HasMultipleOffers ? " · " + offer.Variant : string.Empty);
             return product.HasMultipleOffers ? offer.ShortStatus.Text + " · " + offer.Variant : string.Empty;
         }
     }
 
-    public string SelectedInstallerCleanup =>
-        SelectedOverviewGeneration is not { } installer ? string.Empty :
-        installer.CleanupInterruption ?? (installer.Cleanup?.IsCandidate == true ? Label("AutomaticRemoval", "Eligible for automatic cleanup")
-            : installer.BlockedCleanupMessage);
+    public string SelectedInstallerCleanup
+    {
+        get
+        {
+            if (SelectedOverviewGeneration is not { } installer) return string.Empty;
+            var use = installer.Cleanup?.IsCandidate == true && _removal is { } plan &&
+                _removalQueue != null && _planningFor == RemovalSelection
+                ? _removalQueue.GetRemovalUse(plan, installer.Cleanup.Replacement) : ArchiveUse.None;
+            var message = use != ArchiveUse.None ? DescribeUse(_removal!, use) : installer.ContextCleanupMessage;
+            if (installer.Cleanup?.Reason is GogArchiveCleanupReason.UnlinkedReplacement or GogArchiveCleanupReason.UnclearVersionOrder &&
+                !installer.AutomaticRemovalSuppressed && !installer.HasChangedMetadata && installer.Receipt?.Cleanup == null &&
+                SelectedOverviewProduct?.Variants.Any(variant => variant.PreferredGeneration == installer.Key) == true)
+                return string.Empty;
+            // The removal action already shows exactly the same live usage notice.
+            return message == RemovalHint || message == installer.ShortInstallerPresence ? string.Empty : message;
+        }
+    }
 
     public string SelectedCleanupDetails
     {
@@ -102,12 +118,12 @@ public sealed partial class GogArchiveInventoryViewModel
                 installer.Version, installer.Name);
             var next = replacement == null ? null : Format("Presentation.Replacement", "Replacement · {0} · {1}",
                 OverviewGenerationRow.GetDisplayVersion(replacement), Path.GetFullPath(Path.Combine(ArchivePathForDisplay, replacement.SourceDirectory)));
-            var use = installer.Cleanup?.IsCandidate == true && _removal is { } plan &&
-                _removalQueue != null && _planningFor == RemovalSelection
-                ? _removalQueue.GetRemovalUse(plan, replacement) : ArchiveUse.None;
-            var deferred = use != ArchiveUse.None ? DescribeUse(_removal!, use) : null;
-            return string.Join(Environment.NewLine, new[] { ArchiveCleanupPolicy, previous, next, deferred, installer.CleanupDetails }
-                .Where(text => !string.IsNullOrEmpty(text)).Distinct());
+            var visible = SelectedInstallerCleanup;
+            var removal = RemovalHint;
+            return string.Join(Environment.NewLine, new[] { previous, next }
+                .Concat(installer.CleanupDetails.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries))
+                .Where(text => !string.IsNullOrEmpty(text) && text != visible && text != removal && text != installer.ShortInstallerPresence)
+                .Distinct());
         }
     }
 

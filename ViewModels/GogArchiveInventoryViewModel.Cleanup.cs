@@ -53,9 +53,10 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public IReadOnlyList<OverviewFilter> OverviewCleanupOptions { get; } =
     [
-        AllFilter("Cleanup.All", "All cleanup statuses"),
-        new("Candidates", GogArchiveStrings.Get("Cleanup.Candidates", "Cleanup candidates")),
-        new("Attention", GogArchiveStrings.Get("Cleanup.Attention", "Cleanup needs attention"))
+        AllFilter("Cleanup.All", "All installer sets"),
+        new("Candidates", GogArchiveStrings.Get("Cleanup.Candidates", "GOG: superseded installers")),
+        new("Attention", GogArchiveStrings.Get("Cleanup.Attention", "GOG: review cleanup")),
+        new("Multiple", GogArchiveStrings.Get("Cleanup.Multiple", "GOG: multiple generations"))
     ];
 
     public OverviewFilter? CleanupFilter
@@ -64,10 +65,14 @@ public sealed partial class GogArchiveInventoryViewModel
         set { if (SetProperty(ref _cleanupFilter, value)) FilterOverview(); }
     }
 
-    private bool MatchesCleanupFilter(OverviewGenerationRow row) => CleanupFilter?.Key switch
+    private bool MatchesCleanupFilter(OverviewProductRow product, OverviewGenerationRow row) => CleanupFilter?.Key switch
     {
         "Candidates" => row.IsCleanupCandidate,
-        "Attention" => row.CleanupNeedsAttention,
+        "Attention" => row.CleanupNeedsAttention || row.Cleanup?.Reason is
+            GogArchiveCleanupReason.UnlinkedReplacement or GogArchiveCleanupReason.UnclearVersionOrder,
+        "Multiple" => row.Receipt != null && !row.HasCompletedRemoval && product.InstallerSets.Any(other =>
+            other.Receipt != null && !other.HasCompletedRemoval && other.Key != row.Key &&
+            other.Platform == row.Platform && other.Language == row.Language),
         _ => true
     };
 

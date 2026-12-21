@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Retromind.Views"
         xmlns:vm="clr-namespace:Retromind.ViewModels"
         xmlns:p="clr-namespace:Retromind.Resources"
         xmlns:converters="using:Avalonia.Data.Converters"
@@ -202,7 +203,7 @@
                 <Grid x:Name="ArchiveOverviewPanel" RowDefinitions="Auto,*" RowSpacing="5">
                     <StackPanel Spacing="5">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <TextBox Text="{Binding TitleSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchTitles}" MinWidth="100" />
+                            <views:ArchiveSearchBox Text="{Binding TitleSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.SearchTitles}" MinWidth="100" />
                             <TextBlock Grid.Column="1" Text="{Binding ArchiveFilterTotal}" VerticalAlignment="Center" Opacity="0.8"
                                        IsVisible="{Binding ShowArchiveFilterTotal}" />
                         </Grid>
@@ -449,18 +450,22 @@
                                         </Grid>
                                         <TextBlock Text="{Binding SelectedInstallerCleanup}" TextWrapping="Wrap"
                                                    IsVisible="{Binding SelectedInstallerCleanup, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                        <Button Content="{Binding RetryCleanupLabel}" Command="{Binding RetryCleanup}"
-                                                IsVisible="{Binding CanRetryCleanup}" />
+                                        <WrapPanel ItemSpacing="6" LineSpacing="4">
+                                            <WrapPanel.IsVisible>
+                                                <MultiBinding Converter="{x:Static converters:BoolConverters.Or}">
+                                                    <Binding Path="CanRetryCleanup" />
+                                                    <Binding Path="CanRevokeOriginal" />
+                                                    <Binding Path="CanCheckCleanup" />
+                                                </MultiBinding>
+                                            </WrapPanel.IsVisible>
+                                            <Button Content="{Binding RetryCleanupLabel}" Command="{Binding RetryCleanup}"
+                                                    IsVisible="{Binding CanRetryCleanup}" />
+                                            <Button Content="{x:Static p:GogArchiveStrings.RevokeAutomaticRemoval}" Command="{Binding RevokeOriginal}"
+                                                    IsVisible="{Binding CanRevokeOriginal}" />
+                                            <Button Content="{Binding CleanupCheckLabel}" Command="{Binding CheckCleanup}"
+                                                    IsVisible="{Binding CanCheckCleanup}" />
+                                        </WrapPanel>
                                     </StackPanel>
-                                    <ComboBox ItemsSource="{Binding SelectedOverviewProduct.Variants}" SelectedItem="{Binding SelectedOverviewVariant}"
-                                              HorizontalAlignment="Stretch" IsVisible="{Binding SelectedOverviewProduct.HasMultipleArchiveVariants, FallbackValue=False}"
-                                              AutomationProperties.Name="{x:Static p:GogArchiveStrings.OfferStatus}">
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+OverviewVariantRow">
-                                                <TextBlock Text="{Binding OfferLabel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Details}" />
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
                                     <Expander x:Name="ArchiveTechnicalDetails" Header="{x:Static p:GogArchiveStrings.TechnicalDetails}"
                                               HorizontalAlignment="Stretch">
                                         <StackPanel Spacing="5">
@@ -488,6 +493,14 @@
                                                 <TextBlock Text="{Binding SelectedOverviewGeneration.ContentCheck}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding SelectedOverviewGeneration.Management}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding SelectedOverviewGeneration.TotalSize}" TextWrapping="Wrap" />
+                                                <SelectableTextBlock Text="{Binding SelectedCleanupDetails}" TextWrapping="Wrap"
+                                                                     IsVisible="{Binding SelectedCleanupDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                <ItemsControl ItemsSource="{Binding SelectedOverviewGeneration.CleanupSteps}"
+                                                              IsVisible="{Binding SelectedOverviewGeneration.HasCleanupSteps, FallbackValue=False}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate><SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
                                                 <ItemsControl ItemsSource="{Binding SelectedOverviewGeneration.Files}">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate><StackPanel Spacing="7" /></ItemsPanelTemplate>
@@ -516,25 +529,6 @@
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                             </StackPanel>
-                                        </StackPanel>
-                                    </Expander>
-                                    <Expander x:Name="ArchiveCleanupDetails" Header="{x:Static p:GogArchiveStrings.CleanupDetailsTitle}"
-                                              HorizontalAlignment="Stretch"
-                                              IsVisible="{Binding SelectedCleanupDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                        <StackPanel Spacing="5">
-                                            <SelectableTextBlock Text="{Binding SelectedCleanupDetails}" TextWrapping="Wrap" />
-                                            <WrapPanel ItemSpacing="6" LineSpacing="4">
-                                                <Button x:Name="RevokeSelectedOriginal" Content="{x:Static p:GogArchiveStrings.RevokeAutomaticRemoval}" Command="{Binding RevokeOriginal}"
-                                                        IsVisible="{Binding CanRevokeOriginal}" />
-                                                <Button Content="{Binding CleanupCheckLabel}" Command="{Binding CheckCleanup}"
-                                                        IsVisible="{Binding CanCheckCleanup}" />
-                                            </WrapPanel>
-                                            <ItemsControl ItemsSource="{Binding SelectedOverviewGeneration.CleanupSteps}"
-                                                          IsVisible="{Binding SelectedOverviewGeneration.HasCleanupSteps, FallbackValue=False}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate><SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
                                         </StackPanel>
                                     </Expander>
                                 </StackPanel>

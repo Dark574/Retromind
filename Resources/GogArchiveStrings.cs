@@ -42,7 +42,8 @@ public static class GogArchiveStrings
 
     public static string OverviewInstallerSets => Get("Manager.InstallerSets", "Installer sets");
     public static string RevokeAutomaticRemoval => Get("Original.RevokeAutomaticRemoval", "Revoke removal approval");
-    public static string CleanupAll => Get("Cleanup.All", "All cleanup statuses");
+    public static string CleanupAll => Get("Cleanup.All", "All installer sets");
+    public static string ClearSearch => Get("ClearSearch", "Clear search");
     public static string ConfirmOriginalRevocation => Get("Original.ConfirmRevocation", "Revoke automatic removal approval for this installer set?");
     public static string OriginalCancel => Get("Original.Cancel", "Cancel operation");
     public static string OriginalSaving => Get("Original.Saving", "Saving decision…");
@@ -91,7 +92,6 @@ public static class GogArchiveStrings
     public static string ToggleDlcs => Get("Manager.ToggleDlcs", "Show or hide DLCs");
     public static string OfferStatus => Get("Manager.Offer", "GOG availability");
     public static string TechnicalDetails => Get("Manager.Technical", "Technical details");
-    public static string CleanupDetails => Get("InstallerSet.CleanupDetails", "Cleanup status");
     public static string OverviewProductId => Get("OverviewProductId", "GOG product ID");
     public static string Updates => Get("Updates.Title", "Updates");
     public static string SearchUpdates => Get("Updates.Search", "Check for updates");
@@ -208,5 +208,4 @@ public static class GogArchiveStrings
     public static string InstallerIntegrity => Get("Presentation.InstallerIntegrity", "Integrity");
     public static string ImportInstallersCompact => Get("Presentation.ImportInstallers", "Import installers");
     public static string InstallerPlatform => Get("Presentation.InstallerPlatform", "Platform");
-    public static string CleanupDetailsTitle => Get("Presentation.CleanupDetailsTitle", "Cleanup details");
 }

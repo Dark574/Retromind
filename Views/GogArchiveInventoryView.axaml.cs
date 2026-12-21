@@ -98,7 +98,6 @@ public partial class GogArchiveInventoryView : Window
                 _detailsProduct = product;
                 ArchiveDetailsScroll.ScrollToHome();
                 ArchiveTechnicalDetails.IsExpanded = false;
-                ArchiveCleanupDetails.IsExpanded = false;
                 ItchDetailsScroll.ScrollToHome();
                 ItchTechnicalDetails.IsExpanded = false;
             }

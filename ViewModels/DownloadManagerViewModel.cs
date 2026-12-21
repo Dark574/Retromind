@@ -131,13 +131,14 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
     public bool ShowQueueActions => !IsItchSelection;
     public string ExclusionLabel => IsItchSelection
         ? T("Itch.Update.Exclude", "Disable update checks for this game") : Retromind.Resources.DownloadStrings.Exclude;
-    public string? SelectedGameTitle => _game?.Title;
+    public string? SelectedGameTitle => _game == null ? null : string.Format(CultureInfo.CurrentCulture,
+        T("Downloads.LibrarySelection", "Library selection when opened · {0}"), _game.Title);
     public bool Excluded
     {
-        get => _game != null && _isExcluded(_game);
+        get => HasSelectedGame && _game != null && _isExcluded(_game);
         set
         {
-            if (_game != null)
+            if (HasSelectedGame && _game != null)
                 _setExcluded(_game, value);
         }
     }
@@ -327,8 +328,11 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         OnPropertyChanged(nameof(QueuePauseLabel));
         OnPropertyChanged(nameof(IsPausedForGameplay));
         OnPropertyChanged(nameof(GameplayPauseStatus));
-        Selected = Entries.FirstOrDefault(entry => entry.Job.Id == selectedId) ?? Entries.FirstOrDefault();
-        RefreshCommands();
+        var next = Entries.FirstOrDefault(entry => entry.Job.Id == selectedId) ?? Entries.FirstOrDefault();
+        if (ReferenceEquals(Selected, next))
+            RefreshCommands();
+        else
+            Selected = next;
     }
 
     private void RefreshCommands()
@@ -374,6 +378,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
             OnPropertyChanged(nameof(Reason));
         }
         private DownloadProgress _progress;
+        private string? _componentIssues;
         internal Entry(DownloadJob job, string title, DownloadProgress progress)
         {
             Job = job;
@@ -381,6 +386,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 job.GogPlan is { Local: not null, Base.Title: { } localTitle } ? localTitle :
                 job.Itch?.Archive?.Only == true ? job.Itch.Archive.Title : title;
             _progress = progress;
+            _componentIssues = job.GogPlan is { IsCheckpointed: true } plan ? DescribeComponentIssues(job, plan) : null;
         }
 
         internal void Refresh(DownloadJob job, DownloadProgress progress)
@@ -388,17 +394,24 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
             if (Job == job && _progress == progress)
                 return;
 
+            var jobChanged = Job != job;
             Job = job;
             _progress = progress;
-            OnPropertyChanged(nameof(Kind));
-            OnPropertyChanged(nameof(Status));
-            OnPropertyChanged(nameof(Reason));
+            if (jobChanged)
+            {
+                _componentIssues = job.GogPlan is { IsCheckpointed: true } plan ? DescribeComponentIssues(job, plan) : null;
+                OnPropertyChanged(nameof(Kind));
+                OnPropertyChanged(nameof(Status));
+                OnPropertyChanged(nameof(Reason));
+                OnPropertyChanged(nameof(Components));
+                OnPropertyChanged(nameof(ComponentIssues));
+                OnPropertyChanged(nameof(HasComponentIssueDetails));
+            }
             OnPropertyChanged(nameof(IsActive));
             OnPropertyChanged(nameof(Indeterminate));
             OnPropertyChanged(nameof(Percent));
             OnPropertyChanged(nameof(Data));
             OnPropertyChanged(nameof(Speed));
-            OnPropertyChanged(nameof(Components));
             OnPropertyChanged(nameof(CurrentComponent));
         }
 
@@ -430,8 +443,15 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 T("Downloads.Gog.Limited", "Completed with exceptions"),
             { Reason: DownloadReason.GogInstallationUncertain } =>
                 T("Downloads.Gog.Uncertain", "Installation needs review"),
-            { State: DownloadState.RepairRequired, Reason: DownloadReason.SavePending } =>
+            { State: DownloadState.RepairRequired, Reason: DownloadReason.SavePending } or
+                { GogPlan.IsCheckpointed: true, Reason: DownloadReason.SavePending } =>
                 T("Downloads.Gog.SaveRequired", "Installation needs saving"),
+            { State: DownloadState.Completed, GogPlan: { IsCheckpointed: true, HasPendingSave: true } } =>
+                T("Downloads.Gog.SaveRequired", "Installation needs saving"),
+            { State: DownloadState.Completed, GogPlan: { IsCheckpointed: true, IsApplied: false, IsSettled: true } } =>
+                T("Downloads.Gog.Limited", "Completed with exceptions"),
+            { State: DownloadState.Completed, GogPlan: { IsCheckpointed: true, IsApplied: false } } =>
+                T("Downloads.Gog.FamilyPartial", "Installation partially completed"),
             { State: DownloadState.RepairRequired, GogPlan: { IsStandaloneDlc: true, Next.State: GogInstallComponentState.Failed } } =>
                 T("Downloads.Gog.Status.Failed", "Installation failed"),
             { State: DownloadState.RepairRequired, GogPlan: { HasSavedWork: true } } =>
@@ -502,8 +522,18 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 if (Job is { Reason: DownloadReason.ArchiveTargetChanged, ArchiveDownload: not null })
                     return T("Downloads.ArchiveOrderTargetChanged",
                         "This order is bound to the previous GOG archive. Select that archive again or plan a new order for the current archive.");
+                if (Job.GogPlan is { IsCheckpointed: true } affectedPlan && ComponentIssues != null &&
+                    (Job.Reason is DownloadReason.GogInstallationPartial or DownloadReason.GogInstallationLimited or
+                         DownloadReason.GogInstallationUncertain ||
+                     Job.Reason == DownloadReason.GogDependencyBlocked &&
+                         affectedPlan.Components.Any(part => part.State == GogInstallComponentState.Blocked) ||
+                     Job.Reason == DownloadReason.GogPreparedSourceUnavailable &&
+                         AffectedComponents(Job, affectedPlan).Any(part => part.Problem == GogInstallProblem.Source)))
+                    return JoinNotices(protectedStaging, previousAttempt);
                 if (Job is { GogPlan.Local: not null, Reason: DownloadReason.GogPreparedSourceUnavailable })
                     return T("Downloads.Gog.ArchiveSource", "The selected archive source is missing or has changed.");
+                if (Job is { GogPlan: { IsCheckpointed: true } saving, Reason: DownloadReason.SavePending })
+                    return saving.HasPendingSave ? null : T("Downloads.Gog.PendingSaveHint", "Save the installation result before continuing.");
                 if (Job is { GogPlan.IsStandaloneDlc: true, Reason: DownloadReason.SavePending or DownloadReason.GogInstallationPartial } or
                     { GogPlan: { IsStandaloneDlc: true, Next.State: GogInstallComponentState.Failed }, Reason: DownloadReason.InstallInterrupted })
                     return null;
@@ -539,12 +569,12 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         {
             get
             {
-                if (Job.GogPlan is not { Version: 2, Dlcs: { } dlcs } plan)
+                if (Job.GogPlan is not { Version: 2, Dlcs: { Length: > 0 } dlcs } plan)
                     return null;
                 var applying = plan.HasStarted ||
                     Job.State is DownloadState.Installing or DownloadState.RepairRequired or DownloadState.Completed or DownloadState.Cancelled;
-                var count = applying ? plan.Components.Count(part => part.State is GogInstallComponentState.Applied
-                    or GogInstallComponentState.Retained) : plan.Components.Count(part => part.State != GogInstallComponentState.Pending);
+                var count = applying ? plan.Components.Count(part => part.IsSatisfied)
+                    : plan.Components.Count(part => part.State is GogInstallComponentState.Ready or GogInstallComponentState.Retained);
                 var format = applying
                     ? T("Downloads.Gog.ComponentsInstalled", "{0} of {1} components installed")
                     : T("Downloads.Gog.ComponentsPrepared", "{0} of {1} components prepared");
@@ -552,9 +582,16 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
             }
         }
 
-        public string? CurrentComponent => _progress.GogComponent is not { } title ? null : Job.State switch
+        public string? ComponentIssues => _componentIssues;
+        public bool HasComponentIssueDetails => ComponentIssues is { Length: > 160 } ||
+            Job.GogPlan is { IsCheckpointed: true } plan && AffectedComponents(Job, plan).Skip(1).Any();
+
+        public string? CurrentComponent => Job.State == DownloadState.Installing &&
+            Job.GogPlan?.Components.FirstOrDefault(part => part.State == GogInstallComponentState.Started) is { } installing
+            ? string.Format(CultureInfo.CurrentCulture, T("Downloads.Gog.ArchiveComponentInstalling", "Installing {0}"), ComponentTitle(installing))
+            : _progress.GogComponent is not { } title ? null : Job.State switch
         {
-            DownloadState.Installing when Job.GogPlan?.Local != null => string.Format(CultureInfo.CurrentCulture,
+            DownloadState.Installing when Job.GogPlan?.IsCheckpointed == true => string.Format(CultureInfo.CurrentCulture,
                 T("Downloads.Gog.ArchiveComponentInstalling", "Installing {0}"), title),
             DownloadState.Downloading => string.Format(CultureInfo.CurrentCulture, _progress.Total.HasValue || _progress.Bytes > 0
                 ? T("Downloads.Gog.ComponentDownload", "Downloading {0}")

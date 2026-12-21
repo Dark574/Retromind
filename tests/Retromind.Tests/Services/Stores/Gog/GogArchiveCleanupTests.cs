@@ -26,7 +26,8 @@ public sealed partial class GogArchiveCleanupTests
 
         var current = Assert.Single(model.SelectedInstallerSets);
         Assert.Equal(GogArchiveStrings.Get("InstallerSet.Complete", "Complete"), current.InstallerStatus);
-        Assert.Equal(GogArchiveStrings.Get("Cleanup.Reason.NoReplacement", "No documented replacement"), current.CleanupDetails);
+        Assert.Empty(current.CleanupDetails);
+        Assert.Empty(model.SelectedInstallerCleanup);
         Assert.False(current.CleanupNeedsAttention);
         Assert.False(model.RemoveReviewedInstaller.CanExecute(null));
     }
