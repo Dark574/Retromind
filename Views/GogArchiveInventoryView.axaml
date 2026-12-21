@@ -85,6 +85,33 @@
                 </Expander>
             </StackPanel>
         </DataTemplate>
+        <DataTemplate x:Key="LinkedLocalPackages" x:DataType="vm:GogArchiveInventoryViewModel">
+            <StackPanel Spacing="5">
+                <TextBlock Text="{x:Static p:LocalArchiveStrings.LinkedPackages}" FontWeight="SemiBold" />
+                <ListBox ItemsSource="{Binding LinkedLocalPackages}" MaxHeight="150"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="0,2" />
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LocalArchivePackageRow">
+                            <Button Command="{Binding $parent[Window].((vm:GogArchiveInventoryViewModel)DataContext).OpenLinkedLocalPackage}"
+                                    CommandParameter="{Binding}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="7" ToolTip.Tip="{Binding Name}">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Platform}" />
+                                    <TextBlock Grid.Row="1" Text="{Binding Type}" Opacity="0.8" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Version}" TextTrimming="CharacterEllipsis" MaxWidth="125" />
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
     <Grid x:Name="PageLayout" Margin="18" RowDefinitions="Auto,Auto,*" Classes.archive-home="{Binding IsArchiveHome}">
         <Grid.Styles>
@@ -376,6 +403,8 @@
                                                IsVisible="{Binding ArchiveInstallProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                     <TextBlock Classes="archiveAttention" Text="{Binding SelectedActionNotice}" TextWrapping="Wrap"
                                                IsVisible="{Binding SelectedActionNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource LinkedLocalPackages}"
+                                                    IsVisible="{Binding HasLinkedLocalPackages}" />
                                     <StackPanel Spacing="4" IsVisible="{Binding HasSelectedLocalFindings}">
                                         <ListBox ItemsSource="{Binding SelectedLocalFindings}" MaxHeight="86"
                                                  SelectedItem="{Binding SelectedProductFinding}" ItemTemplate="{StaticResource ArchiveFinding}"
@@ -563,6 +592,8 @@
                                 </WrapPanel>
                                 <TextBlock Classes="archiveAttention" Text="{Binding RemovalHint}" TextWrapping="Wrap"
                                            IsVisible="{Binding RemovalHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource LinkedLocalPackages}"
+                                                IsVisible="{Binding HasLinkedLocalPackages}" />
                                 <TextBlock FontWeight="SemiBold" Text="{x:Static p:GameArchiveStrings.Packages}" />
                                 <ListBox ItemsSource="{Binding SelectedItchPackages}" SelectedItem="{Binding SelectedItchPackage}" MaxHeight="180"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -600,6 +631,8 @@
                                     <TextBlock Text="{x:Static p:LocalArchiveStrings.ArchiveSize}" Opacity="0.75" />
                                     <TextBlock Text="{Binding SelectedLocalSize}" />
                                 </WrapPanel>
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource LinkedLocalPackages}"
+                                                IsVisible="{Binding HasLinkedLocalPackages}" />
                                 <TextBlock Text="{x:Static p:LocalArchiveStrings.Packages}" FontWeight="SemiBold" />
                                 <ListBox ItemsSource="{Binding SelectedLocalPackages}" SelectedItem="{Binding SelectedLocalPackage}"
                                          AutomationProperties.Name="{x:Static p:LocalArchiveStrings.Packages}" MaxHeight="158">
@@ -647,6 +680,14 @@
                                         <TextBlock Text="{Binding SelectedLocalPackage.Stock}" IsVisible="{Binding LocalArchiveConnected}" />
                                         <TextBlock Text="{Binding SelectedLocalPackage.Integrity}" IsVisible="{Binding LocalArchiveConnected}" TextWrapping="Wrap" />
                                     </WrapPanel>
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="{x:Static p:LocalArchiveStrings.LinkLabel}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding SelectedLocalGameLink}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Spacing="3" IsVisible="{Binding SelectedLocalPackage.OriginHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                        <TextBlock Text="{x:Static p:LocalArchiveStrings.OriginHint}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding SelectedLocalPackage.OriginHint}" TextWrapping="Wrap" />
+                                    </StackPanel>
                                     <TextBlock Text="{x:Static p:LocalArchiveStrings.Files}" FontWeight="SemiBold" />
                                     <ItemsControl ItemsSource="{Binding SelectedLocalPackage.Files}">
                                         <ItemsControl.ItemTemplate>

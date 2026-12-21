@@ -55,6 +55,8 @@ internal sealed partial class DesktopDownloadWorkflow(
             uniqueItems.Select(StoreInstallationReceipt.ReadLocalArchive).OfType<InstalledGameVersion>(),
             dlcs.Select(pair => StoreInstallationReceipt.ReadLocalArchiveDlc(pair.item, pair.dlc)).OfType<InstalledGameVersion>());
         workspace.StorePersistence.Confirm(version, items, workspace.FindParentNode, installations);
+        if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
+            Avalonia.Threading.Dispatcher.UIThread.Post(archive.RefreshLibraryGameLinks);
     }
 
     private static IEnumerable<MediaItem> EnumerateItems(IEnumerable<MediaNode> roots)

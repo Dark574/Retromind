@@ -54,6 +54,7 @@ public sealed partial class GogArchiveInventoryViewModel
             OnPropertyChanged(nameof(ShowLocalInstall));
             OnPropertyChanged(nameof(ShowLocalAdditional));
             OnPropertyChanged(nameof(SelectedLocalDetails));
+            RefreshGameLinkPresentation();
             RefreshLocalCommands();
         }
     }
@@ -303,6 +304,8 @@ public sealed class LocalArchivePackageRow
     {
         Key = new(catalog.Manifest.Archive, product, package.Id);
         Name = package.Name;
+        GameLink = package.GameLink;
+        OriginHint = package.OriginHint;
         Platform = package.Platform.ToString();
         RawLanguage = package.Language;
         Version = package.Version ?? GameArchiveStrings.Get("Unknown", "Unknown");
@@ -314,6 +317,8 @@ public sealed class LocalArchivePackageRow
     }
 
     internal LocalArchivePackageKey Key { get; }
+    internal LocalArchiveGameLink? GameLink { get; }
+    public string? OriginHint { get; }
     internal string? RawLanguage { get; }
     internal bool IsMainGame { get; }
     internal bool IsComplete => Files.All(file => file.Available);

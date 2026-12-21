@@ -55,7 +55,8 @@ public partial class MainWindowViewModel
                 if (catalog == null)
                     throw new IOException(Get("AdditionalNoPackages", "No suitable packages."));
                 using var picker = new LocalAdditionalPackagePickerViewModel(store, catalog, item.Title,
-                    context.Setup.Platform!.Platform, AssociatedArchiveProduct(item));
+                    context.Setup.Platform!.Platform, AssociatedArchiveProduct(item),
+                    LocalArchiveGameChoices.InstallationKeys(item, _currentSettings.Downloads, catalog.Manifest.Archive));
                 if (!await new LocalAdditionalPackagePickerView { DataContext = picker }.ShowDialog<bool>(owner) ||
                     picker.Selected is not { } package)
                     return;
@@ -122,16 +123,19 @@ public partial class MainWindowViewModel
                     pair.item.GetPrimaryLaunchPath()) == platform)
                 .Select(pair => pair.item).Where(item => item.GetPrimaryLaunchPath() is { } launch && File.Exists(launch) &&
                     ExistingLocalInstallDirectory(item, launch) is { } directory && Directory.Exists(directory))
-                .OrderBy(item => AssociatedArchiveProduct(item) != key.Product)
-                .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
-                .Select(item => new ItchChoiceDialog.Choice<MediaItem>(item,
-                    item.Title + " · " + platform + " · " + InstalledLabel(item) + Environment.NewLine +
-                    ExistingLocalInstallDirectory(item, item.GetPrimaryLaunchPath()))).ToArray();
+                .Select(item => (Item: item, Preferred: source.GameLink is { IsValid: true } link
+                    ? LocalArchiveGameChoices.InstallationKeys(item, _currentSettings.Downloads, key.Archive).Contains(link.Key)
+                    : source.GameLink == null && AssociatedArchiveProduct(item) == key.Product))
+                .OrderBy(candidate => !candidate.Preferred)
+                .ThenBy(candidate => candidate.Item.Title, StringComparer.CurrentCultureIgnoreCase)
+                .Select(candidate => (candidate.Preferred, Choice: new ItchChoiceDialog.Choice<MediaItem>(candidate.Item,
+                    candidate.Item.Title + " · " + platform + " · " + InstalledLabel(candidate.Item) + Environment.NewLine +
+                    ExistingLocalInstallDirectory(candidate.Item, candidate.Item.GetPrimaryLaunchPath())))).ToArray();
             if (candidates.Length == 0)
                 throw new IOException(Get("AdditionalNoTarget", "No installed game has a suitable installation context."));
-            var matching = candidates.Where(candidate => AssociatedArchiveProduct(candidate.Value) == key.Product).Take(2).ToArray();
+            var matching = candidates.Where(candidate => candidate.Preferred).Select(candidate => candidate.Choice).Take(2).ToArray();
             var chosen = await ItchChoiceDialog.ChooseAsync(owner,
-                string.Format(Get("AdditionalTarget", "Choose the game for {0}"), source.Name), candidates,
+                string.Format(Get("AdditionalTarget", "Choose the game for {0}"), source.Name), candidates.Select(candidate => candidate.Choice).ToArray(),
                 Get("ArchiveContinue", "Continue"), initial: matching.Length == 1 ? matching[0] : null,
                 confirmChoice: async choice =>
                 {

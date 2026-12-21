@@ -24,6 +24,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("linux")]
     [InlineData("archive")]
     [InlineData("picker")]
+    [InlineData("picker-linked")]
     [InlineData("copy")]
     [InlineData("archive-write")]
     [InlineData("windows")]
@@ -31,6 +32,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("windows-umu")]
     [InlineData("windows-runner-version-changed")]
     [InlineData("windows-two")]
+    [InlineData("windows-linked")]
     [InlineData("windows-shared")]
     [InlineData("windows-gap")]
     [InlineData("gog")]
@@ -57,10 +59,10 @@ public sealed partial class DesktopGogQueuedInstallationTests
         }};
         var windows = scenario.StartsWith("windows", StringComparison.Ordinal) || scenario.StartsWith("prefix", StringComparison.Ordinal) ||
             scenario == "runner-missing";
-        var archived = IsAdditionalArchiveScenario(scenario) || scenario == "picker";
+        var archived = IsAdditionalArchiveScenario(scenario) || scenario is "picker" or "picker-linked";
         var node = new MediaNode("Test software") { Id = "games" };
         var calls = root.GetPath("patch-starts");
-        var target = scenario == "windows-two" ? "Second" : "First";
+        var target = scenario is "windows-two" or "windows-linked" ? "Second" : "First";
         var path = archived ? "Spielearchiv/Lokal/Patches" : "External";
         var prefix = root.GetPath("Library/Prefixes", target);
         var proton = scenario == "windows-proton";
@@ -152,10 +154,12 @@ public sealed partial class DesktopGogQueuedInstallationTests
         {
             var archive = new LocalArchiveStore(root.RootPath);
             var selection = await archive.InspectAsync(installer);
+            var gameLink = scenario is "windows-linked" or "picker-linked"
+                ? LocalArchiveGameLink.TryCreate(LocalArchiveGameKind.Library, null, target, "Game") : null;
             var registered = await archive.ImportAsync(new(selection, selection.Candidates.Select(part => part.File).ToArray(),
-                null, "Game", LocalArchivePackageType.Patch, "Community patch", "Patch 4.1", "en", true));
-            product = registered.Product;
-            if (scenario == "picker")
+                null, "Game", LocalArchivePackageType.Patch, "Community patch", "Patch 4.1", "en", true, gameLink));
+            product = scenario == "picker-linked" ? null : registered.Product;
+            if (scenario is "picker" or "picker-linked")
             {
                 var other = root.CreateFile("Spielearchiv/Lokal/Other/patch.run", File.ReadAllText(installer));
                 var inspected = await archive.InspectAsync(other);
@@ -164,7 +168,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             }
         }
         node.Items.Add(CreateItem("First"));
-        if (scenario is "windows-two" or "windows-shared")
+        if (scenario is "windows-two" or "windows-linked" or "windows-shared")
         {
             var second = CreateItem("Second");
             if (scenario == "windows-shared") second.PrefixPath = "Prefixes/First";
@@ -202,13 +206,13 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.Equal(count, File.Exists(calls) ? File.ReadAllLines(calls).Length : 0);
         Assert.Equal(count > 0, File.Exists(root.GetPath("Library/Games", target, "patched")));
         if (scenario == "windows") Assert.True(File.Exists(root.GetPath("regular-start")));
-        if (scenario == "windows-two")
+        if (scenario is "windows-two" or "windows-linked")
         {
             Assert.False(File.Exists(root.GetPath("Library/Games/First/patched")));
             Assert.False(File.Exists(root.GetPath("Library/Prefixes/First/patched")));
             Assert.True(File.Exists(root.GetPath("Library/Prefixes/Second/patched")));
         }
-        if (scenario is "copy" or "archive" or "picker" or "gog" or "windows-two")
+        if (scenario is "copy" or "archive" or "picker" or "picker-linked" or "gog" or "windows-two" or "windows-linked")
         {
             Assert.Equal(original, File.ReadAllBytes(installer));
             Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(installer)!, "installer.log")));
@@ -283,7 +287,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     }
 
     private static bool IsAdditionalArchiveScenario(string scenario) =>
-        scenario is "archive" or "copy" or "archive-write" or "windows-two" or "archive-medium" or "archive-tampered" or "gog";
+        scenario is "archive" or "copy" or "archive-write" or "windows-two" or "windows-linked" or "archive-medium" or "archive-tampered" or "gog";
 
     private static bool IsBlockedAdditionalScenario(string scenario) =>
         scenario is "windows-gap" or "prefix-missing" or "prefix-changed" or "runner-missing" or "target-missing"
@@ -302,7 +306,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
         var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var source = File.ReadAllText(root.GetPath("additional-source"));
         var calls = root.GetPath("patch-starts");
-        var target = scenario == "windows-two" ? "Second" : "First";
+        var target = scenario is "windows-two" or "windows-linked" ? "Second" : "First";
         var archived = IsAdditionalArchiveScenario(scenario);
         ManagedTestWindows? windows = null;
         MainWindowViewModel? vm = null;
@@ -319,7 +323,13 @@ public sealed partial class DesktopGogQueuedInstallationTests
                         if (window.GetType() == typeof(Window) && window.Content is StackPanel stack &&
                             stack.Children.OfType<ListBox>().FirstOrDefault() is { } targets)
                         {
-                            targets.SelectedIndex = scenario == "windows-two" ? 1 : 0;
+                            if (scenario == "windows-linked")
+                            {
+                                Assert.Equal(2, targets.ItemCount);
+                                var selected = Assert.IsType<ListBoxItem>(targets.SelectedItem);
+                                Assert.Equal("Second", Assert.IsType<ItchChoiceDialog.Choice<MediaItem>>(selected.Tag).Value.Id);
+                            }
+                            else targets.SelectedIndex = scenario == "windows-two" ? 1 : 0;
                             Confirm(window);
                             return;
                         }
@@ -404,7 +414,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             var item = vm!.RootItems.Single().Items.Single(item => item.Id == target);
             if (scenario == "game-running")
                 playing = manager.BeginGameplaySession(item.Id, selected: false);
-            if (scenario == "windows-two")
+            if (scenario is "windows-two" or "windows-linked")
                 playing = manager.BeginGameplaySession("First", selected: false);
             if (archived)
             {
@@ -419,7 +429,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                     await model.InstallLocalAdditional.ExecuteAsync(null);
                 });
             }
-            else if (scenario == "picker")
+            else if (scenario is "picker" or "picker-linked")
                 await UiThreadHelper.InvokeAsync(() => vm.InstallAdditionalSoftwareCommand.ExecuteAsync(item));
             else
                 await UiThreadHelper.InvokeAsync(() => vm.InstallAdditionalFileAsync(windows!.Owner, item, source));

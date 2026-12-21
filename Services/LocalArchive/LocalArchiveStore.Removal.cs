@@ -62,7 +62,7 @@ internal sealed partial class LocalArchiveStore
             // Older development clients must reject the manifest before a
             // separate journal can authorize any physical change.
             metadata.ClearCompletedRemoval();
-            if (metadata.Manifest.Version != CurrentVersion && plan.Files.Any(file => file.Exclusive))
+            if (metadata.Manifest.Version != CurrentVersion && metadata.Manifest.Removal == null && plan.Files.Any(file => file.Exclusive))
                 metadata.Save(metadata.Manifest, BeforePublish);
             plan = plan with { Snapshot = plan.Snapshot! with { Manifest = metadata.Stamp, Receipt = metadata.Stamp,
                 Authority = metadata.JournalStamp } };

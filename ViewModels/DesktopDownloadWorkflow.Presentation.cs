@@ -157,13 +157,15 @@ internal sealed partial class DesktopDownloadWorkflow
                     if (OpenArchiveSettings != null) await OpenArchiveSettings();
                     return;
                 }
-                if ((await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync)).Imported)
+                if ((await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
+                    gameChoices: overview!.GameLinkChoices)).Imported)
                     await overview!.LoadLocalArchiveAsync();
             });
         overview = model;
+        model.ConfigureGameLinks(() => LocalArchiveGameChoices.Library(workspace.GetRootItems(), workspace.Settings));
         model.ConfigureLocalArchive(CreateLocalArchiveStore, async (catalog, edit) =>
             (await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
-                edit, catalog, manager.IsLocalArchivePackageInUse)).SavedEdit,
+                edit, catalog, manager.IsLocalArchivePackageInUse, model.GameLinkChoices)).SavedEdit,
             InstallOfflinePackage is { } offline ? (store, key) => offline(dialog, store, key) : null,
             message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false),
             InstallOfflineAdditional is { } additional ? (store, key) => additional(dialog, store, key) : null);

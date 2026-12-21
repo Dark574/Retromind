@@ -442,6 +442,12 @@ public sealed partial class LocalArchiveStoreTests
         var store = new LocalArchiveStore(profile, archive, mode == "interrupt-save" ? () => Environment.Exit(73) : null);
         if (mode.StartsWith("removal-", StringComparison.Ordinal)) return await RemovalProbe(store, profile, mode);
         var manifest = (await store.BrowseAsync())!;
+        if (mode == "read-links")
+        {
+            foreach (var package in manifest.Products.SelectMany(product => product.Packages))
+                Console.WriteLine(JsonSerializer.Serialize(package.GameLink, LocalArchiveManifest.Json));
+            return 0;
+        }
         if (mode == "read")
         {
             var product = Assert.Single(manifest.Products);
@@ -466,7 +472,7 @@ public sealed partial class LocalArchiveStoreTests
         foreach (var argument in new[] { typeof(LocalArchiveStoreTests).Assembly.Location, "--local-archive-probe", root.RootPath, archive, mode })
             process.ArgumentList.Add(argument);
         var (code, stdout, stderr) = await CometProbeProgram.RunProcessAsync(process, TimeSpan.FromSeconds(25));
-        Assert.True(code == (mode switch { "read" => 0, "interrupt-save" => 73, _ => 74 }), stderr + stdout);
+        Assert.True(code == (mode switch { "read" or "read-links" => 0, "interrupt-save" => 73, _ => 74 }), stderr + stdout);
         return stdout.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
     }
 

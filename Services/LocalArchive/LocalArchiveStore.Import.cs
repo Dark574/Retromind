@@ -20,7 +20,7 @@ internal sealed record LocalArchiveSelection(LocalArchiveSelectionFile Entry, Lo
     LocalArchivePartCandidate[] Candidates, bool LargeFolder);
 internal sealed record LocalArchiveImport(LocalArchiveSelection Selection, LocalArchiveSelectionFile[] Companions,
     Guid? Product, string? Title, LocalArchivePackageType Type, string Name, string? Version, string? Language,
-    bool ConfirmedParts);
+    bool ConfirmedParts, LocalArchiveGameLink? GameLink = null, string? OriginHint = null);
 internal sealed record LocalArchiveProgress(long Processed, long Total, string File);
 internal sealed record LocalArchiveImportResult(Guid Product, Guid Package, int FilesHashed, long BytesHashed);
 
@@ -63,6 +63,7 @@ internal sealed partial class LocalArchiveStore
     {
         if (request.Companions.Length >= MaxPackageFiles || !Enum.IsDefined(request.Type) ||
             !IsLabel(request.Name, 256) || !OptionalLabel(request.Version, 256) || !OptionalLabel(request.Language, 64) ||
+            !OptionalLabel(request.OriginHint, 256) || request.GameLink is { IsValid: false } ||
             request.Product == null && !IsLabel(request.Title, 256))
             throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails);
 
@@ -152,7 +153,7 @@ internal sealed partial class LocalArchiveStore
             throw new LocalArchiveException(LocalArchiveFailure.ArchiveTooLarge);
 
         var package = new LocalArchivePackage(Guid.NewGuid(), request.Type, request.Name, request.Selection.Platform,
-            entry.Path, companions, DateTimeOffset.UtcNow, request.Version, request.Language);
+            entry.Path, companions, DateTimeOffset.UtcNow, request.Version, request.Language, request.GameLink, request.OriginHint);
         var products = archive.Manifest.Products;
         var updated = product == null ? new LocalArchiveProduct(Guid.NewGuid(), request.Title!, [package])
             : product with { Packages = [.. product.Packages, package] };

@@ -18,13 +18,15 @@ internal sealed record LocalArchiveFile(string Path, long Bytes, string Sha256, 
     FileStamp? RecordedStamp = null, EntryIdentity? ParentIdentity = null);
 internal sealed record LocalArchivePackage(Guid Id, LocalArchivePackageType Type, string Name,
     LocalInstallPlatform Platform, string Entry, string[] Companions, DateTimeOffset RegisteredAt,
-    string? Version = null, string? Language = null);
+    string? Version = null, string? Language = null, LocalArchiveGameLink? GameLink = null, string? OriginHint = null);
 internal sealed record LocalArchiveProduct(Guid Id, string Title, LocalArchivePackage[] Packages);
 internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArchiveProduct[] Products, LocalArchiveFile[] Files,
     ArchiveManifestRemoval? Removal = null, Guid? CompletedRemoval = null)
 {
     internal const int LegacyVersion = 1;
-    internal const int CurrentVersion = 3;
+    internal const int PreviousVersion = 3;
+    internal const int CurrentVersion = 4;
+    internal static bool SupportsVersion(int version) => version is LegacyVersion or PreviousVersion or CurrentVersion;
     internal const int MaxBytes = 64 * 1024 * 1024;
     internal const int MaxProducts = 10_000;
     internal const int MaxPackages = 50_000;
@@ -50,7 +52,7 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
         var claims = new ArchiveFileReferences();
         var packageIds = new HashSet<Guid>();
 
-        if (Version != CurrentVersion && Version != LegacyVersion)
+        if (!SupportsVersion(Version))
             throw new LocalArchiveException(LocalArchiveFailure.FormatVersion);
         if (CompletedRemoval == Guid.Empty || Version == LegacyVersion && (Removal != null || CompletedRemoval != null) ||
             Removal != null && !Removal.IsValid(DownloadStore.Local, Archive.ToString("N")))
@@ -76,7 +78,7 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
             {
                 if (package == null || package.Id == Guid.Empty || !packageIds.Add(package.Id) || packageIds.Count > MaxPackages ||
                     !Enum.IsDefined(package.Type) || !Enum.IsDefined(package.Platform) || !IsLabel(package.Name, 256) ||
-                    !OptionalLabel(package.Version, 256) || !OptionalLabel(package.Language, 64) ||
+                    !OptionalLabel(package.Version, 256) || !OptionalLabel(package.Language, 64) || !OptionalLabel(package.OriginHint, 256) ||
                     package.RegisteredAt == default || string.IsNullOrEmpty(package.Entry) || !entries.TryAdd(package.Entry, package) ||
                     package.Companions == null || package.Companions.Length >= MaxPackageFiles)
                     throw Corrupt();

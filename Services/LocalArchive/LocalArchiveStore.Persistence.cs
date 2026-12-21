@@ -198,7 +198,7 @@ internal sealed partial class LocalArchiveStore
             var journal = new ArchiveManifestJournal(directory, Json);
             try { journal.Read(volume.Root, DownloadStore.Local, archive, manifestStamp, manifest.CompletedRemoval); }
             catch (InvalidDataException ex) { throw new LocalArchiveException(LocalArchiveFailure.Damaged, inner: ex); }
-            if (journal.Stamp != null && manifest.Version != CurrentVersion ||
+            if (journal.Stamp != null && manifest.Version == LegacyVersion ||
                 observed != null && observed.JournalStamp != journal.Stamp)
                 throw new LocalArchiveException(LocalArchiveFailure.ChangedFile);
             if (journal.Pending != null && !allowRemoval)
@@ -308,7 +308,7 @@ internal sealed partial class LocalArchiveStore
                 {
                     if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out var schema))
                         throw new JsonException();
-                    if (schema != CurrentVersion && schema != LegacyVersion)
+                    if (!SupportsVersion(schema))
                         throw new LocalArchiveException(LocalArchiveFailure.FormatVersion);
                     var manifest = JsonSerializer.Deserialize<LocalArchiveManifest>(payload, Json) ?? throw new JsonException();
                     if (manifest.Removal != null) throw new JsonException();

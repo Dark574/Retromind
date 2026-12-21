@@ -5148,6 +5148,19 @@ Zielordner
   <data name="LocalArchive.QueueKind" xml:space="preserve"><value>Lokale Archivinstallation</value></data>
   <data name="LocalArchive.QueueChecking" xml:space="preserve"><value>Lokaler Installer wird geprüft</value></data>
   <data name="LocalArchive.QueueContinue" xml:space="preserve"><value>Lokal fortsetzen</value></data>
+  <data name="LocalArchive.LinkLibrary" xml:space="preserve"><value>Bibliothek</value></data>
+  <data name="LocalArchive.LinkInvalid" xml:space="preserve"><value>Spielzuordnung beschädigt. Bitte ein Spiel neu auswählen oder die Zuordnung aufheben.</value></data>
+  <data name="LocalArchive.LinkUnavailable" xml:space="preserve"><value>Spiel derzeit nicht verfügbar oder entfernt</value></data>
+  <data name="LocalArchive.LinkNone" xml:space="preserve"><value>Kein zugeordnetes Spiel</value></data>
+  <data name="LocalArchive.LinkChoose" xml:space="preserve"><value>Spiel auswählen…</value></data>
+  <data name="LocalArchive.LinkSearch" xml:space="preserve"><value>Spiel suchen</value></data>
+  <data name="LocalArchive.LinkSelect" xml:space="preserve"><value>Spiel auswählen</value></data>
+  <data name="LocalArchive.LinkNoMatches" xml:space="preserve"><value>Keine passenden Spiele.</value></data>
+  <data name="LocalArchive.LinkLabel" xml:space="preserve"><value>Zugeordnetes Spiel (optional)</value></data>
+  <data name="LocalArchive.LinkHint" xml:space="preserve"><value>Die Zuordnung erleichtert das Auffinden des Pakets. Die konkrete Installation wird separat ausgewählt.</value></data>
+  <data name="LocalArchive.LinkClear" xml:space="preserve"><value>Zuordnung aufheben</value></data>
+  <data name="LocalArchive.OriginHint" xml:space="preserve"><value>Herkunft (optional)</value></data>
+  <data name="LocalArchive.LinkedPackages" xml:space="preserve"><value>Zugeordnete lokale Pakete</value></data>
   <data name="LocalArchive.QueueEnd" xml:space="preserve"><value>Auftrag beenden</value></data>
   <data name="LocalArchive.QueueEndConfirm" xml:space="preserve"><value>Auftrag beenden? Der Installer hat möglicherweise bereits Dateien am Ziel verändert.</value></data>
   <data name="LocalArchive.QueueSave" xml:space="preserve"><value>Bibliothekseintrag speichern</value></data>

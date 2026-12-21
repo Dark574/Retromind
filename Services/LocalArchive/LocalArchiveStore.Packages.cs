@@ -20,7 +20,11 @@ internal sealed record LocalArchivePackageKey(Guid Archive, Guid Product, Guid P
 internal sealed record LocalArchivePackageRef(LocalArchivePackageKey Key, string Revision);
 internal sealed record LocalArchivePackageEdit(LocalArchivePackageKey Key, LocalArchiveProduct OriginalProduct,
     LocalArchivePackage Original, Guid? Destination, string Title, string Name, LocalArchivePackageType Type,
-    string? Version, string? Language);
+    string? Version, string? Language)
+{
+    internal LocalArchiveGameLink? GameLink { get; init; } = Original.GameLink;
+    internal string? OriginHint { get; init; } = Original.OriginHint;
+}
 internal sealed record LocalArchiveEditResult(LocalArchiveCatalog Catalog, Guid Product);
 internal sealed record LocalArchiveStock(IReadOnlyDictionary<string, LocalArchiveFileState> Files);
 internal sealed record LocalArchiveVerification(LocalArchiveCatalog Catalog, LocalArchiveStock Stock, int Opened, long Bytes);
@@ -71,7 +75,8 @@ internal sealed partial class LocalArchiveStore
         Func<LocalArchivePackageKey, bool> packageInUse, CancellationToken ct = default) => Task.Run(() =>
     {
         if (!IsLabel(edit.Title, 256) || !IsLabel(edit.Name, 256) || !Enum.IsDefined(edit.Type) ||
-            !OptionalLabel(edit.Version, 256) || !OptionalLabel(edit.Language, 64))
+            !OptionalLabel(edit.Version, 256) || !OptionalLabel(edit.Language, 64) || !OptionalLabel(edit.OriginHint, 256) ||
+            edit.GameLink is { IsValid: false } && edit.GameLink != edit.Original.GameLink)
             throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails);
         using var volume = OpenVolume(allowMissing: false)!;
         using var metadata = OpenMetadata(volume, write: true)!;
@@ -84,6 +89,7 @@ internal sealed partial class LocalArchiveStore
         var updated = package with { Name = edit.Name, Type = edit.Type, Version = edit.Version, Language = edit.Language };
         if (destination.Id != product.Id && packageInUse(edit.Key) || updated != package && packageInUse(edit.Key))
             throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
+        updated = updated with { GameLink = edit.GameLink, OriginHint = edit.OriginHint };
         var products = metadata.Manifest.Products.Select(current =>
         {
             if (current.Id == product.Id)
@@ -170,7 +176,7 @@ internal sealed partial class LocalArchiveStore
         var selected = ReadMembers(volume, metadata.Index, package, ct, additional);
         var source = InspectEntry(volume, package, selected[0]);
         var reference = new LocalArchivePackageRef(key, Revision(package, metadata.Index));
-        return use(new(reference, product.Title, package.Version, SumBytes(Members(package), metadata.Index), source, package.Name));
+        return use(new(reference, product.Title, package.Version, SumBytes(Members(package), metadata.Index), source, package.Name, package.GameLink));
     }, ct);
 
     internal Task<LocalArchivePackageKey> FindAdditionalEntryAsync(string path, CancellationToken ct = default) => Task.Run(() =>
@@ -339,4 +345,4 @@ internal sealed partial class LocalArchiveStore
     }
 }
 
-internal sealed record LocalArchiveInstallSource(LocalArchivePackageRef Package, string Title, string? Version, long Bytes, LocalInstallerSource Source, string Name);
+internal sealed record LocalArchiveInstallSource(LocalArchivePackageRef Package, string Title, string? Version, long Bytes, LocalInstallerSource Source, string Name, LocalArchiveGameLink? GameLink = null);

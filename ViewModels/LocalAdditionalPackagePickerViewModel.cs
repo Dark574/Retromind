@@ -13,11 +13,12 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class LocalAdditionalPackagePickerViewModel : ViewModelBase, IDisposable
 {
-    internal sealed class Row(LocalArchivePackageKey key, LocalArchivePackage package, string title, bool damaged) : ObservableObject
+    internal sealed class Row(LocalArchivePackageKey key, LocalArchivePackage package, string title, bool damaged, bool preferred) : ObservableObject
     {
         internal LocalArchivePackageKey Key { get; } = key;
         internal LocalArchivePackage Package { get; } = package;
         internal bool Damaged { get; } = damaged;
+        internal bool Preferred { get; } = preferred;
         public string Title { get; } = title;
         public string Name => Package.Name;
         public string Type => LocalArchiveStrings.Get(Package.Type.ToString());
@@ -30,7 +31,6 @@ internal sealed partial class LocalAdditionalPackagePickerViewModel : ViewModelB
     private readonly LocalArchiveStore _store;
     private readonly LocalArchiveCatalog _catalog;
     private readonly Row[] _all;
-    private readonly Guid? _preferred;
     private CancellationTokenSource? _checking;
     private bool _disposed;
 
@@ -42,19 +42,20 @@ internal sealed partial class LocalAdditionalPackagePickerViewModel : ViewModelB
     [ObservableProperty] private bool _ready;
 
     internal LocalAdditionalPackagePickerViewModel(LocalArchiveStore store, LocalArchiveCatalog catalog,
-        string title, LocalInstallPlatform platform, Guid? preferred)
+        string title, LocalInstallPlatform platform, Guid? preferred, IReadOnlySet<LocalArchiveGameKey>? preferredLinks = null)
     {
         _store = store;
         _catalog = catalog;
-        _preferred = preferred;
         Title = string.Format(Get("AdditionalFor", "Additional software for {0}"), title);
         _all = catalog.Manifest.Products.SelectMany(product => product.Packages
                 .Where(package => package.Type != LocalArchivePackageType.MainGame && package.Platform == platform)
                 .Select(package => new Row(new(catalog.Manifest.Archive, product.Id, package.Id), package, product.Title,
-                    LocalArchiveStore.Members(package).Any(path => catalog.Index.Files[path].Damaged))))
-            .OrderBy(row => row.Key.Product != preferred).ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase)
+                    LocalArchiveStore.Members(package).Any(path => catalog.Index.Files[path].Damaged),
+                    package.GameLink is { IsValid: true } link ? preferredLinks?.Contains(link.Key) == true :
+                        package.GameLink == null && product.Id == preferred)))
+            .OrderBy(row => !row.Preferred).ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        _allPackages = preferred == null || !_all.Any(row => row.Key.Product == preferred);
+        _allPackages = !_all.Any(row => row.Preferred);
         Filter();
     }
 
@@ -74,7 +75,7 @@ internal sealed partial class LocalAdditionalPackagePickerViewModel : ViewModelB
     {
         var search = Search.Trim();
         var previous = Selected;
-        Rows = _all.Where(row => (AllPackages || row.Key.Product == _preferred) &&
+        Rows = _all.Where(row => (AllPackages || row.Preferred) &&
             (row.Title.Contains(search, StringComparison.CurrentCultureIgnoreCase) ||
                 row.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase))).ToArray();
         Selected = Rows.Contains(previous) ? previous : Rows.FirstOrDefault();

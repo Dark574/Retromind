@@ -1,0 +1,37 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Retromind.ViewModels"
+        xmlns:views="using:Retromind.Views"
+        x:Class="Retromind.Views.LocalArchiveGamePickerView"
+        x:DataType="vm:LocalArchiveGamePickerViewModel"
+        Title="{Binding Title}" Width="650" Height="520" MinWidth="420" MinHeight="330"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="16">
+        <views:ArchiveSearchBox x:Name="GameSearch" Text="{Binding Search}" PlaceholderText="{Binding SearchLabel}" />
+        <Grid Grid.Row="1">
+            <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    </Style>
+                </ListBox.Styles>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LocalArchiveGameChoice">
+                        <StackPanel Spacing="3" Margin="0,3" ToolTip.Tip="{Binding Label}">
+                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" Opacity="0.8" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Text="{Binding EmptyLabel}" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center"
+                       VerticalAlignment="Center" IsHitTestVisible="False" />
+        </Grid>
+        <WrapPanel Grid.Row="2" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
+            <Button Content="{Binding CancelLabel}" IsCancel="True" Click="Cancel" />
+            <Button Content="{Binding ConfirmLabel}" IsEnabled="{Binding CanConfirm}" IsDefault="True"
+                    Classes="accent" Click="Confirm" />
+        </WrapPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using CommunityToolkit.Mvvm.Input;
+using Retromind.Services.LocalArchive;
+
+namespace Retromind.ViewModels;
+
+public sealed partial class GogArchiveInventoryViewModel
+{
+    private Func<IReadOnlyList<LocalArchiveGameChoice>>? _libraryGameChoiceProvider;
+    private IReadOnlyList<LocalArchiveGameChoice>? _libraryGameChoices;
+    private IReadOnlyDictionary<LocalArchiveGameKey, LocalArchiveGameChoice>? _gameLinkChoices;
+    private ILookup<LocalArchiveGameKey, LocalArchivePackageRow> _linkedPackages =
+        Array.Empty<LocalArchivePackageRow>().ToLookup(row => row.GameLink!.Key);
+    private Services.Stores.Gog.GogArchiveOverview? _linkGogOverview;
+    private IReadOnlyList<ItchArchivePackageRow>? _linkItchPackages;
+    private LocalArchiveCatalog? _linkLocalCatalog;
+    private (bool Gog, bool Itch, bool Local) _linkConnections;
+
+    public IRelayCommand<LocalArchivePackageRow> OpenLinkedLocalPackage { get; private set; } = null!;
+    public string SelectedLocalGameLink
+    {
+        get
+        {
+            var link = SelectedLocalPackage?.GameLink;
+            return LocalArchiveGameChoices.Describe(link, link is { IsValid: true } ? GetGameLinkChoices() : null);
+        }
+    }
+    public IReadOnlyList<LocalArchivePackageRow> LinkedLocalPackages => SelectedGameArchiveRow is { } row &&
+        ArchiveGameKey(row.Key) is { } target
+        ? _linkedPackages[target].Where(package => target.Kind != LocalArchiveGameKind.Local ||
+            package.Key.Product.ToString("N") != target.Id).ToArray() : [];
+    public bool HasLinkedLocalPackages => LinkedLocalPackages.Count != 0;
+
+    internal void ConfigureGameLinks(Func<IReadOnlyList<LocalArchiveGameChoice>> libraryChoices)
+    {
+        _libraryGameChoiceProvider = libraryChoices;
+        RefreshLibraryGameLinks();
+        OpenLinkedLocalPackage = new RelayCommand<LocalArchivePackageRow>(package =>
+        {
+            if (_disposed || IsTargetLocked || package == null || !_localProducts.ContainsKey(package.Key.Product)) return;
+            var target = new GameArchiveProductKey(GameArchiveSource.Local, package.Key.Product.ToString("N"));
+            if (!GameArchiveRows.Any(row => row.Key == target && row.LocalPackages.Any(part => part.Key == package.Key)))
+            {
+                ArchiveSourceFilter = null;
+                TitleSearch = "";
+                StatusFilter = null;
+                LocalStatusFilter = null;
+                PlatformFilter = null;
+                LanguageFilter = null;
+                CleanupFilter = null;
+            }
+            RebuildGameArchiveRows(target, package.Key.Package);
+        }, package => !_disposed && !IsTargetLocked && package != null && _localProducts.ContainsKey(package.Key.Product));
+        PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(IsTargetLocked)) OpenLinkedLocalPackage.NotifyCanExecuteChanged();
+        };
+    }
+
+    internal void RefreshLibraryGameLinks()
+    {
+        if (_disposed) return;
+        _libraryGameChoices = null;
+        RefreshGameLinkIndex(force: true);
+        RefreshGameLinkPresentation();
+    }
+
+    // The form may have registered another local product during this same dialog.
+    // Use its latest manifest for local choices, without re-reading other archives.
+    internal IReadOnlyList<LocalArchiveGameChoice> GameLinkChoices(LocalArchiveManifest? local)
+    {
+        RefreshGameLinkIndex();
+        return GetGameLinkChoices().Values.Where(choice => choice.Link.Key.Kind != LocalArchiveGameKind.Local)
+            .Concat(LocalArchiveGameChoices.Local(local)).ToArray();
+    }
+
+    private LocalArchiveGameKey? ArchiveGameKey(GameArchiveProductKey key)
+    {
+        var kind = key.Source switch
+        {
+            GameArchiveSource.Gog => LocalArchiveGameKind.Gog,
+            GameArchiveSource.Itch => LocalArchiveGameKind.Itch,
+            _ => LocalArchiveGameKind.Local
+        };
+        Guid? archive = key.Source switch
+        {
+            GameArchiveSource.Gog when ShowArchiveTable && Guid.TryParseExact(_overview?.Manifest.ArchiveId, "N", out var id) => id,
+            GameArchiveSource.Itch when _itchConnected => _itchTarget.Id,
+            GameArchiveSource.Local when _localConnected => _localCatalog?.Manifest.Archive,
+            _ => null
+        };
+        return archive is { } confirmed ? new(kind, confirmed, key.Id) : null;
+    }
+
+    private void RefreshGameLinkIndex(bool force = false)
+    {
+        var connections = (ShowArchiveTable, _itchConnected, _localConnected);
+        var localChanged = !ReferenceEquals(_linkLocalCatalog, _localCatalog);
+        if (!force && connections == _linkConnections && !localChanged &&
+            ReferenceEquals(_linkGogOverview, _overview) && ReferenceEquals(_linkItchPackages, _itchPackages))
+            return;
+
+        if (localChanged)
+            _linkedPackages = _localProducts.Values.SelectMany(product => product.Packages)
+                .Where(package => package.GameLink is { IsValid: true }).ToLookup(package => package.GameLink!.Key);
+        _linkLocalCatalog = _localCatalog;
+        _linkGogOverview = _overview;
+        _linkItchPackages = _itchPackages;
+        _linkConnections = connections;
+
+        _gameLinkChoices = null;
+    }
+
+    // Only materialize the searchable source choices when a user opens the
+    // selector or views a linked package. Ordinary archive filtering uses the inverse index.
+    private IReadOnlyDictionary<LocalArchiveGameKey, LocalArchiveGameChoice> GetGameLinkChoices()
+    {
+        if (_gameLinkChoices != null) return _gameLinkChoices;
+        _libraryGameChoices ??= _libraryGameChoiceProvider?.Invoke() ?? [];
+        var choices = new List<LocalArchiveGameChoice>(_libraryGameChoices);
+        if (ShowArchiveTable && _overview?.Manifest is { } manifest && Guid.TryParseExact(manifest.ArchiveId, "N", out var gog))
+        {
+            var titles = _overviewProducts.ToDictionary(row => row.Id, row => row.Title, StringComparer.Ordinal);
+            choices.AddRange(manifest.Assignments.Select(assignment =>
+                LocalArchiveGameChoices.Create(LocalArchiveGameKind.Gog, gog, assignment.ProductId,
+                    titles.GetValueOrDefault(assignment.ProductId) ?? assignment.ProductTitle ?? assignment.RelativePath,
+                    assignment.RelativePath)).OfType<LocalArchiveGameChoice>());
+        }
+        if (_itchConnected && _itchTarget.Id is { } itch)
+            choices.AddRange(_itchPackages.DistinctBy(package => package.Key.Product).Select(package =>
+                LocalArchiveGameChoices.Create(LocalArchiveGameKind.Itch, itch, package.Key.Product.Id,
+                    package.Entry.Receipt.Title, package.Entry.Receipt.PackagePath)).OfType<LocalArchiveGameChoice>());
+        if (_localConnected)
+            choices.AddRange(LocalArchiveGameChoices.Local(_localCatalog?.Manifest));
+        return _gameLinkChoices = choices.DistinctBy(choice => choice.Link.Key).ToDictionary(choice => choice.Link.Key);
+    }
+
+    private void RefreshGameLinkPresentation()
+    {
+        OnPropertyChanged(nameof(SelectedLocalGameLink));
+        OnPropertyChanged(nameof(LinkedLocalPackages));
+        OnPropertyChanged(nameof(HasLinkedLocalPackages));
+        OpenLinkedLocalPackage?.NotifyCanExecuteChanged();
+    }
+}

@@ -20,6 +20,9 @@ public static class LocalArchiveStrings
     public static string Packages => Get(nameof(Packages));
     public static string ArchiveSize => Get(nameof(ArchiveSize));
     public static string Files => Get(nameof(Files));
+    public static string LinkedPackages => Get(nameof(LinkedPackages));
+    public static string LinkLabel => Get(nameof(LinkLabel));
+    public static string OriginHint => Get(nameof(OriginHint));
     public static string QueueEnd => Get(nameof(QueueEnd));
 
 }

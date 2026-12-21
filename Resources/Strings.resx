@@ -5146,6 +5146,19 @@ Destination
   <data name="LocalArchive.QueueKind" xml:space="preserve"><value>Local archive installation</value></data>
   <data name="LocalArchive.QueueChecking" xml:space="preserve"><value>Checking local installer</value></data>
   <data name="LocalArchive.QueueContinue" xml:space="preserve"><value>Continue locally</value></data>
+  <data name="LocalArchive.LinkLibrary" xml:space="preserve"><value>Library</value></data>
+  <data name="LocalArchive.LinkInvalid" xml:space="preserve"><value>Game association is damaged. Choose a game again or clear the association.</value></data>
+  <data name="LocalArchive.LinkUnavailable" xml:space="preserve"><value>Game currently unavailable or removed</value></data>
+  <data name="LocalArchive.LinkNone" xml:space="preserve"><value>No associated game</value></data>
+  <data name="LocalArchive.LinkChoose" xml:space="preserve"><value>Choose game…</value></data>
+  <data name="LocalArchive.LinkSearch" xml:space="preserve"><value>Find game</value></data>
+  <data name="LocalArchive.LinkSelect" xml:space="preserve"><value>Select game</value></data>
+  <data name="LocalArchive.LinkNoMatches" xml:space="preserve"><value>No matching games.</value></data>
+  <data name="LocalArchive.LinkLabel" xml:space="preserve"><value>Associated game (optional)</value></data>
+  <data name="LocalArchive.LinkHint" xml:space="preserve"><value>The association helps find the package. You choose the actual installation separately.</value></data>
+  <data name="LocalArchive.LinkClear" xml:space="preserve"><value>Clear association</value></data>
+  <data name="LocalArchive.OriginHint" xml:space="preserve"><value>Origin (optional)</value></data>
+  <data name="LocalArchive.LinkedPackages" xml:space="preserve"><value>Associated local packages</value></data>
   <data name="LocalArchive.QueueEnd" xml:space="preserve"><value>End order</value></data>
   <data name="LocalArchive.QueueEndConfirm" xml:space="preserve"><value>End this order? The installer may already have changed files at the destination.</value></data>
   <data name="LocalArchive.QueueSave" xml:space="preserve"><value>Save library entry</value></data>

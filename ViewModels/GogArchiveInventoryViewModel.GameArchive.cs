@@ -83,6 +83,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var selected = SelectedLocalPackage?.Key;
             SelectedLocalPackage = SelectedLocalPackages.FirstOrDefault(package => package.Key == selected) ??
                 SelectedLocalPackages.FirstOrDefault();
+            RefreshGameLinkPresentation();
             RefreshLocalCommands();
             PrepareRemoval();
         }
@@ -193,7 +194,11 @@ public sealed partial class GogArchiveInventoryViewModel
             if (!_disposed && !ct.IsCancellationRequested && showError != null)
                 await showError(GameArchiveStrings.Get("FolderUnavailable", "The package folder could not be opened."));
         }, () => store != null && _openFolder != null && CanActOnItchPackage);
-        ReloadGameArchive = new AsyncRelayCommand(() => Task.WhenAll(LoadAssignments.ExecuteAsync(null), RefreshItchArchiveAsync(), LoadLocalArchiveAsync()),
+        ReloadGameArchive = new AsyncRelayCommand(async () =>
+        {
+            RefreshLibraryGameLinks();
+            await Task.WhenAll(LoadAssignments.ExecuteAsync(null), RefreshItchArchiveAsync(), LoadLocalArchiveAsync());
+        },
             () => !IsTargetLocked);
         CheckGameArchive = new AsyncRelayCommand(() => Task.WhenAll(
             RunLocalArchiveCheck.CanExecute(null) ? RunLocalArchiveCheck.ExecuteAsync(null) : Task.CompletedTask,
@@ -373,6 +378,7 @@ public sealed partial class GogArchiveInventoryViewModel
         }
 
         AddLocalGameRows(rows);
+        RefreshGameLinkIndex();
         var ordered = rows.OrderBy(row => row.Group, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(row => row.Key.Source).ThenBy(row => row.GroupId, StringComparer.Ordinal).ToArray();
         _changingGameArchiveRows = true;
