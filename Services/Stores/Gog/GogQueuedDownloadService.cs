@@ -23,7 +23,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
         set => installer.StagingArchiveConfirmed = value;
     }
 
-    internal event Action? ArchivePublished
+    internal event Action<GogArchiveDestination>? ArchivePublished
     {
         add => installer.ArchivePublished += value;
         remove => installer.ArchivePublished -= value;

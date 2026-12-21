@@ -74,6 +74,7 @@ public sealed partial class GogArchiveInventoryViewModel
             SelectedItchPackage = SelectedItchPackages.FirstOrDefault(package => package.Key == prior) ??
                 SelectedItchPackages.FirstOrDefault(package => package.Entry.Available) ?? SelectedItchPackages.FirstOrDefault();
             OnPropertyChanged(nameof(ShowGogDetails));
+            OnPropertyChanged(nameof(ShowGogGroupDetails));
             OnPropertyChanged(nameof(ShowItchDetails));
             OnPropertyChanged(nameof(ShowHistoricalGogDetails));
             OnPropertyChanged(nameof(SelectedItchSize));
@@ -89,10 +90,11 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
-    public bool ShowGogDetails => SelectedGameArchiveRow?.Gog is { IsContext: false };
+    public bool ShowGogDetails => SelectedGameArchiveRow?.Gog is { Product.Registered: true };
+    public bool ShowGogGroupDetails => SelectedGameArchiveRow?.GogGroup is { Product.Registered: false };
     public bool ShowItchDetails => SelectedGameArchiveRow?.Key.Source == GameArchiveSource.Itch;
     public bool ShowHistoricalGogDetails =>
-        SelectedGameArchiveRow is { Key.Source: GameArchiveSource.Gog, Historical: true, Context: false };
+        SelectedGameArchiveRow is { Historical: true, GogGroup.Product.Registered: true };
     public IReadOnlyList<ItchArchivePackageRow> SelectedItchPackages => SelectedGameArchiveRow?.Packages ?? [];
     public ItchArchivePackageRow? SelectedItchPackage
     {
@@ -331,6 +333,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RebuildGameArchiveRows(GameArchiveProductKey? desired = null, Guid? packageId = null)
     {
+        var priorIndex = SelectedGameArchiveRow == null ? 0 : Array.IndexOf(GameArchiveRows.ToArray(), SelectedGameArchiveRow);
         GameArchiveProductKey? selection = desired ??
             (_itchArchiveStore == null && SelectedGameArchiveRow?.Key.Source != GameArchiveSource.Local && SelectedArchiveRow is { } gog
                 ? new(GameArchiveSource.Gog, gog.Product.Id) : SelectedGameArchiveRow?.Key);
@@ -385,7 +388,7 @@ public sealed partial class GogArchiveInventoryViewModel
         try { GameArchiveRows = ordered; }
         finally { _changingGameArchiveRows = false; }
         SelectedGameArchiveRow = ordered.FirstOrDefault(row => row.Key == selection) ??
-            ordered.FirstOrDefault(row => !row.Context) ?? ordered.FirstOrDefault();
+            NearestArchiveMatch(ordered, priorIndex, row => !row.Context);
         if (packageId != null && SelectedLocalPackages.FirstOrDefault(package => package.Key.Package == packageId) is { } moved)
             SelectedLocalPackage = moved;
         OnPropertyChanged(nameof(GameArchiveEmpty));

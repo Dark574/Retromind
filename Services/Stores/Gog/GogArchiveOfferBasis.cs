@@ -43,13 +43,22 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
     {
         if (row.Problem == null && row.CheckProblem is { } problem)
             row = row with { Problem = problem };
+        // These diagnostics depend on the archive evidence read by the attempt.
+        // Provider failures and provider-side observations remain independent.
+        if ((row.Problem is { Issue: GogArchiveCheckIssue.PublicationPending } &&
+            !overview.Issues.Any(issue => issue.Pending?.Assignment.ProductId == row.ProductId)) ||
+            (row.Problem is { Issue: GogArchiveCheckIssue.AmbiguousVariant or GogArchiveCheckIssue.ConflictingEvidence or
+                GogArchiveCheckIssue.UnconfirmedRelationship } && !string.IsNullOrEmpty(row.Basis) &&
+            row.Basis != Key(row.ProductId, Relevant(row.ProductId, row.Platform, row.Language, row.MatchingGeneration).ToArray(), row.Binding)))
+            row = row with { Status = GogArchiveUpdateStatus.Unchecked, Problem = null };
         if (row.SucceededAt == null || row.Platform == null || string.IsNullOrEmpty(row.Language))
             return row;
         var prior = row.SucceededAt == row.AttemptedAt ? row.Status : row.LastSuccessfulStatus;
         var matching = PublishedOffer(row, presence);
         if (matching != null)
             return row with { Status = GogArchiveUpdateStatus.Current, MatchingGeneration = matching.GenerationId,
-                Generations = [matching.GenerationId], Basis = Key(row.ProductId, [matching]) };
+                Generations = [matching.GenerationId], Basis = Key(row.ProductId, [matching]),
+                Problem = row.Problem?.Issue == GogArchiveCheckIssue.MissingReceipt ? null : row.Problem };
         // A missing or changed matching set is a local finding, not evidence that
         // the provider offers a newer version. Only a different known variant can
         // establish an update from a complete, verified provider observation.
@@ -59,11 +68,37 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
         if (candidates.Select(receipt => receipt.GroupId).Distinct(StringComparer.Ordinal).Take(2).Count() > 1)
             candidates = candidates.Where(receipt => receipt.GroupId == row.GroupId).ToArray();
         if ((prior == GogArchiveUpdateStatus.UpdateAvailable || row.Offer != null) && row.Revision != null && candidates.Length != 0 &&
-            candidates.All(receipt => !MatchesOffer(receipt, row)))
+            candidates.All(receipt => !MatchesOffer(receipt, row)) &&
+            !candidates.Any(receipt => !row.Generations.Contains(receipt.GenerationId) && receipt.VerifiedUtc > row.SucceededAt))
             return row with { Status = GogArchiveUpdateStatus.UpdateAvailable, MatchingGeneration = null,
                 Generations = candidates.Select(receipt => receipt.GenerationId).ToArray(), Basis = Key(row.ProductId, candidates) };
         return row with { Status = GogArchiveUpdateStatus.Unchecked, MatchingGeneration = null };
     }
+
+    // A missing provider receipt is a property of the currently assigned sets.
+    // Unknown-language original installers are kept as their own scope; a
+    // provider receipt for another language must not hide them.
+    internal static ILookup<(GogInstallPlatform? Platform, string? Language), string> MissingReceiptSets(
+        IEnumerable<GogArchiveInstallerPresence> presence, IEnumerable<GogArchiveLocalFinding> findings)
+    {
+        var sets = presence.Where(set => set.Receipt is { IsFullyRemoved: false, HasRemoval: false } receipt
+                ? receipt.Evidence != GogArchiveReceiptEvidence.Provider
+                : set.Receipt == null && set.File != null)
+            .Select(set => (Key: (Platform: set.Platform ?? (set.File != null ?
+                (GogInstallPlatform?)(GogArchiveInstallerParts.IsWindowsEntry(set.File) ? GogInstallPlatform.Windows : GogInstallPlatform.Linux) : null),
+                set.Language), Path: set.File == null ? set.Directory :
+                set.Directory == "." ? set.File : System.IO.Path.Combine(set.Directory, set.File)));
+        var candidates = findings.Where(finding => finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate &&
+                !finding.NeedsAssignment && finding.Installer?.AdditionalPart != true &&
+                GogArchiveInventory.LooksLikeInstaller(finding.Path) && !GogArchiveInstallerParts.IsPart(finding.Path))
+            .Select(finding => (Key: ((GogInstallPlatform?)(GogArchiveInstallerParts.IsWindowsEntry(finding.Path)
+                ? GogInstallPlatform.Windows : GogInstallPlatform.Linux), (string?)null), Path: finding.Path));
+        return sets.Concat(candidates).Distinct().ToLookup(set => set.Key, set => set.Path);
+    }
+
+    internal static GogArchiveCheckProblem? ApplicableProblem(GogArchiveCheckProblem? problem, bool missingReceipt) =>
+        problem?.Issue == GogArchiveCheckIssue.MissingReceipt && !missingReceipt ? null :
+            problem ?? (missingReceipt ? new(GogArchiveCheckIssue.MissingReceipt) : null);
 
     internal GogArchivePackageReceipt? PublishedOffer(GogArchiveOfferObservation row, GogArchivePresence? presence = null)
     {

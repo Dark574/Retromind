@@ -45,7 +45,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool CanEditFolderAssignments => !_disposed && !IsManifestBusy && !IsPackageBusy &&
         _manifest?.Status == GogArchiveManifestStatus.Ready && ConfirmedSelectionFor(Root) != null;
 
-    private bool CanManageProductFolder(ArchiveTableRow? row) => !IsTargetLocked && CanEditFolderAssignments && row is { IsContext: false } &&
+    private bool CanManageProductFolder(ArchiveTableRow? row) => !IsTargetLocked && CanEditFolderAssignments && row is { Product.Registered: true } &&
         ArchiveRows.Contains(row) && _manifest!.Assignments.Any(entry => entry.ProductId == row.Product.Id);
 
     private DownloadSettings? ConfirmedSelectionFor(string path)
@@ -73,10 +73,12 @@ public sealed partial class GogArchiveInventoryViewModel
             return;
         var root = Root;
         var settings = ConfirmedSelectionFor(root);
+        var changedFolders = _pendingArchiveFolders;
+        _pendingArchiveFolders = null;
         IsManifestBusy = true;
         try
         {
-            await ReadOverviewAsync(settings, root, ct);
+            await ReadOverviewAsync(settings, root, ct, changedFolders: changedFolders);
             if (IsRecoveryPage)
                 await ReadRecoveryPageAsync(settings, root, ct);
         }

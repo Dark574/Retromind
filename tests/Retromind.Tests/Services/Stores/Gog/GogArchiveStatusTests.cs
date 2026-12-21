@@ -184,7 +184,8 @@ public sealed class GogArchiveStatusTests
             parent =>
             {
                 Assert.True(parent.IsContext);
-                Assert.Empty(parent.LocalStatus);
+                Assert.NotEmpty(parent.LocalStatus);
+                Assert.Equal("11", parent.Product.Id);
             },
             row =>
             {

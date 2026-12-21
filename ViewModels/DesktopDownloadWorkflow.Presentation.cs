@@ -201,10 +201,10 @@ internal sealed partial class DesktopDownloadWorkflow
                 _ = model.RefreshItchArchiveAsync(gameId);
         });
         if (itch != null) itch.ArchiveChanged += RefreshItch;
-        void RefreshPublished() => Dispatcher.UIThread.Post(() =>
+        void RefreshPublished(GogArchiveDestination destination) => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gameArchiveWindow, dialog))
-                model.ArchivePublished();
+                model.ArchivePublished(destination);
         });
         gogDownloads.ArchivePublished += RefreshPublished;
         void RefreshCleanup(GogArchiveCleanupRun result) => Dispatcher.UIThread.Post(() =>

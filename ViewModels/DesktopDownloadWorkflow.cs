@@ -110,13 +110,15 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.InstallationCompleted += manager.CompleteInstalledUpdate;
         gog.InstallationApplied += manager.RecordAppliedInstallation;
         gog.StageDirectStaging = manager.StageDirectGogStaging;
-        gogDownloads.ArchivePublished += manager.RequestArchiveCleanup;
+        gogDownloads.ArchivePublished += OnArchivePublishedForCleanup;
         manager.Changed += OnArchiveQueueChanged;
         CleanupChanged += OnArchiveCleanupForInstallOffer;
         OnArchiveQueueChanged();
         epic.InstallationApplied += manager.RecordAppliedInstallation;
         StartChecks();
     }
+
+    private void OnArchivePublishedForCleanup(GogArchiveDestination _) => manager.RequestArchiveCleanup();
 
     private Task<GogArchiveCleanupRun> RunReviewedCleanupAsync(DownloadSettings selection, string? retry, CancellationToken ct) =>
         _cleanupArchive.RunCleanupAsync(selection, manager.Snapshot().Select(row => row.Job).ToArray(),
@@ -193,7 +195,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.InstallationCompleted -= manager.CompleteInstalledUpdate;
         gog.InstallationApplied -= manager.RecordAppliedInstallation;
         gog.StageDirectStaging = null;
-        gogDownloads.ArchivePublished -= manager.RequestArchiveCleanup;
+        gogDownloads.ArchivePublished -= OnArchivePublishedForCleanup;
         manager.Changed -= OnArchiveQueueChanged;
         CleanupChanged -= OnArchiveCleanupForInstallOffer;
         epic.InstallationApplied -= manager.RecordAppliedInstallation;

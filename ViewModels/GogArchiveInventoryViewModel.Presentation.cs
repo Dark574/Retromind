@@ -43,13 +43,16 @@ public sealed partial class GogArchiveInventoryViewModel
     public string SelectedArchiveSize => SelectedOverviewProduct?.ArchiveSize ?? string.Empty;
 
     public string SelectedProductGog => SelectedOverviewProduct is { } product
-        ? SummarizeOffers(product.Variants).Text : string.Empty;
+        ? SummarizeOffers(DisplayedVariants(product)).Text : string.Empty;
 
     public string SelectedProductOfferChecks => SelectedOverviewProduct is { } product
-        ? string.Join(Environment.NewLine, product.Variants.Select(variant => product.HasMultipleOffers
+        ? string.Join(Environment.NewLine, DisplayedVariants(product).Select(variant => product.HasMultipleOffers
             ? variant.Variant + " · " + variant.StatusLabel + (variant.CheckSummary.Length == 0 ? "" : " · " + variant.CheckSummary)
             : variant.CheckSummary).Where(text => text.Length != 0))
         : string.Empty;
+
+    private IReadOnlyList<OverviewVariantRow> DisplayedVariants(OverviewProductRow product) =>
+        SelectedArchiveRow is { } row && ReferenceEquals(row.Product, product) ? row.DisplayVariants : product.Variants;
 
     public string SelectedProductLocal => SelectedArchiveRow?.ShortLocalStatus ?? string.Empty;
 
@@ -177,7 +180,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var statuses = variants.Select(variant => DisplayOfferStatus(variant.Status)).ToArray();
         if (statuses.Contains(GogArchiveUpdateStatus.UpdateAvailable)) return ShortOffer(GogArchiveUpdateStatus.UpdateAvailable);
         if (statuses.Length != 0 && statuses.All(status => status == GogArchiveUpdateStatus.Current))
-            return ShortOffer(GogArchiveUpdateStatus.Current) with { Attention = variants.Any(variant => variant.HasProviderError) };
+            return ShortOffer(GogArchiveUpdateStatus.Current) with { Attention = variants.Any(variant => variant.HasProviderError || variant.HasNoComparisonBasis) };
         return ShortOffer(GogArchiveUpdateStatus.Unchecked) with { Attention = variants.Any(variant => variant.HasProviderError || variant.HasNoComparisonBasis) };
     }
 

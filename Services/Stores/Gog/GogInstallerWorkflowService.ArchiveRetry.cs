@@ -46,7 +46,7 @@ public sealed partial class GogInstallerWorkflowService
                 confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint,
                 stagingReceiptReplacing: _installService.StagingReceiptReplacing,
                 installAuthorization: job.ArchiveInstallAuthorization).ConfigureAwait(false);
-            _installService.NotifyArchivePublished();
+            _installService.NotifyArchivePublished(destination);
             source.Lease.Verify();
             install.Verify();
             if (proof == null)
@@ -125,7 +125,7 @@ public sealed partial class GogInstallerWorkflowService
                 confirmed: confirmed => proof = confirmed, checkpoint: _installService.ArchivePublicationCheckpoint,
                 stagingReceiptReplacing: _installService.StagingReceiptReplacing,
                 installAuthorization: job.ArchiveInstallAuthorization).ConfigureAwait(false);
-            _installService.NotifyArchivePublished();
+            _installService.NotifyArchivePublished(destination);
         }
         if (proof == null)
             throw new IOException("The GOG installer archive was not confirmed.");

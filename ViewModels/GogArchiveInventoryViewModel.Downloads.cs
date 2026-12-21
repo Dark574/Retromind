@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia.Threading;
 using Retromind.Services.Stores.Gog;
 
@@ -6,24 +7,38 @@ namespace Retromind.ViewModels;
 
 public sealed partial class GogArchiveInventoryViewModel
 {
-    private bool _refreshPublishedArchive;
+    // null: no pending refresh; empty: a full refresh is required.
+    private HashSet<string>? _pendingArchiveFolders;
     private DispatcherOperation? _archiveRefresh;
     private bool _refreshConfiguredArchive;
     private string _configuredArchiveRoot;
 
-    internal void ArchivePublished()
+    internal void ArchivePublished() => ArchivePublished(null);
+
+    internal void ArchivePublished(GogArchiveDestination? destination)
     {
-        if (_disposed || ConfirmedSelectionFor(Root) == null)
+        if (_disposed || ConfirmedSelectionFor(Root) is not { } settings)
+            return;
+        if (destination != null && GogArchiveTarget.Capture(settings) != GogArchiveTarget.Capture(destination.Settings))
             return;
         _lastComparison = null;
         InvalidateLocalArchiveCheck();
-        ArchiveMetadataChanged();
+        if (destination == null)
+            ArchiveMetadataChanged();
+        else
+        {
+            if (_pendingArchiveFolders == null)
+                _pendingArchiveFolders = new(StringComparer.Ordinal) { destination.RelativePath };
+            else if (_pendingArchiveFolders.Count != 0)
+                _pendingArchiveFolders.Add(destination.RelativePath);
+            TryRefreshPublishedArchive();
+        }
     }
 
     internal void ArchiveMetadataChanged()
     {
         if (_disposed) return;
-        _refreshPublishedArchive = true;
+        _pendingArchiveFolders = new(StringComparer.Ordinal);
         TryRefreshPublishedArchive();
     }
 
@@ -38,17 +53,16 @@ public sealed partial class GogArchiveInventoryViewModel
             _archiveRefresh = null;
             if (!CanRefreshPublishedArchive())
                 return;
-            _refreshPublishedArchive = false;
             LoadAssignments.Execute(null);
         }, DispatcherPriority.Background);
     }
 
     private bool CanRefreshPublishedArchive() =>
-        _refreshPublishedArchive && !_disposed && !LoadAssignments.IsRunning && LoadAssignments.CanExecute(null);
+        _pendingArchiveFolders != null && !_disposed && !LoadAssignments.IsRunning && LoadAssignments.CanExecute(null);
 
     private void ClearArchiveRefresh()
     {
-        _refreshPublishedArchive = false;
+        _pendingArchiveFolders = null;
         _archiveRefresh?.Abort();
         _archiveRefresh = null;
     }

@@ -15,17 +15,20 @@ internal sealed partial class GogArchiveManifestStore
     // Reuse observations outside the changed owner directories. Destructive commands
     // always revalidate the complete set of possible owners under their own lease.
     internal Task<GogArchiveCleanupPreview> InventoryAsync(DownloadSettings selection, CancellationToken ct,
-        GogArchiveOverview? observed = null, GogArchiveCleanupPreview? previous = null, ArchiveRemovalPlan? changed = null) =>
+        GogArchiveOverview? observed = null, GogArchiveCleanupPreview? previous = null, ArchiveRemovalPlan? changed = null,
+        IReadOnlySet<string>? changedFolders = null) =>
         Task.Run(() =>
         {
             var clock = Stopwatch.StartNew();
             try
             {
                 using var archive = Open(selection);
-                if (previous?.Overview is { CompleteScope: true } before && changed != null &&
+                if (previous?.Overview is { CompleteScope: true } before &&
+                    (changed != null || changedFolders is { Count: > 0 }) &&
                     before.CheckBinding == ObserveCheckBinding(archive))
                 {
-                    bool Affected(string path) => ContainsDirectory(path, changed.Directory);
+                    bool Affected(string path) => changed != null ? ContainsDirectory(path, changed.Directory) :
+                        changedFolders!.Any(folder => Overlaps(path, folder));
                     var current = ReadOverview(archive, ct, false, localDirectories: Affected, showRemoval: true);
                     if (current.Manifest.Status == GogArchiveManifestStatus.Ready &&
                         before.Manifest.Assignments.Where(a => !Affected(a.RelativePath))

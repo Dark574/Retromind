@@ -42,7 +42,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     var stored = row.Binding ?? shard.OfferBinding;
                     var historical = account != null && account != shard.Account || current?.Continues(stored) != true;
                     var invalid = historical || row.AttemptedAt > now;
-                    var display = invalid ? row : basis.RecognizePublishedOffer(row, presence);
+                    var display = invalid ? row : basis.RecognizePublishedOffer(row with { Binding = stored }, presence);
                     return new StoredOffer(display, invalid || display.Status == GogArchiveUpdateStatus.Unchecked, historical);
                 }))
                 .DistinctBy(row => (row.Observation.ProductId, row.Observation.Platform, row.Observation.Language))
@@ -82,6 +82,11 @@ public sealed partial class GogArchiveInventoryViewModel
             RefreshLocalArchiveCheck();
             RebuildOverview();
         }
+        else if (_refreshingOffers && !_disposed && !ct.IsCancellationRequested &&
+            settings == ConfirmedSelectionFor(Root) && ReferenceEquals(account, _inventory.ComparisonAccountGeneration))
+        {
+            _refreshAllOffers = _refreshOffersAgain = true;
+        }
     }
 
     private async Task ReloadOfferChecksAsync(DownloadSettings settings, GogArchiveOverview overview, IReadOnlySet<string> products)
@@ -106,9 +111,15 @@ public sealed partial class GogArchiveInventoryViewModel
                 return new StoredOffer(display, invalid || display.Status == GogArchiveUpdateStatus.Unchecked, invalid);
             }).ToArray();
         });
-        if (_disposed || !ReferenceEquals(overview, _overview) || settings != ConfirmedSelectionFor(Root) ||
+        if (_disposed || settings != ConfirmedSelectionFor(Root) ||
             !ReferenceEquals(generation, _inventory.ComparisonAccountGeneration))
             return;
+        if (!ReferenceEquals(overview, _overview))
+        {
+            _offerRefreshProducts.UnionWith(products);
+            _refreshOffersAgain = true;
+            return;
+        }
         _storedChecks = _storedChecks with { Offers = _storedChecks.Offers.SelectMany(group => group)
             .Where(offer => !products.Contains(offer.Observation.ProductId)).Concat(updated)
             .ToLookup(offer => offer.Observation.ProductId, StringComparer.Ordinal) };

@@ -104,6 +104,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 
+- Game archive filters and details update when installer packages are verified, archived or removed. Resolved missing-receipt findings disappear automatically, remaining affected variants stay visible, and the main game retains its own details when only its DLCs match a filter.
 - Clear archive searches directly in the search field, review relevant installer protection reasons in the selected installer, and use more of the Download Manager for the queue. Component-specific recovery remains available for incomplete installations.
 
 - GOG archive cleanup recognizes more ordered version labels and explains when a retained installer has no confirmed replacement or an ambiguous version order. Historical file permissions are shown as additional information.

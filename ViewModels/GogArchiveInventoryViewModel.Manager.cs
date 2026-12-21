@@ -115,7 +115,7 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             if (_updatingArchiveRows || !SetProperty(ref _selectedArchiveRow, value))
                 return;
-            SelectedOverviewProduct = value is { IsContext: false } ? value.Product : null;
+            SelectedOverviewProduct = value is { Product.Registered: true } ? value.Product : null;
         }
     }
 
@@ -215,13 +215,13 @@ public sealed partial class GogArchiveInventoryViewModel
         {
             if (row?.HasChildren != true)
                 return;
-            var groups = HasArchiveFilters ? _collapsedFilteredFamilies : _expandedFamilies;
+            var groups = HasArchiveFilters || !row.Product.Registered ? _collapsedFilteredFamilies : _expandedFamilies;
             if (!groups.Add(row.Product.FamilyId))
                 groups.Remove(row.Product.FamilyId);
             RebuildArchiveTable();
         });
 
-        bool CanDownloadProduct(ArchiveTableRow? row) => download != null && row is { IsContext: false } && ArchiveRows.Contains(row) &&
+        bool CanDownloadProduct(ArchiveTableRow? row) => download != null && row is { Product.Registered: true } && ArchiveRows.Contains(row) &&
             CanCheckArchive();
     }
 
@@ -441,12 +441,13 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RebuildArchiveTable()
     {
         var selection = SelectedArchiveRow?.Product.Id;
+        var priorIndex = SelectedArchiveRow == null ? 0 : Array.IndexOf(ArchiveRows.ToArray(), SelectedArchiveRow);
         var rows = GroupArchiveProducts(_overviewProducts, OverviewProducts);
         _updatingArchiveRows = true;
         try { ArchiveRows = rows; }
         finally { _updatingArchiveRows = false; }
-        SelectedArchiveRow = rows.FirstOrDefault(row => !row.IsContext && row.Product.Id == selection) ??
-            rows.FirstOrDefault(row => !row.IsContext) ?? rows.FirstOrDefault();
+        SelectedArchiveRow = rows.FirstOrDefault(row => row.Product.Id == selection) ??
+            NearestArchiveMatch(rows, priorIndex, row => !row.IsContext);
         RefreshArchiveHeader();
         RefreshLocalProduct();
         RebuildGameArchiveRows();
@@ -465,11 +466,18 @@ public sealed partial class GogArchiveInventoryViewModel
                 continue;
             var parent = family.FirstOrDefault(row => row.Id == family.Key);
             var children = members.Where(row => row.Id != family.Key).ToArray();
-            var expanded = StatusFilter?.Key == "UpdateAvailable" || (discoveryFilter ? !_collapsedFilteredFamilies.Contains(family.Key) : _expandedFamilies.Contains(family.Key));
+            var expanded = StatusFilter?.Key == "UpdateAvailable" ||
+                (discoveryFilter || parent?.Registered == false ? !_collapsedFilteredFamilies.Contains(family.Key) : _expandedFamilies.Contains(family.Key));
+            if (parent == null && children.Length != 0 && discoveryFilter)
+                parent = new OverviewProductRow(family.Key, children[0].Family, null, children[0].Family,
+                    family.Key, [], [], [], [], []);
             if (parent != null)
             {
-                var row = BuildRow(parent, children.Length > 0, expanded, false, !found.Contains(parent.Id));
-                if (!expanded && !historical && children.Length != 0 &&
+                var context = !found.Contains(parent.Id);
+                var row = BuildRow(parent, children.Length > 0, expanded, false, context);
+                if (context)
+                    row.SetContextChildren(children.Length);
+                if (!context && !expanded && !historical && children.Length != 0 &&
                     !parent.Variants.Any(variant => variant.Status == GogArchiveUpdateStatus.UpdateAvailable))
                 {
                     if (children.Any(child => child.Variants.Any(variant => variant.Status == GogArchiveUpdateStatus.UpdateAvailable)))
@@ -487,9 +495,22 @@ public sealed partial class GogArchiveInventoryViewModel
         ArchiveTableRow BuildRow(OverviewProductRow product, bool children, bool expanded, bool child, bool context) =>
             historical
                 ? new(product, ArchiveColumns, children, expanded, child, context, "",
-                    product.Variants.Where(MatchesPlatformAndLanguage).ToArray(), new(""))
-                : new(product, ArchiveColumns, children, expanded, child, context, DescribeLocalState(product),
-                    HasVariantFilters ? VisibleOfferVariants(product).ToArray() : product.Variants, CachedShortLocal(product));
+                    context ? product.Variants : product.Variants.Where(MatchesPlatformAndLanguage).ToArray(), new(""))
+                : new(product, ArchiveColumns, children, expanded, child, context, product.Registered ? DescribeLocalState(product) : "",
+                    HasVariantFilters && !context ? VisibleOfferVariants(product).ToArray() : product.Variants,
+                    product.Registered ? CachedShortLocal(product) : new(""));
+    }
+
+    private static T? NearestArchiveMatch<T>(IReadOnlyList<T> rows, int index, Func<T, bool> matches) where T : class
+    {
+        if (rows.Count == 0) return null;
+        index = Math.Clamp(index, 0, rows.Count - 1);
+        for (var distance = 0; distance < rows.Count; distance++)
+        {
+            if (index + distance < rows.Count && matches(rows[index + distance])) return rows[index + distance];
+            if (distance != 0 && index - distance >= 0 && matches(rows[index - distance])) return rows[index - distance];
+        }
+        return rows[index];
     }
 
     public sealed record ArchiveFindingRow(string Status, string Path, string Advice)
@@ -512,18 +533,27 @@ public sealed partial class GogArchiveInventoryViewModel
             IsContext = context;
             Indicator = expanded ? "▾" : "▸";
             Title = child ? "    " + product.Title : product.Title;
-            var display = context ? null : product.ColumnsFor(variants);
+            DisplayVariants = variants;
+            var display = product.Registered ? product.ColumnsFor(variants) : null;
             Platform = display?.Platform ?? string.Empty;
             PlatformDetails = display?.Platforms ?? string.Empty;
             Version = display?.Version ?? string.Empty;
             VersionDetails = display?.VersionDetails ?? string.Empty;
             ShortOfferStatus = display?.Display.Text ?? string.Empty;
-            ShortLocalStatus = context ? string.Empty : localDisplay.Text;
+            ShortLocalStatus = product.Registered ? localDisplay.Text : string.Empty;
             OfferAttention = display?.Display.Attention == true;
-            LocalAttention = !context && localDisplay.Attention;
+            LocalAttention = product.Registered && localDisplay.Attention;
             OfferStatus = display?.OfferStatus ?? GogArchiveStrings.Get("Manager.GroupContext", "Product group");
-            LocalStatus = context ? string.Empty : local;
+            LocalStatus = product.Registered ? local : string.Empty;
             StatusDetails = display == null ? OfferStatus : LocalStatus + Environment.NewLine + display.Details;
+        }
+
+        internal void SetContextChildren(int count)
+        {
+            ContextNotice = count == 1 ? GogArchiveStrings.Get("Manager.ContextChild", "One expansion matches the current filters.") :
+                Format("Manager.ContextChildren", "{0:N0} expansions match the current filters.", count);
+            if (!Product.Registered)
+                ContextNotice = GogArchiveStrings.Get("Manager.ContextMissingBase", "The main game is not archived.") + " " + ContextNotice;
         }
 
         internal void SetDlcUpdate(IEnumerable<OverviewProductRow> children)
@@ -545,6 +575,8 @@ public sealed partial class GogArchiveInventoryViewModel
                 child.Title + " · " + string.Join(" · ", child.Variants.Select(variant => variant.Details))));
 
         public OverviewProductRow Product { get; }
+        internal IReadOnlyList<OverviewVariantRow> DisplayVariants { get; }
+        public string ContextNotice { get; private set; } = "";
         public ImportColumnLayout Columns { get; }
         public string Title { get; }
         public string Platform { get; }

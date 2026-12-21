@@ -28,7 +28,7 @@ public sealed partial class GogArchiveInventoryViewModel
         CheckGogProductUpdates = new RelayCommand<ArchiveTableRow>(row =>
         {
             if (row != null) _startArchiveUpdate?.Invoke(row.Product.Id);
-        }, row => row is { IsContext: false, Product.Registered: true } && CanStartArchiveUpdates());
+        }, row => row is { Product.Registered: true } && CanStartArchiveUpdates());
         CancelGogArchiveUpdates = new RelayCommand(() => _cancelArchiveUpdate?.Invoke(), () => ArchiveUpdateRunning);
     }
 
@@ -74,6 +74,8 @@ public sealed partial class GogArchiveInventoryViewModel
             do
             {
                 _refreshOffersAgain = false;
+                if (LoadAssignments.IsRunning && LoadAssignments.ExecutionTask is { } loading)
+                    await loading;
                 var all = _refreshAllOffers;
                 var changed = new HashSet<string>(_offerRefreshProducts, StringComparer.Ordinal);
                 _refreshAllOffers = false;

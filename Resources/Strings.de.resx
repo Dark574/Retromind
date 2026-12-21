@@ -5814,4 +5814,7 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   <data name="LocalArchive.VariantName" xml:space="preserve"><value>Abweichende Paketbezeichnung (optional)</value></data>
   <data name="LocalArchive.ContextSuggestion" xml:space="preserve"><value>Vorschlag aus der Archivzuordnung</value></data>
   <data name="LocalArchive.AdditionalPackages" xml:space="preserve"><value>Zusatzpakete</value></data>
+  <data name="GogArchive.Manager.ContextChildren" xml:space="preserve"><value>{0:N0} Erweiterungen entsprechen den aktuellen Filtern.</value></data>
+  <data name="GogArchive.Manager.ContextMissingBase" xml:space="preserve"><value>Das Hauptspiel ist nicht archiviert.</value></data>
+  <data name="GogArchive.Manager.ContextChild" xml:space="preserve"><value>Eine Erweiterung entspricht den aktuellen Filtern.</value></data>
 </root>

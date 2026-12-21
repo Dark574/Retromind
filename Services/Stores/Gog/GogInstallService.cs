@@ -752,7 +752,7 @@ public sealed partial class GogInstallService
             _transfer.Release();
         }
         if (registeredArchive != null)
-            NotifyArchivePublished();
+            NotifyArchivePublished(registeredArchive);
         return directory;
     }
 
@@ -778,8 +778,8 @@ public sealed partial class GogInstallService
         return GogStagingCleanup.RemoveDirectory(staging, package, evidenceId, archive, queueJobId);
     }
 
-    internal event Action? ArchivePublished;
-    internal void NotifyArchivePublished() => ArchivePublished?.Invoke();
+    internal event Action<GogArchiveDestination>? ArchivePublished;
+    internal void NotifyArchivePublished(GogArchiveDestination destination) => ArchivePublished?.Invoke(destination);
     internal Action<GogStagingReceiptWrite>? StagingReceiptReplacing { get; set; }
     internal Func<string, GogStagingArchiveProof, DownloadSettings, bool?>? StagingArchiveConfirmed { get; set; }
 

@@ -5812,4 +5812,7 @@ The files and existing assignments remain in place.</value>
   <data name="LocalArchive.VariantName" xml:space="preserve"><value>Custom package name (optional)</value></data>
   <data name="LocalArchive.ContextSuggestion" xml:space="preserve"><value>Suggested from the archive assignment</value></data>
   <data name="LocalArchive.AdditionalPackages" xml:space="preserve"><value>Additional packages</value></data>
+  <data name="GogArchive.Manager.ContextChildren" xml:space="preserve"><value>{0:N0} expansions match the current filters.</value></data>
+  <data name="GogArchive.Manager.ContextMissingBase" xml:space="preserve"><value>The main game is not archived.</value></data>
+  <data name="GogArchive.Manager.ContextChild" xml:space="preserve"><value>One expansion matches the current filters.</value></data>
 </root>

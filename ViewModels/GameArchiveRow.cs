@@ -46,7 +46,7 @@ public sealed class GameArchiveRow
             PlatformDetails = gog.PlatformDetails;
             Version = gog.Version;
             VersionDetails = gog.VersionDetails;
-            Updates = historical && !gog.IsContext ? GameArchiveStrings.Get("Unchecked", "Unchecked") : gog.ShortOfferStatus;
+            Updates = historical && gog.Product.Registered ? GameArchiveStrings.Get("Unchecked", "Unchecked") : gog.ShortOfferStatus;
             UpdateDetails = historical ? Updates : gog.StatusDetails;
             UpdateAttention = !historical && gog.OfferAttention;
             Local = gog.ShortLocalStatus;
@@ -78,7 +78,7 @@ public sealed class GameArchiveRow
             LocalDetails = string.Join(Environment.NewLine, LocalPackages.Select(package =>
                 package.Name + " · " + package.Version + " · " + package.Integrity));
         }
-        if (historical && !Context)
+        if (historical && GogGroup?.Product.Registered != false)
         {
             Local = LocalDetails = GameArchiveStrings.Get("NotConnected", "Not connected");
             LocalAttention = true;

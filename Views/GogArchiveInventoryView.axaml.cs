@@ -191,7 +191,8 @@ public partial class GogArchiveInventoryView : Window
         var selected = _detailsProduct;
         Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(model, _model) && _tableFilter == filter && _detailsProduct == selected)
+            if (ReferenceEquals(model, _model) && _tableFilter == filter &&
+                (_detailsProduct == selected || model.GameArchiveRows.All(row => row.Key != selected)))
                 scroll.Offset = offset;
         }, DispatcherPriority.Loaded);
     }
@@ -243,7 +244,7 @@ public partial class GogArchiveInventoryView : Window
         var item = (e.Source as Control)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
         var pointer = e.TryGetPosition(list, out _);
         var product = item?.DataContext as GameArchiveRow ?? (pointer ? null : model.SelectedGameArchiveRow);
-        if (product == null || product.Historical || !model.GameArchiveRows.Contains(product))
+        if (product == null || product.Historical || product.GogGroup?.Product.Registered == false || !model.GameArchiveRows.Contains(product))
             return;
 
         model.SelectedGameArchiveRow = product;

@@ -372,6 +372,8 @@
                                 <TextBlock Text="{Binding SelectedOverviewProduct.Title}" FontSize="19" FontWeight="SemiBold"
                                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                            ToolTip.Tip="{Binding SelectedOverviewProduct.Title}" />
+                                <TextBlock Text="{Binding SelectedArchiveRow.ContextNotice}" Opacity="0.8" TextWrapping="Wrap"
+                                           IsVisible="{Binding SelectedArchiveRow.ContextNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="2">
                                     <TextBlock Text="{x:Static p:GogArchiveStrings.ProductGogStatus}" Opacity="0.8" />
                                     <TextBlock Grid.Column="1" Text="{Binding SelectedProductGog}" TextTrimming="CharacterEllipsis"
@@ -711,6 +713,10 @@
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
+                        <StackPanel Grid.Column="1" IsVisible="{Binding ShowGogGroupDetails}" Spacing="6">
+                            <TextBlock Text="{Binding SelectedGameArchiveRow.Title}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SelectedGameArchiveRow.GogGroup.ContextNotice}" TextWrapping="Wrap" />
+                        </StackPanel>
                         <StackPanel Grid.Column="1" IsVisible="{Binding ShowHistoricalGogDetails}" Spacing="6">
                             <TextBlock Text="{Binding SelectedGameArchiveRow.Title}" FontSize="19" FontWeight="SemiBold"
                                        TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedGameArchiveRow.Title}" />

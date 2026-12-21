@@ -1385,6 +1385,12 @@ The same profile state retains completed provider observations by product and va
 observations by installer generation. A snapshot binds these observations to the confirmed archive
 identity and the observed mount. Provider results also bind to the account fingerprint and the
 relevant receipts. Successful archive comparisons remain valid while their identity is applicable.
+The overview evaluates receipt-dependent diagnostics against the current assigned installer sets and
+the relevant variant evidence. A previously missing receipt ceases to be a current finding when the
+affected set has provider evidence or has been removed. Other unproven variants retain their findings.
+Publication notifications identify the affected archive folders, allowing the existing scoped inventory
+and local observation refresh to retain the remaining archive projection. Table rows, filters and details
+use the resulting variant statuses, including the main game's own details when displayed as a DLC group.
 The overview preserves the successful time and separately presents a later failed attempt and its
 classified diagnostic. It does not request new provider
 data or read installer contents to restore these results. The independently replaceable profile
