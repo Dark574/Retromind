@@ -2571,17 +2571,8 @@ Newly configured archives keep all installer versions. Automatic cleanup require
   <data name="GogArchive.Manager.LocalNotChecked" xml:space="preserve">
     <value>Local archive not yet checked</value>
   </data>
-  <data name="GogArchive.Manager.LocalStale" xml:space="preserve">
-    <value>Local check is out of date. Run it again.</value>
-  </data>
   <data name="GogArchive.Manager.LastLocalCheck" xml:space="preserve">
     <value>Last complete check {0:g}</value>
-  </data>
-  <data name="GogArchive.Manager.LocalClear" xml:space="preserve">
-    <value>No local findings</value>
-  </data>
-  <data name="GogArchive.Manager.LocalUnknown" xml:space="preserve">
-    <value>Local status unknown</value>
   </data>
   <data name="GogArchive.Manager.ProviderEvidenceAt" xml:space="preserve">
     <value>Provider evidence recorded {0:g}</value>
@@ -4461,15 +4452,11 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="Downloads.Reason.ItchArchiveAssociationConflict" xml:space="preserve">
     <value>The package is already registered at this path or under a different association. Check the existing archive entry.</value>
   </data>
-  <data name="GogArchive.Manager.LocalPartlyStale" xml:space="preserve"><value>Some local results are out of date.</value></data>
   <data name="GogArchive.Manager.LocalScopedResults" xml:space="preserve"><value>Local results for checked folders</value></data>
-  <data name="GogArchive.Manager.LocalResultStale" xml:space="preserve"><value>Local result out of date</value></data>
   <data name="GogArchive.Manager.IntegrityUnknown" xml:space="preserve"><value>Contents not checked</value></data>
   <data name="GogArchive.Manager.LocalNotStored" xml:space="preserve"><value>No local result saved in this profile</value></data>
-  <data name="GogArchive.Manager.LocalHistorical" xml:space="preserve"><value>Previous local check · current validity unconfirmed</value></data>
   <data name="GogArchive.Manager.HistoricalContent" xml:space="preserve"><value>Historical content result: {0}</value></data>
   <data name="GogArchive.Manager.StaleContent" xml:space="preserve"><value>Outdated content result: {0}</value></data>
-  <data name="GogArchive.Presentation.HistoricalCheck" xml:space="preserve"><value>Historical</value></data>
   <data name="GogArchive.Manager.CheckedAt" xml:space="preserve"><value>{0} · checked {1:g}</value></data>
   <data name="GogArchive.Manager.LastContentSuccess" xml:space="preserve"><value>Last successful check {0:g}</value></data>
   <data name="GogArchive.Manager.LastOfferSuccess" xml:space="preserve"><value>Last successful comparison {0:g}</value></data>
@@ -4531,15 +4518,6 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="GogArchive.Presentation.FindingsMany" xml:space="preserve">
     <value>{0:N0} local findings</value>
   </data>
-  <data name="GogArchive.Presentation.LocalUnchecked" xml:space="preserve">
-    <value>Local check pending</value>
-  </data>
-  <data name="GogArchive.Presentation.MetadataFindingsOne" xml:space="preserve">
-    <value>{0:N0} metadata issue</value>
-  </data>
-  <data name="GogArchive.Presentation.MetadataFindingsMany" xml:space="preserve">
-    <value>{0:N0} metadata issues</value>
-  </data>
   <data name="GogArchive.Presentation.OfferUnknown" xml:space="preserve">
     <value>Unknown</value>
   </data>
@@ -4592,7 +4570,7 @@ You confirm the association. itch.io has not verified the package.</value>
     <value>Incomplete</value>
   </data>
   <data name="GogArchive.Presentation.Problem" xml:space="preserve">
-    <value>Issue</value>
+    <value>Problem</value>
   </data>
   <data name="GogArchive.Presentation.LocalOk" xml:space="preserve">
     <value>OK</value>
@@ -4605,9 +4583,6 @@ You confirm the association. itch.io has not verified the package.</value>
   </data>
   <data name="GogArchive.Presentation.Complete" xml:space="preserve">
     <value>Complete</value>
-  </data>
-  <data name="GogArchive.Presentation.NoLocalFindings" xml:space="preserve">
-    <value>No findings</value>
   </data>
   <data name="GogArchive.Presentation.MissingReplacement" xml:space="preserve">
     <value>The replacement installer is incomplete.</value>
@@ -4947,8 +4922,10 @@ Destination
   <data name="GameArchive.Local" xml:space="preserve"><value>Local</value></data>
   <data name="GameArchive.Historical" xml:space="preserve"><value>Historical</value></data>
   <data name="GameArchive.Unchecked" xml:space="preserve"><value>Unchecked</value></data>
-  <data name="GameArchive.Recheck" xml:space="preserve"><value>Check again</value></data>
   <data name="GameArchive.Incomplete" xml:space="preserve"><value>Incomplete</value></data>
+  <data name="GogArchive.Presentation.AffectedOne" xml:space="preserve"><value>{0:N0} affected product</value></data>
+  <data name="GogArchive.Presentation.AffectedMany" xml:space="preserve"><value>{0:N0} affected products</value></data>
+  <data name="GameArchive.LocalUnavailable" xml:space="preserve"><value>Unavailable</value></data>
   <data name="GameArchive.NotConnected" xml:space="preserve"><value>Not connected</value></data>
   <data name="GameArchive.NotConfigured" xml:space="preserve"><value>Not configured</value></data>
   <data name="GameArchive.ManifestMissing" xml:space="preserve"><value>Archive manifest missing</value></data>

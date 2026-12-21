@@ -95,7 +95,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 return;
             }
 
-            ApplyIgnoredMutation(expected, result,
+            await ApplyIgnoredMutationAsync(expected, result,
                 rows.Select(row => row.Installer!.Reference).ToHashSet(), remove);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -104,7 +104,7 @@ public sealed partial class GogArchiveInventoryViewModel
         }
         finally { IsPackageBusy = false; }
     }
-    private void ApplyIgnoredMutation(GogArchiveManifestSnapshot expected, GogArchiveManifestWriteResult result,
+    private async Task ApplyIgnoredMutationAsync(GogArchiveManifestSnapshot expected, GogArchiveManifestWriteResult result,
         IReadOnlySet<GogArchiveInstallerReference> references, bool remove, IReadOnlySet<string>? transferred = null)
     {
         var latest = result.Snapshot!;
@@ -156,75 +156,16 @@ public sealed partial class GogArchiveInventoryViewModel
             ? Format("Import.IgnoreRemoved", "Removed {0} exclusions. Find folder suggestions to evaluate restored entries again.", references.Count)
             : Format("Import.IgnoreSaved", "Ignored {0} entries in this archive.", references.Count);
 
-        // Ignore changes leave package receipts, explicit assignments and installer contents
-        // intact. Keep the existing overview and invalidate local observations in affected folders.
         if (_overview is { } overview && overview.Manifest.ArchiveId == expected.ArchiveId &&
-            overview.Manifest.PrimaryIdentity == expected.PrimaryIdentity)
+            overview.Manifest.PrimaryIdentity == expected.PrimaryIdentity && ConfirmedSelectionFor(Root) is { } settings)
         {
             var knownUpdates = CurrentArchiveUpdates == null ? null : _knownUpdates;
-            _overview = overview with { Manifest = latest, ManifestStamp = result.ManifestStamp };
-            if (knownUpdates != null)
-                _knownUpdates = knownUpdates with { Overview = _overview };
-            var entries = remove ? expected.IgnoredImports : latest.IgnoredImports;
-            var changed = entries.Where(entry => references.Contains(entry.Reference)).ToArray();
-            var folders = (transferred == null ? changed.Select(entry => entry.Directory) : transferred.Select(RelativeParent)).ToHashSet(StringComparer.Ordinal);
-            if (_cleanupPreview is { } cleanup)
-            {
-                _cleanupPreview = cleanup with { Overview = _overview,
-                    InstallerPresence = cleanup.InstallerPresence.AfterIgnoreChange(_overview, folders) };
-                var updated = _cleanupPreview;
-                _removalIndex = Task.Run(() => new GogArchiveManifestStore.RemovalIndex(updated));
-                OnPropertyChanged(nameof(InstallerPresence));
-            }
-            var paths = transferred ?? changed.SelectMany(entry => entry.Files.Select(name =>
-                entry.Directory == "." ? name : entry.Directory + "/" + name)).ToHashSet(StringComparer.Ordinal);
-            var retainedLocal = _storedChecks.Local;
-            if (retainedLocal == null && LatestLocalAttempt?.Observation is { } prior)
-            {
-                var history = new GogArchiveLocalHistory(prior.CheckedAt, prior.Status,
-                    _lastSuccessfulLocalCheck?.CheckedAt, prior);
-                retainedLocal = new(history, prior.Products.ToHashSet(StringComparer.Ordinal),
-                    new HashSet<string>(), prior.Findings, false);
-            }
-            if (retainedLocal is { } local)
-            {
-                var scopes = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var folder in folders)
-                {
-                    for (var scope = folder; scopes.Add(scope) && scope != "."; scope = RelativeParent(scope)) { }
-                }
-                var affected = latest.Assignments.Where(assignment => scopes.Contains(assignment.RelativePath))
-                    .Select(assignment => assignment.ProductId).ToHashSet(StringComparer.Ordinal);
-                if (local.History.Observation is { } observed)
-                    foreach (var folder in folders)
-                        if (observed.Directories.TryGetValue(folder, out var directory))
-                            affected.UnionWith(directory.Products);
-                var findings = local.Findings;
-                if (!remove || transferred != null)
-                {
-                    findings = findings.Where(finding => finding.Kind != GogArchiveLocalFindingKind.InstallerCandidate ||
-                        !(finding.Installer?.Parts ?? [finding.Path]).Any(paths.Contains)).ToArray();
-                    var unassignedFolders = findings.Where(finding =>
-                            finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate && finding.NeedsAssignment)
-                        .Select(finding => RelativeParent(finding.Path)).ToHashSet(StringComparer.Ordinal);
-                    // An unassigned-folder finding describes the same remaining candidates
-                    // in that directory. Do not expose it on its own after the final candidate is ignored.
-                    findings = findings.Where(finding => finding.Kind != GogArchiveLocalFindingKind.UnassignedDirectory ||
-                        !folders.Contains(finding.Path) || unassignedFolders.Contains(finding.Path)).ToArray();
-                }
-                _storedChecks = _storedChecks with { Local = local with
-                {
-                    Stale = local.Stale.Concat(affected).ToHashSet(StringComparer.Ordinal),
-                    Checked = local.Checked.Where(id => !affected.Contains(id)).ToHashSet(StringComparer.Ordinal),
-                    HasStaleDirectories = true,
-                    Findings = findings
-                }};
-            }
-            else
-                _localCheckInvalidated = true;
-            if (expected.Status != latest.Status) OverviewStatus = "";
-            RefreshLocalArchiveCheck();
-            RebuildOverview();
+            var folders = references.Select(reference => reference.Directory)
+                .Concat(transferred?.Select(RelativeParent) ?? []).ToHashSet(StringComparer.Ordinal);
+            await ReadOverviewAsync(settings, Root, CancellationToken.None, changedFolders: folders);
+            if (!_disposed && knownUpdates != null && _overview is { } updated &&
+                updated.Manifest.PrimaryIdentity == latest.PrimaryIdentity)
+                _knownUpdates = knownUpdates with { Overview = updated };
         }
         RefreshIgnoredCommands();
     }

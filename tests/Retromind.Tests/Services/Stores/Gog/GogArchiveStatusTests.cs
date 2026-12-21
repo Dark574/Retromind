@@ -12,7 +12,7 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveStatusTests
 {
     [Fact]
-    public async Task InitialCheckCompletePartialCancelledUnavailableAndStaleRemainDistinct()
+    public async Task InitialCheckAttemptsRemainDistinctFromLocalStock()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api([], [], signedIn: false);
@@ -38,8 +38,8 @@ public sealed class GogArchiveStatusTests
         var complete = await health.CheckArchiveAsync(settings, default);
         Assert.Equal(new[] { GogArchiveLocalStatus.Running, GogArchiveLocalStatus.Complete }, states);
         Assert.Empty(complete.Findings);
-        Assert.Equal(GogArchiveStrings.Get("Manager.LocalClear", "No local findings"), Assert.Single(model.ArchiveRows).LocalStatus);
-        Assert.Equal(GogArchiveStrings.Get("Presentation.Missing", "Missing"), model.SelectedProductLocal);
+        Assert.Equal(GogArchiveStrings.Get("Presentation.Unchecked", "Unchecked"), Assert.Single(model.ArchiveRows).LocalStatus);
+        Assert.Equal(GogArchiveStrings.Get("Presentation.Unchecked", "Unchecked"), model.SelectedProductLocal);
         var lastSuccessful = model.LastSuccessfulLocalCheck;
         Assert.NotEmpty(lastSuccessful);
 
@@ -47,16 +47,15 @@ public sealed class GogArchiveStatusTests
         Assert.Equal(GogArchiveLocalStatus.Cancelled, health.LastArchiveCheck!.Status);
         Assert.Equal(lastSuccessful, model.LastSuccessfulLocalCheck);
         Assert.Empty(model.LocalTotals);
-        model.SetLocalArchiveCheck(complete with { Status = GogArchiveLocalStatus.Partial, CheckedAt = complete.CheckedAt.AddHours(1) });
-        Assert.Equal(GogArchiveStrings.Get("Manager.LocalUnknown", "Local status unknown"), Assert.Single(model.ArchiveRows).LocalStatus);
+        model.SetLocalArchiveCheck(complete with { Status = GogArchiveLocalStatus.Partial, CheckedAt = DateTimeOffset.UtcNow });
+        Assert.Equal(GogArchiveStrings.Get("Presentation.Unchecked", "Unchecked"), Assert.Single(model.ArchiveRows).LocalStatus);
         Assert.Equal(lastSuccessful, model.LastSuccessfulLocalCheck);
         Assert.NotEmpty(model.LocalTotals);
 
-        model.SetLocalArchiveCheck(complete);
         root.CreateFile("archive/Game/setup_changed.sh", "bytes");
         await model.LoadAssignments.ExecuteAsync(null);
-        Assert.Equal(GogArchiveStrings.Get("Manager.LocalStale", "Local check is out of date. Run it again."), model.LocalArchiveSummary);
-        Assert.Empty(model.LocalTotals);
+        Assert.Equal(GogArchiveStrings.Get("Manager.LocalPartial", "Local archive check partial"), model.LocalArchiveSummary);
+        Assert.Equal(GogArchiveStrings.Get("Presentation.Unchecked", "Unchecked"), model.SelectedProductLocal);
         Assert.Equal(lastSuccessful, model.LastSuccessfulLocalCheck);
 
         await health.CheckArchiveAsync(settings, default);
@@ -111,7 +110,7 @@ public sealed class GogArchiveStatusTests
         var multipart = Assert.Single(model.SelectedLocalFindings, row => row.Path.EndsWith(".exe", StringComparison.Ordinal));
         Assert.Equal("Shared/setup_base.exe" + Environment.NewLine + "Shared/setup_base-1.bin", multipart.Files);
         Assert.Contains("New/setup_other-1.bin", Assert.Single(model.UnassignedArchiveFindings, row => row.Path.StartsWith("New/")).Files);
-        model.LocalStatusFilter = model.OverviewLocalOptions.Single(option => option.Key == "Attention");
+        model.LocalStatusFilter = model.OverviewLocalOptions.Single(option => option.Key == "Problem");
         Assert.Equal("11", Assert.Single(model.ArchiveRows).Product.Id);
         Assert.Empty(api.RequestPaths);
     }
@@ -170,7 +169,7 @@ public sealed class GogArchiveStatusTests
         Assert.Equal(1, model.KnownArchiveUpdates);
 
         model.TitleSearch = "Expansion";
-        model.LocalStatusFilter = model.OverviewLocalOptions.Single(option => option.Key == "Attention");
+        model.LocalStatusFilter = model.OverviewLocalOptions.Single(option => option.Key == "Incomplete");
         model.StatusFilter = model.OverviewStatusOptions.Single(option => option.Key == nameof(GogArchiveUpdateStatus.Current));
         model.PlatformFilter = model.OverviewPlatformOptions.Single(option => option.Key == "Linux");
         Assert.Empty(model.ArchiveRows);
@@ -191,7 +190,7 @@ public sealed class GogArchiveStatusTests
             {
                 Assert.Equal("12", row.Product.Id);
                 Assert.Equal(GogArchiveStrings.Get("Update.Current", "Current"), row.OfferStatus);
-                Assert.Equal(GogArchiveStrings.Attention, row.LocalStatus);
+                Assert.Equal(GogArchiveStrings.Get("Presentation.Incomplete", "Incomplete"), row.LocalStatus);
             });
         model.ToggleDlcGroup.Execute(model.ArchiveRows[0]);
         Assert.True(Assert.Single(model.ArchiveRows).IsContext);
@@ -201,7 +200,7 @@ public sealed class GogArchiveStatusTests
     }
 
     [Fact]
-    public async Task VerifyingOneSelectedSetLeavesTheOtherSetPendingAndInvalidatesTheReport()
+    public async Task VerifyingOneSelectedSetLeavesTheOtherSetPending()
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -223,7 +222,7 @@ public sealed class GogArchiveStatusTests
         Assert.Contains("Game/setup.sh", Assert.Single(prompts));
         Assert.DoesNotContain("setup.exe", prompts[0]);
         Assert.Equal("setup.sh", Assert.Single(Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts).Files).RelativePath);
-        Assert.Equal(GogArchiveStrings.Get("Manager.LocalStale", "Local check is out of date. Run it again."), model.LocalArchiveSummary);
+        Assert.Equal(GogArchiveStrings.Get("Manager.LocalComplete", "Local archive check complete"), model.LocalArchiveSummary);
         Assert.Empty(model.SelectedLocalFindings);
         model.SetLocalArchiveCheck(setup.Store.CheckLocalInventory(setup.Settings, default));
         Assert.Equal("Game/setup.exe", Assert.Single(model.SelectedLocalFindings).Path);

@@ -118,13 +118,10 @@ public sealed partial class GogArchiveInventoryViewModel
             references.UnionWith(_allImportRows.Where(row => row.Installer is { } installer &&
                 installer.Files.Any(name => paths.Contains(installer.Reference.Directory == "." ? name :
                     installer.Reference.Directory + "/" + name))).Select(row => row.Installer!.Reference));
-            ApplyIgnoredMutation(previous, result, references, true, paths);
-            if (IsIgnoredPage && !ApplyTransferredIgnoredRows(previous, latest, paths))
+            var reloadIgnored = IsIgnoredPage && !ApplyTransferredIgnoredRows(previous, latest, paths);
+            await ApplyIgnoredMutationAsync(previous, result, references, true, paths);
+            if (reloadIgnored)
                 await LoadIgnoredInventoryAsync(CancellationToken.None);
-            // ApplyIgnoredMutation already removes affected findings and marks
-            // the affected scopes. The store persisted a targeted refresh.
-            // Revalidating all previous local-check directories here would
-            // turn one transfer into an archive-wide filesystem check.
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -410,12 +407,12 @@ public sealed partial class GogArchiveInventoryViewModel
                 }
                 return;
             }
-            ApplyIgnoredMutation(expected, result, evidence.Select(row => row.Entry.Reference).ToHashSet(), true);
             var removed = evidence.Select(row => row.Entry.Reference).ToHashSet();
             // The observations of unselected entries remain valid for presentation. Each
             // subsequent write revalidates the selected entries against the disk.
             SetIgnoredInventory(new(_ignoredInventory.Status, latest,
                 _ignoredInventory.Rows.Where(row => !removed.Contains(row.Entry.Reference)).ToArray()));
+            await ApplyIgnoredMutationAsync(expected, result, removed, true);
             IgnoredStatus = Format("Ignored.Released", "Removed {0:N0} ignore entries.", selected.Length);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { IgnoredStatus = GogArchiveStrings.Get("Cancelled", "Cancelled."); }
@@ -468,7 +465,7 @@ public sealed partial class GogArchiveInventoryViewModel
             if (_disposed || settings != ConfirmedSelectionFor(Root)) return;
             if (result.Status == GogArchiveManifestWriteStatus.Saved && result.Snapshot != null)
             {
-                ApplyIgnoredMutation(expected, result, new HashSet<GogArchiveInstallerReference> { installer.Reference }, false);
+                await ApplyIgnoredMutationAsync(expected, result, new HashSet<GogArchiveInstallerReference> { installer.Reference }, false);
                 OverviewStatus = IgnoredText("Added", "Installer set ignored.");
             }
             else OverviewStatus = DescribeIgnoreWrite(result);

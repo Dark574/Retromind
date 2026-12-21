@@ -22,7 +22,6 @@ public sealed partial class GogArchiveInventoryViewModel
         if (destination != null && GogArchiveTarget.Capture(settings) != GogArchiveTarget.Capture(destination.Settings))
             return;
         _lastComparison = null;
-        InvalidateLocalArchiveCheck();
         if (destination == null)
             ArchiveMetadataChanged();
         else

@@ -34,6 +34,9 @@ public sealed partial class GogArchiveCleanupTests
             F16Filter(vm);
             Assert.Equal("11", Assert.Single(vm.OverviewProducts).Id);
             Assert.True(Assert.Single(vm.OverviewProducts.Single().Variants).HasNoComparisonBasis);
+            // The archive row also prepares its removal plan asynchronously. Its shared
+            // metadata lease must be released before this synthetic publisher starts.
+            await vm.RemovalReady;
 
             var receipt = observedOffer
                 ? await f.Publish("11", "1.4.0", "installer", platform: GogInstallPlatform.Linux,

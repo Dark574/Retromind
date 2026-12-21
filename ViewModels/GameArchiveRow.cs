@@ -11,6 +11,7 @@ using static Retromind.ViewModels.GogArchiveInventoryViewModel;
 namespace Retromind.ViewModels;
 
 internal enum GameArchiveSource { Gog, Itch, Local }
+internal enum GameArchiveLocalState { Ok, Incomplete, Problem, Unavailable, Unchecked }
 
 internal readonly record struct GameArchiveProductKey(GameArchiveSource Source, string Id)
 {
@@ -28,7 +29,8 @@ public sealed class GameArchiveRow
 {
     internal GameArchiveRow(GameArchiveProductKey key, string title, string group, string groupId,
         ImportColumnLayout columns, ArchiveTableRow? gog = null, IReadOnlyList<ItchArchivePackageRow>? packages = null,
-        bool historical = false, LocalArchiveProductRow? local = null, IReadOnlyList<LocalArchivePackageRow>? localPackages = null)
+        bool historical = false, LocalArchiveProductRow? local = null, IReadOnlyList<LocalArchivePackageRow>? localPackages = null,
+        GameArchiveLocalState localState = GameArchiveLocalState.Unchecked)
     {
         Key = key;
         Title = title;
@@ -49,7 +51,7 @@ public sealed class GameArchiveRow
             Updates = historical && gog.Product.Registered ? GameArchiveStrings.Get("Unchecked", "Unchecked") : gog.ShortOfferStatus;
             UpdateDetails = historical ? Updates : gog.StatusDetails;
             UpdateAttention = !historical && gog.OfferAttention;
-            Local = gog.ShortLocalStatus;
+            Local = gog.LocalStatus;
             LocalDetails = gog.LocalStatus;
             LocalAttention = gog.LocalAttention;
         }
@@ -61,10 +63,8 @@ public sealed class GameArchiveRow
             VersionDetails = versions;
             Updates = UpdateDetails = GameArchiveStrings.Get("Unchecked", "Unchecked");
             LocalDetails = string.Join(Environment.NewLine, Packages.Select(package => package.Version + " · " + package.Local));
-            LocalAttention = Packages.Any(package => !package.Entry.Available);
-            Local = Packages.Any(package => package.Entry.Local == ItchArchiveStore.Availability.Missing)
-                ? GameArchiveStrings.Get("Incomplete", "Incomplete") : LocalAttention
-                    ? GameArchiveStrings.Get("Recheck", "Check again") : "OK";
+            Local = LocalStatusText(localState);
+            LocalAttention = localState is GameArchiveLocalState.Problem or GameArchiveLocalState.Incomplete or GameArchiveLocalState.Unavailable;
         }
         else if (LocalPackages.Count > 0)
         {
@@ -72,17 +72,13 @@ public sealed class GameArchiveRow
             PlatformDetails = platforms;
             Version = Summarize(LocalPackages.Select(package => package.Version), out var versions);
             VersionDetails = versions;
-            LocalAttention = LocalPackages.Any(package => !package.IsComplete || !package.IsConfirmed);
-            Local = LocalPackages.All(package => package.IsComplete) ? LocalArchiveStrings.Get("Complete")
-                : LocalArchiveStrings.Get("Incomplete");
+            Local = LocalStatusText(localState);
+            LocalAttention = localState is GameArchiveLocalState.Problem or GameArchiveLocalState.Incomplete or GameArchiveLocalState.Unavailable;
             LocalDetails = string.Join(Environment.NewLine, LocalPackages.Select(package =>
                 package.Name + " · " + package.Version + " · " + package.Integrity));
         }
-        if (historical && GogGroup?.Product.Registered != false)
-        {
-            Local = LocalDetails = GameArchiveStrings.Get("NotConnected", "Not connected");
-            LocalAttention = true;
-        }
+        if (historical)
+            LocalDetails = Local;
     }
 
     internal GameArchiveProductKey Key { get; }
@@ -140,12 +136,12 @@ public sealed class ItchArchivePackageRow
         Version = receipt.Evidence.Offer.Version ?? (receipt.BuildId is { } build
             ? string.Format(CultureInfo.CurrentCulture, GameArchiveStrings.Get("Build", "Build {0}"), build)
             : GameArchiveStrings.Get("Unknown", "Unknown"));
-        Local = historical ? GameArchiveStrings.Get("NotConnected", "Not connected") : entry.Local switch
+        Local = LocalStatusText(historical ? GameArchiveLocalState.Unavailable : entry.Local switch
         {
-            ItchArchiveStore.Availability.Available => "OK",
-            ItchArchiveStore.Availability.Missing => GameArchiveStrings.Get("Incomplete", "Incomplete"),
-            _ => GameArchiveStrings.Get("Recheck", "Check again")
-        };
+            ItchArchiveStore.Availability.Available => GameArchiveLocalState.Ok,
+            ItchArchiveStore.Availability.Missing => GameArchiveLocalState.Incomplete,
+            _ => GameArchiveLocalState.Problem
+        });
         Size = GogInstallSpaceService.FormatByteSize(receipt.Length);
     }
 

@@ -44,7 +44,7 @@ public sealed class GogArchivePresentationTests
         using var monitor = new GogArchiveManifestTests.OpenMonitor([path]);
         await model.LoadAssignments.ExecuteAsync(null);
 
-        Assert.Equal(Text("Unchecked"), model.SelectedProductLocal);
+        Assert.Equal(Text("LocalOk"), model.SelectedProductLocal);
         Assert.Equal(Text("Complete"), model.SelectedOverviewGeneration?.ShortInstallerPresence);
         Assert.Equal("8 B", model.SelectedArchiveSize);
         Assert.Equal(GogArchiveStrings.Get("Manager.IntegrityUnknown", "Contents not checked"), model.SelectedContentStatus);
@@ -64,7 +64,7 @@ public sealed class GogArchivePresentationTests
             Status = GogArchiveLocalStatus.Partial,
             Findings = [new(GogArchiveLocalFindingKind.PublicationPending, assignment.RelativePath, assignment)]
         });
-        Assert.Equal(Text("Interrupted"), model.SelectedProductLocal);
+        Assert.Equal(Text("Problem"), model.SelectedProductLocal);
         Assert.NotEmpty(model.LocalCheckNotice);
         Assert.Contains(GogArchiveStrings.Get("ReceiptProblem.PublicationPending", ""), model.SelectedActionNotice);
         Assert.True(Assert.Single(model.ArchiveRows).LocalAttention);

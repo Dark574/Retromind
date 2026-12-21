@@ -21,23 +21,19 @@ public sealed partial class GogArchiveInventoryViewModel
                         GogArchiveUpdateStatus.NotOffered or GogArchiveUpdateStatus.NotInAccount))
                 ? CountLabel(KnownArchiveUpdates, "Updates", "{0:N0} update", "{0:N0} updates")
                 : Label("UpdatesUnchecked", "Updates unchecked");
-            var findings = LocalArchive?.Findings.Count ?? 0;
-            var metadata = _overview?.Issues.Count ?? 0;
-            // A receipt issue can also be represented in the local check. The two
-            // counts describe different scopes and must not be added together.
-            var local = LocalArchive != null ? CountLabel(findings, "Findings", "{0:N0} local finding", "{0:N0} local findings")
-                : Label("LocalUnchecked", "Local check pending");
-            if (metadata != 0 && findings == 0)
-                local += " · " + CountLabel(metadata, "MetadataFindings", "{0:N0} metadata issue", "{0:N0} metadata issues");
+            var local = !ShowArchiveTable ? LocalStatusText(UnavailableGogState) :
+                CountLabel(AffectedArchiveProducts, "Affected", "{0:N0} affected product", "{0:N0} affected products");
+            if (UnassignedInstallerCount + ArchiveProblemCount is > 0 and var unowned)
+                local += " · " + CountLabel(unowned, "Findings", "{0:N0} local finding", "{0:N0} local findings");
             if (ItchLocalFindings is > 0 and var itchFindings)
                 local += " · itch.io " + CountLabel(itchFindings, "Findings", "{0:N0} local finding", "{0:N0} local findings");
             return string.Join(" · ", products, "GOG " + updates, "GOG " + local);
         }
     }
 
-    public string LocalCheckNotice => _localCheckStale || _storedChecks.Local is { HasStaleDirectories: true } or { Historical: true } ||
-        LatestLocalAttempt is { Status: not GogArchiveLocalStatus.Complete } ||
-        _storedChecks.Local is { History.Status: GogArchiveLocalStatus.Partial }
+    public string LocalCheckNotice => LatestLocalAttempt is { Status: not GogArchiveLocalStatus.Complete } ||
+        _storedChecks.Local is { History.Status: GogArchiveLocalStatus.Partial } &&
+        _storedChecks.Local.History is not { Observation.RefreshedAt: not null, CompletedAt: null }
         ? LocalArchiveSummary : string.Empty;
 
     public string SelectedArchiveSize => SelectedOverviewProduct?.ArchiveSize ?? string.Empty;
@@ -54,7 +50,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private IReadOnlyList<OverviewVariantRow> DisplayedVariants(OverviewProductRow product) =>
         SelectedArchiveRow is { } row && ReferenceEquals(row.Product, product) ? row.DisplayVariants : product.Variants;
 
-    public string SelectedProductLocal => SelectedArchiveRow?.ShortLocalStatus ?? string.Empty;
+    public string SelectedProductLocal => SelectedArchiveRow?.LocalStatus ?? string.Empty;
 
     public string ArchivePathForDisplay => _overview?.Manifest.Root ?? Root;
 
@@ -138,7 +134,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 return string.Empty;
             if (product.HasPendingPublication || FindingsFor(product).Any(finding => finding.Kind == GogArchiveLocalFindingKind.PublicationPending))
                 return GogArchiveStrings.Get("ReceiptProblem.PublicationPending", "Installer publication is unfinished. Retry the archive operation.");
-            return product.HasProblems ? product.Problems : string.Empty;
+            return product.Problems;
         }
     }
 
@@ -195,18 +191,6 @@ public sealed partial class GogArchiveInventoryViewModel
             .Select(item => item.Row);
     }
 
-    private readonly Dictionary<OverviewProductRow, ShortStatus> _localPresentation = [];
-
-    private ShortStatus CachedShortLocal(OverviewProductRow product)
-    {
-        if (!_localPresentation.TryGetValue(product, out var status))
-        {
-            status = ShortLocal(product);
-            _localPresentation.Add(product, status);
-        }
-        return status;
-    }
-
     internal sealed record OfferColumns(string Platform, string Platforms, string Version, string VersionDetails, string OfferStatus,
         ShortStatus Display, string Details)
     {
@@ -228,37 +212,6 @@ public sealed partial class GogArchiveInventoryViewModel
                     string.Join(" · ", variants.Select(variant => variant.StatusLabel).Distinct()),
                 SummarizeOffers(variants), string.Join(Environment.NewLine, variants.Select(variant => variant.Details).Distinct()));
         }
-    }
-
-    private ShortStatus ShortLocal(OverviewProductRow row)
-    {
-        var findings = FindingsFor(row).Select(finding => finding.Kind);
-        var presence = row.Presence;
-        if (row.HasPendingPublication || findings.Contains(GogArchiveLocalFindingKind.PublicationPending))
-            return new(Label("Interrupted", "Interrupted"), true);
-        if (row.InstallerSets.Any(set => set.Receipt is { } receipt &&
-            _storedChecks.Content.TryGetValue((receipt.Assignment.ProductId, receipt.GenerationId), out var check) &&
-            !check.Stale && check.Observation.Parts.Any(part => part.Finding == GogArchiveIntegrityFinding.Damaged)))
-            return new(Label("Changed", "Changed"), true);
-        if (findings.Contains(GogArchiveLocalFindingKind.ChangedInstaller) ||
-            row.InstallerSets.Any(set => set.HasChangedMetadata))
-            return new(GameArchiveStrings.Get("Recheck", "Check again"), true);
-        if (presence.Count != 0 && presence.All(set => set.State == GogArchivePresenceState.Missing))
-            return new(Label("Missing", "Missing"), true);
-        if (findings.Contains(GogArchiveLocalFindingKind.MissingInstaller) || findings.Contains(GogArchiveLocalFindingKind.MissingDirectory) ||
-            presence.Any(set => set.State is GogArchivePresenceState.Incomplete or GogArchivePresenceState.Missing))
-            return new(Label("Incomplete", "Incomplete"), true);
-        if (HasAttention(row) || presence.Any(set => set.State == GogArchivePresenceState.Unassessable))
-            return new(Label("Problem", "Issue"), true);
-        return LocalState(row) switch
-        {
-            "Clear" when presence.Count > 0 && presence.All(set => set.State == GogArchivePresenceState.Complete) =>
-                new(Label("LocalOk", "OK")),
-            "Clear" => new(Label("NoLocalFindings", "No findings")),
-            "Stale" => new(GameArchiveStrings.Get("Recheck", "Check again")),
-            "Historical" => new(Label("HistoricalCheck", "Historical")),
-            _ => new(Label("Unchecked", "Unchecked"))
-        };
     }
 
     internal static string DescribeArchiveSize(IReadOnlyList<OverviewGenerationRow> installers, bool hasProblems)

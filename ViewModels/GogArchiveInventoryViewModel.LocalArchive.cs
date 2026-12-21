@@ -313,12 +313,15 @@ public sealed partial class GogArchiveInventoryViewModel
                 : row.Packages.Where(package => (PlatformFilter?.Key == null || PlatformFilter.Key == package.Platform) &&
                     (LanguageFilter?.Key == null || string.Equals(LanguageFilter.Key, package.RawLanguage,
                         StringComparison.OrdinalIgnoreCase))).ToArray();
-            if (packages.Count == 0 || LocalStatusFilter?.Key is { } status && (_localConnected
-                    ? status != (packages.All(package => package.IsComplete && package.IsConfirmed) ? "Clear" : "Attention")
-                    : status is not ("Historical" or "NotConnected"))) continue;
+            var files = row.Packages.SelectMany(package => package.Files);
+            var state = !_localConnected ? GameArchiveLocalState.Unavailable :
+                files.Any(file => file.State is LocalArchiveFileState.Changed or LocalArchiveFileState.Unavailable) ? GameArchiveLocalState.Problem :
+                files.Any(file => file.State == LocalArchiveFileState.Missing) ? GameArchiveLocalState.Incomplete :
+                files.Any(file => file.State is LocalArchiveFileState.Pending or LocalArchiveFileState.Stale) ? GameArchiveLocalState.Unchecked : GameArchiveLocalState.Ok;
+            if (packages.Count == 0 || LocalStatusFilter?.Key is { } filter && filter != state.ToString()) continue;
             var id = row.Product.Id.ToString("N");
             rows.Add(new(new(GameArchiveSource.Local, id), title, title, id, GameArchiveColumns,
-                historical: !_localConnected, local: row, localPackages: packages));
+                historical: !_localConnected, local: row, localPackages: packages, localState: state));
         }
     }
 }

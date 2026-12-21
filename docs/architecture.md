@@ -1357,16 +1357,20 @@ and package receipts take precedence, and the same safety checks apply to exclud
 The archive overview can start the same archive-only check on demand. The library health service shares
 the latest attempt and the last complete check with the overview. Explicit local checks record observations
 in the portable profile under `State/GogArchiveChecks`. The overview restores these observations
-after confirming the archive marker and root continuity. It rechecks registered and previously observed
-scopes using file and directory metadata. A boot or mount change can preserve this display history.
-Actual changes mark the affected scopes as outdated. When continuity cannot be established, the
-overview can show previous check times as historical. Cleanup, staging and publication still require
-their own current operational checks. The overview uses the existing import and verification flows
-for candidate actions. The local check makes no provider requests and hashes no installer files.
+after confirming the archive marker and root continuity. Current managed set presence and concrete
+local findings determine the product's local status independently of the last complete check.
+Only previous scopes containing actual findings are revalidated for display. If such a scope has
+changed, the existing scoped inventory check can evaluate it again using local metadata. A complete
+registered set can be OK without a separate content check. Missing expected parts, concrete problems,
+unavailable media and insufficient evidence retain distinct states. A previous successful full check's
+timestamp is preserved independently. Cleanup, staging and publication still require their own current
+operational checks. The overview uses the existing import and verification flows for candidate actions.
+The local check makes no provider requests and hashes no installer files.
 Successful archive operations reuse their completed content checks with observations of the final files.
 They refresh local metadata in the affected product folders and preserve the date of the last complete check.
-Unchanged results keep their original archive binding until independently revalidated. A scoped refresh
-retains unresolved external changes, including replacements at ignored paths when prior file metadata is available.
+Unchanged findings and ignored-file evidence keep their original archive binding until independently
+revalidated. An intentionally removed installer and unrelated non-installer files do not create a
+product-wide historical warning. Replaced ignored files remain identifiable through their saved evidence.
 See [archive status and filters](gog-provider.md#status-filters-and-local-check-results).
 
 The archive overview can run an explicitly started offline integrity check for the selected installer

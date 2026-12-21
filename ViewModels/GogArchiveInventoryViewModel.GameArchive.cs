@@ -331,6 +331,14 @@ public sealed partial class GogArchiveInventoryViewModel
     private int ItchArchiveProducts => _itchPackages.Select(package => package.Key.Product).Distinct().Count();
     private int ItchLocalFindings => _itchConnected ? _itchPackages.Count(package => !package.Entry.Available) : 0;
 
+    private GameArchiveLocalState UnavailableGogState => _overview?.Manifest.Status switch
+    {
+        GogArchiveManifestStatus.VolumeMissing or GogArchiveManifestStatus.VolumeDifferent or GogArchiveManifestStatus.Unavailable =>
+            GameArchiveLocalState.Unavailable,
+        GogArchiveManifestStatus.Unconfirmed or GogArchiveManifestStatus.Missing or null => GameArchiveLocalState.Unchecked,
+        _ => GameArchiveLocalState.Problem
+    };
+
     private void RebuildGameArchiveRows(GameArchiveProductKey? desired = null, Guid? packageId = null)
     {
         var priorIndex = SelectedGameArchiveRow == null ? 0 : Array.IndexOf(GameArchiveRows.ToArray(), SelectedGameArchiveRow);
@@ -349,7 +357,7 @@ public sealed partial class GogArchiveInventoryViewModel
         }
         else if (_lastGogRoot == Root && IncludesSource(GameArchiveSource.Gog) && CleanupFilter?.Key == null &&
             StatusFilter?.Key is null or nameof(GogArchiveUpdateStatus.Unchecked) &&
-            LocalStatusFilter?.Key is null or "Historical" or "NotConnected")
+            (LocalStatusFilter?.Key == null || LocalStatusFilter.Key == UnavailableGogState.ToString()))
         {
             var search = TitleSearch.Trim();
             var matching = _lastGogProducts.Where(row => row.Registered && MatchesProductSearch(row, search) &&
@@ -371,12 +379,15 @@ public sealed partial class GogArchiveInventoryViewModel
                     !group.Key.Id.Contains(TitleSearch.Trim(), StringComparison.Ordinal))
                     continue;
                 var packages = group.Where(package => PlatformFilter?.Key == null || package.Platform == PlatformFilter.Key).ToArray();
-                if (packages.Length == 0 || !MatchesItchLocal(packages, itchLocal))
+                var state = !_itchConnected ? GameArchiveLocalState.Unavailable :
+                    group.Any(package => package.Entry.Local == ItchArchiveStore.Availability.Unassessable) ? GameArchiveLocalState.Problem :
+                    group.Any(package => package.Entry.Local == ItchArchiveStore.Availability.Missing) ? GameArchiveLocalState.Incomplete : GameArchiveLocalState.Ok;
+                if (packages.Length == 0 || itchLocal != null && itchLocal != state.ToString())
                     continue;
                 if (!_itchConnected)
                     packages = packages.Select(package => new ItchArchivePackageRow(package.Entry, historical: true)).ToArray();
                 rows.Add(new(group.Key, title, title, group.Key.Id, GameArchiveColumns, packages: packages,
-                    historical: !_itchConnected));
+                    historical: !_itchConnected, localState: state));
             }
         }
 
@@ -394,8 +405,5 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(GameArchiveEmpty));
         OnPropertyChanged(nameof(ArchiveFilterTotal));
 
-        bool MatchesItchLocal(ItchArchivePackageRow[] packages, string? key) => key == null ||
-            (!_itchConnected ? key is "NotConnected" or "Historical" :
-                key == (packages.Any(package => !package.Entry.Available) ? "Attention" : "Clear"));
     }
 }

@@ -33,7 +33,8 @@ internal sealed partial class GogArchiveManifestStore
                     if (current.Manifest.Status == GogArchiveManifestStatus.Ready &&
                         before.Manifest.Assignments.Where(a => !Affected(a.RelativePath))
                             .SequenceEqual(current.Manifest.Assignments.Where(a => !Affected(a.RelativePath))) &&
-                        SameIgnoredImports(before.Manifest.IgnoredImports, current.Manifest.IgnoredImports))
+                        SameIgnoredImports(before.Manifest.IgnoredImports.Where(entry => !Affected(entry.Directory)),
+                            current.Manifest.IgnoredImports.Where(entry => !Affected(entry.Directory))))
                     {
                         var products = before.Manifest.Assignments.Concat(current.Manifest.Assignments)
                             .Where(a => Affected(a.RelativePath)).Select(a => a.ProductId).ToHashSet(StringComparer.Ordinal);

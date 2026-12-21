@@ -86,17 +86,13 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Contains(local.Findings, finding => finding.Kind == GogArchiveLocalFindingKind.ChangedInstaller && finding.Assignment?.ProductId == "22");
         if (change is "missing-installer" or "renamed-installer")
             Assert.Contains(local.Findings, finding => finding.Kind == GogArchiveLocalFindingKind.MissingInstaller && finding.Assignment?.ProductId == "22");
-        if (change is "community-patch" or "missing-candidate" or "unreadable-candidate")
-            Assert.Equal(["11", "22"], local.Stale.Order());
+        if (change is "community-patch" or "missing-candidate")
+            Assert.Empty(local.Findings);
         if (change == "unreadable-candidate")
             Assert.Contains(local.Findings, finding => finding.Kind == GogArchiveLocalFindingKind.Unreadable &&
                 finding.Path == folder + "/foreign.sh");
         if (change == "unchanged-ignore")
-        {
             Assert.Empty(local.Findings);
-            Assert.Empty(local.Stale);
-            Assert.Equal(["11", "22"], local.Checked.Order());
-        }
     }
 
     [Fact]
@@ -119,9 +115,7 @@ public sealed partial class GogArchiveCleanupTests
         var local = await fixture.Store.ReadLocalCheckDisplayAsync(fixture.Settings, overview.Overview,
             overview.InstallerPresence, data.Local, default);
         Assert.Equal(full.CheckedAt, data.Local!.CompletedAt);
-        Assert.Contains("11", local!.Checked);
-        Assert.Empty(local.Findings);
-        Assert.Empty(local.Stale);
+        Assert.Empty(local!.Findings);
         var content = Assert.Single(data.Shards.SelectMany(shard => shard.Content), row => row.Generation == replacement.GenerationId);
         Assert.NotNull(content.SucceededAt);
         Assert.All(content.Parts, part => Assert.Equal(GogArchiveIntegrityFinding.Match, part.Finding));
@@ -208,8 +202,6 @@ public sealed partial class GogArchiveCleanupTests
             overview.InstallerPresence, state.Local, default);
         Assert.NotNull(local);
         Assert.Equal(full.CheckedAt, state.Local!.CompletedAt);
-        Assert.Equal(["11", "22"], local.Checked.Order());
-        Assert.Empty(local.Stale);
         Assert.Empty(local.Findings);
         var present = state.Shards.SelectMany(shard => shard.Content).ToArray();
         foreach (var receipt in new[] { replacement, unrelated })

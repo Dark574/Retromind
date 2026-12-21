@@ -597,18 +597,21 @@ current archived sets when they change. A fully present matching variant is curr
 generations remain. The installed version is compared separately, and archiving an update does not
 mark the installation as updated. A prepared managed update uses the same queue entry and requires
 manual installation approval. Only previously installed DLCs are included in that plan.
-The overview restores local and content-check results across restarts and remounts when it
-can confirm continuity of the archive and the observed files. Actual filesystem changes can make
-local or content checks outdated. Opening the overview uses local metadata. Use the separate
-**Check installer** action to verify file contents.
+The overview restores concrete local findings and content-check results across restarts and remounts
+when it can confirm continuity of the archive and the observed files. Local stock has five states:
+OK, Incomplete (expected files missing), Problem (a concrete issue), Unavailable (archive medium
+unreachable) and Unchecked (insufficient evidence). For multiple sets, an unavailable medium takes
+precedence, followed by a concrete problem, missing expected files and insufficient evidence. A valid
+complete set can be OK without a separate content check. The date of the last complete local check
+and the separate **Check installer** content result are independent. Previous clean scopes do not
+need to be reopened after a successful archive publication or intentional removal. Detected findings
+in changed scopes can be reassessed through the existing scoped local metadata check.
 
 The totals use different units. Registered products include DLCs. Known GOG updates count
-compared installer variants with an update. Affected products count each product once across
-its local, receipt and saved verification findings. Unassigned sets or additional files are each
-counted once, including ambiguous installers in shared folders. The unassigned folder is context
-for those sets. Other unowned findings appear under archive-wide issues. Before a local check,
-and after an incomplete attempt without usable findings, the overview only lists independently
-known metadata findings. A missing local count conveys that no result is available.
+compared installer variants with an update. Affected products count each product with a local
+problem or missing required files once, regardless of the number of installer variants. Unassigned
+sets or additional files are each counted once, including ambiguous installers in shared folders.
+The unassigned folder is context for those sets. Other unowned findings appear under archive-wide issues.
 
 GOG-offer and local-status filters operate independently. The offer, platform, language and
 cleanup filters must match the applicable variant. A parent title shown to group matching DLCs

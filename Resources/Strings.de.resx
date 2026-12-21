@@ -2573,17 +2573,8 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Manager.LocalNotChecked" xml:space="preserve">
     <value>Archiv lokal noch nicht geprüft</value>
   </data>
-  <data name="GogArchive.Manager.LocalStale" xml:space="preserve">
-    <value>Das lokale Prüfergebnis ist veraltet. Prüfe das Archiv erneut.</value>
-  </data>
   <data name="GogArchive.Manager.LastLocalCheck" xml:space="preserve">
     <value>Letzte vollständige Prüfung {0:g}</value>
-  </data>
-  <data name="GogArchive.Manager.LocalClear" xml:space="preserve">
-    <value>Keine lokalen Befunde</value>
-  </data>
-  <data name="GogArchive.Manager.LocalUnknown" xml:space="preserve">
-    <value>Prüfstatus offen</value>
   </data>
   <data name="GogArchive.Manager.ProviderEvidenceAt" xml:space="preserve">
     <value>Provider-Nachweis vom {0:g}</value>
@@ -4463,15 +4454,11 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="Downloads.Reason.ItchArchiveAssociationConflict" xml:space="preserve">
     <value>Das Paket ist bereits an diesem Pfad oder mit einer anderen Zuordnung registriert. Prüfe den vorhandenen Archiveintrag.</value>
   </data>
-  <data name="GogArchive.Manager.LocalPartlyStale" xml:space="preserve"><value>Einige lokale Prüfergebnisse sind veraltet.</value></data>
   <data name="GogArchive.Manager.LocalScopedResults" xml:space="preserve"><value>Lokale Ergebnisse für geprüfte Ordner</value></data>
-  <data name="GogArchive.Manager.LocalResultStale" xml:space="preserve"><value>Lokales Prüfergebnis veraltet</value></data>
   <data name="GogArchive.Manager.IntegrityUnknown" xml:space="preserve"><value>Inhalt noch nicht geprüft</value></data>
   <data name="GogArchive.Manager.LocalNotStored" xml:space="preserve"><value>Kein lokales Prüfergebnis in diesem Profil gespeichert</value></data>
-  <data name="GogArchive.Manager.LocalHistorical" xml:space="preserve"><value>Frühere lokale Prüfung · aktuelle Gültigkeit unbestätigt</value></data>
   <data name="GogArchive.Manager.HistoricalContent" xml:space="preserve"><value>Historisches Ergebnis der Inhaltsprüfung: {0}</value></data>
   <data name="GogArchive.Manager.StaleContent" xml:space="preserve"><value>Veraltetes Ergebnis der Inhaltsprüfung: {0}</value></data>
-  <data name="GogArchive.Presentation.HistoricalCheck" xml:space="preserve"><value>Historisch</value></data>
   <data name="GogArchive.Manager.CheckedAt" xml:space="preserve"><value>{0} · geprüft am {1:g}</value></data>
   <data name="GogArchive.Manager.LastContentSuccess" xml:space="preserve"><value>Letzte erfolgreiche Prüfung {0:g}</value></data>
   <data name="GogArchive.Manager.LastOfferSuccess" xml:space="preserve"><value>Letzter erfolgreicher Abgleich {0:g}</value></data>
@@ -4532,15 +4519,6 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   </data>
   <data name="GogArchive.Presentation.FindingsMany" xml:space="preserve">
     <value>{0:N0} lokale Befunde</value>
-  </data>
-  <data name="GogArchive.Presentation.LocalUnchecked" xml:space="preserve">
-    <value>Lokal ungeprüft</value>
-  </data>
-  <data name="GogArchive.Presentation.MetadataFindingsOne" xml:space="preserve">
-    <value>{0:N0} Metadatenproblem</value>
-  </data>
-  <data name="GogArchive.Presentation.MetadataFindingsMany" xml:space="preserve">
-    <value>{0:N0} Metadatenprobleme</value>
   </data>
   <data name="GogArchive.Presentation.OfferUnknown" xml:space="preserve">
     <value>Unbekannt</value>
@@ -4607,9 +4585,6 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   </data>
   <data name="GogArchive.Presentation.Complete" xml:space="preserve">
     <value>Vollständig</value>
-  </data>
-  <data name="GogArchive.Presentation.NoLocalFindings" xml:space="preserve">
-    <value>Keine Befunde</value>
   </data>
   <data name="GogArchive.Presentation.MissingReplacement" xml:space="preserve">
     <value>Der Ersatzinstaller ist unvollständig.</value>
@@ -4949,8 +4924,10 @@ Zielordner
   <data name="GameArchive.Local" xml:space="preserve"><value>Lokal</value></data>
   <data name="GameArchive.Historical" xml:space="preserve"><value>Historisch</value></data>
   <data name="GameArchive.Unchecked" xml:space="preserve"><value>Ungeprüft</value></data>
-  <data name="GameArchive.Recheck" xml:space="preserve"><value>Erneut prüfen</value></data>
   <data name="GameArchive.Incomplete" xml:space="preserve"><value>Unvollständig</value></data>
+  <data name="GogArchive.Presentation.AffectedOne" xml:space="preserve"><value>{0:N0} betroffenes Produkt</value></data>
+  <data name="GogArchive.Presentation.AffectedMany" xml:space="preserve"><value>{0:N0} betroffene Produkte</value></data>
+  <data name="GameArchive.LocalUnavailable" xml:space="preserve"><value>Nicht verfügbar</value></data>
   <data name="GameArchive.NotConnected" xml:space="preserve"><value>Nicht verbunden</value></data>
   <data name="GameArchive.NotConfigured" xml:space="preserve"><value>Nicht eingerichtet</value></data>
   <data name="GameArchive.ManifestMissing" xml:space="preserve"><value>Archivmanifest fehlt</value></data>

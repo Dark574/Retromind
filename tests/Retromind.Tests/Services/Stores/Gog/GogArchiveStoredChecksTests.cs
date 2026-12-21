@@ -97,21 +97,19 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
             restored = await Read(root, setup, overview);
             Assert.False(beforeChange.HasActivity());
         }
-        Assert.Equal(862, restored.Checked.Count);
-        Assert.Empty(restored.Stale);
+        Assert.Contains(restored.Findings, finding => finding.Path == "Product 10861/setup_local.sh");
         var restoredIn = readStart.Elapsed;
         File.WriteAllText(isolated, "changed candidate with another size");
         using var monitor = new GogArchiveManifestTests.OpenMonitor([oldScript, script, executable, part, dlc, unverified, isolated]);
         var modified = await Read(root, setup, await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default));
-        Assert.Equal(861, modified.Checked.Count);
-        Assert.Equal(["10861"], modified.Stale);
         Assert.Contains(modified.Findings, finding => finding.Path == "Other/setup_old.sh");
-        Assert.DoesNotContain(modified.Findings, finding => finding.Path == "Product 10861/setup_local.sh");
+        Assert.Contains(modified.Findings, finding => finding.Path == "Product 10861/setup_local.sh" &&
+            finding.Size == new FileInfo(isolated).Length);
         Assert.False(monitor.HasActivity());
         Assert.Equal(requestCount, api.MetadataRequests);
         var bytes = Directory.EnumerateFiles(root.GetPath("State", "GogArchiveChecks"), "*.json", SearchOption.AllDirectories)
             .Sum(file => new FileInfo(file).Length);
-        output.WriteLine($"862 products · baseline overview {baseline.TotalMilliseconds:F1} ms · store read and revalidation {restoredIn.TotalMilliseconds:F1} ms · {bytes:N0} bytes · zero installer opens and HTTP requests · 861 unaffected");
+        output.WriteLine($"862 products · baseline overview {baseline.TotalMilliseconds:F1} ms · store read and revalidation {restoredIn.TotalMilliseconds:F1} ms · {bytes:N0} bytes · zero installer opens and HTTP requests · unchanged findings retained");
         using (var withoutCache = new GogArchiveInventoryViewModel(api.Inventory, () => setup.Settings,
                    () => Task.FromResult<string?>(null), _ => Task.FromResult(false), setup.Store))
         using (var withCache = Inventory(root, api, setup))
@@ -403,7 +401,7 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
             Assert.Equal(baseline.Overview.CheckBinding!.Boot, after.Overview.CheckBinding!.Boot);
             Assert.NotEqual(baseline.Overview.CheckBinding, after.Overview.CheckBinding);
             using var monitor = new GogArchiveManifestTests.OpenMonitor([pathToInstaller]);
-            Assert.Equal(["11"], (await Read(root, setup, after)).Checked);
+            Assert.Empty((await Read(root, setup, after)).Findings);
             using var model = Inventory(root, api, setup);
             await model.LoadAssignments.ExecuteAsync(null);
             var game = Assert.Single(model.OverviewProducts);
@@ -415,12 +413,11 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
             Assert.False(monitor.HasActivity());
         }
         finally { GogArchiveManifestTests.MountCommand("umount", path); }
-        Assert.Equal(["11"], (await Read(root, setup, baseline)).Checked);
+        Assert.Empty((await Read(root, setup, baseline)).Findings);
         Directory.Move(path, root.GetPath("removed-volume"));
         var unavailable = await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default);
         var history = await Read(root, setup, unavailable);
-        Assert.Empty(history.Checked);
-        Assert.True(history.Historical);
+        Assert.Empty(history.Findings);
         Assert.NotNull(history.History.CompletedAt);
 
         Directory.CreateDirectory(path);
@@ -429,8 +426,6 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         var replacement = await setup.Store.PreviewReviewedCleanupAsync(setup.Settings, default);
         Assert.True(replacement.Overview.CanCompare);
         var foreign = await Read(root, setup, replacement);
-        Assert.True(foreign.Historical);
-        Assert.Empty(foreign.Checked);
         Assert.Empty(foreign.Findings);
     }
 

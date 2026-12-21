@@ -28,7 +28,6 @@ internal sealed record GogArchiveLocalCheck(GogArchiveTarget Target, GogArchiveL
     GogArchiveManifestStatus? ManifestStatus = null, GogArchiveOverview? Overview = null)
 {
     internal GogArchiveLocalObservation? Observation { get; init; }
-    internal IReadOnlySet<string>? SkippedChildren { get; init; }
 }
 
 internal sealed partial class GogArchiveManifestStore
@@ -67,10 +66,6 @@ internal sealed partial class GogArchiveManifestStore
             var checkBinding = overview.CheckBinding;
             if (checkBinding?.Continues(prior?.Binding) != true)
                 prior = null;
-            var previousCandidates = (prior?.Findings ?? []).Where(finding => finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate)
-                .SelectMany(finding => finding.Installer?.Parts ?? [finding.Path])
-                .ToLookup(Parent, Path.GetFileName, StringComparer.Ordinal);
-
             var assignments = overview.Manifest.Assignments.ToLookup(entry => entry.RelativePath, StringComparer.Ordinal);
             var explicitlyBound = overview.Manifest.Assignments.SelectMany(assignment =>
                 assignment.BoundInstallers.Select(reference => (reference, assignment)))
@@ -80,8 +75,7 @@ internal sealed partial class GogArchiveManifestStore
             var findings = new List<GogArchiveLocalFinding>();
             var directories = new Dictionary<string, LinuxFileSystemHelper.FileStamp>(StringComparer.Ordinal);
             var observedFiles = new Dictionary<string, Dictionary<string, LinuxFileSystemHelper.FileStamp?>>(StringComparer.Ordinal);
-            var otherFiles = new Dictionary<string, (Dictionary<string, LinuxFileSystemHelper.FileStamp?> Ignored,
-                Dictionary<string, LinuxFileSystemHelper.FileStamp?>? Unmanaged, bool Unconfirmed, string[]? UnconfirmedCandidates)>(StringComparer.Ordinal);
+            var ignoredFilesObserved = new Dictionary<string, Dictionary<string, LinuxFileSystemHelper.FileStamp?>>(StringComparer.Ordinal);
             var unreadable = new HashSet<string>(StringComparer.Ordinal);
             var unpublishedNames = PendingParts(overview.Issues);
             var unreadableReceipts = overview.Issues.Where(MayBeDamagedPublication).ToArray();
@@ -100,7 +94,6 @@ internal sealed partial class GogArchiveManifestStore
             progress?.Report(new(true));
             var pending = new Stack<string>();
             pending.Push(".");
-            var skippedChildren = new HashSet<string>(StringComparer.Ordinal);
             while (pending.TryPop(out var path))
             {
                 ct.ThrowIfCancellationRequested();
@@ -143,8 +136,6 @@ internal sealed partial class GogArchiveManifestStore
                     var previous = prior?.Directories.GetValueOrDefault(path);
                     var previousBinding = previous?.Binding ?? prior?.Binding;
                     var ignored = new Dictionary<string, LinuxFileSystemHelper.FileStamp?>(FileSystemPathIdentity.Comparer);
-                    var unmanaged = new Dictionary<string, LinuxFileSystemHelper.FileStamp?>(StringComparer.Ordinal);
-                    var unconfirmed = false;
                     CheckBindings(path, directory);
                     var candidates = new Dictionary<string, long>(StringComparer.Ordinal);
                     var unsafeInstallers = new List<string>();
@@ -167,8 +158,6 @@ internal sealed partial class GogArchiveManifestStore
                                 {
                                     if (Inspect(relative))
                                         pending.Push(relative);
-                                    else
-                                        skippedChildren.Add(relative);
                                 }
                                 else
                                     AddUnreadable(relative);
@@ -203,8 +192,6 @@ internal sealed partial class GogArchiveManifestStore
                                     }
                                     else if (roots != null)
                                     {
-                                        unconfirmed = true;
-                                        Observe(path, name, stamp);
                                         continue;
                                     }
                                     ignored[name] = stamp;
@@ -213,14 +200,6 @@ internal sealed partial class GogArchiveManifestStore
                                 }
                                 Observe(path, name, stamp);
                                 candidates.Add(name, stamp.Value.Size);
-                            }
-                            else if (captureObservation)
-                            {
-                                if (entry.Value.IsRegularFile && links == 1 && entry.Value.MountId == directory.Identity.MountId &&
-                                    IsReceiptPart(name))
-                                    unmanaged[name] = directory.ObserveFile(name);
-                                else if (roots != null)
-                                    unconfirmed = true;
                             }
                         }
                         catch (Exception ex) when (IsFileError(ex))
@@ -238,18 +217,9 @@ internal sealed partial class GogArchiveManifestStore
                             {
                                 ignored[name] = previous?.IgnoredFiles?.GetValueOrDefault(name);
                                 Observe(path, name, null);
-                                unconfirmed |= ignored[name] != null && roots != null;
                             }
-                        var lastUnmanaged = previous?.UnmanagedFiles;
-                        var unmanagedChanged = roots != null && (lastUnmanaged == null ? unmanaged.Count > 0 :
-                            unmanaged.Count != lastUnmanaged.Count || unmanaged.Any(file =>
-                                !lastUnmanaged.TryGetValue(file.Key, out var old) || !MatchesPrior(file.Value, old)));
-                        var missingCandidates = roots == null ? [] : previousCandidates[path].Concat(previous?.UnconfirmedCandidates ?? [])
-                            .OfType<string>().Distinct(StringComparer.Ordinal)
-                            .Where(name => !recorded.Contains(name) && !candidates.ContainsKey(name) &&
-                                ignoredHere?.Contains(name) != true && !IsUnpublished(path, name)).ToArray();
-                        otherFiles[path] = (ignored, unmanagedChanged ? lastUnmanaged : unmanaged,
-                            unconfirmed || unmanagedChanged || missingCandidates.Length > 0, missingCandidates);
+                        if (ignored.Count != 0)
+                            ignoredFilesObserved[path] = ignored;
                     }
 
                     bool MatchesPrior(LinuxFileSystemHelper.FileStamp? actual, LinuxFileSystemHelper.FileStamp? saved) =>
@@ -359,22 +329,16 @@ internal sealed partial class GogArchiveManifestStore
             if (captureObservation && checkBinding != null)
             {
                 var context = new LocalCheckScope(overview);
-                var unreadableScopes = roots == null ? [] : findings.Where(finding => finding.Kind == GogArchiveLocalFindingKind.Unreadable)
-                    .Select(FindingDirectory).Where(Inspect).ToHashSet(StringComparer.Ordinal);
+                var findingScopes = result.Findings.Select(FindingDirectory).Where(Inspect).ToHashSet(StringComparer.Ordinal);
                 var observations = directories.Keys.Concat(overview.Directories.Keys)
                     .Concat(explicitlyBound.Select(group => group.Key).Where(Inspect))
-                    .Concat(receipts.Select(group => group.Key).Where(Inspect)).Concat(unreadableScopes)
+                    .Concat(receipts.Select(group => group.Key).Where(Inspect)).Concat(findingScopes)
                     .Distinct(StringComparer.Ordinal).ToDictionary(path => path, path => new GogArchiveLocalDirectory(
-                        directories.TryGetValue(path, out var stamp) ? stamp : null, context.Key(path), context.Products(path),
-                        observedFiles.GetValueOrDefault(path) ?? new(StringComparer.Ordinal),
-                        IgnoredFiles: otherFiles.GetValueOrDefault(path).Ignored, UnmanagedFiles: otherFiles.GetValueOrDefault(path).Unmanaged,
-                        UnconfirmedExternalChanges: otherFiles.GetValueOrDefault(path).Unconfirmed || unreadableScopes.Contains(path),
-                        UnconfirmedCandidates: otherFiles.GetValueOrDefault(path).UnconfirmedCandidates), StringComparer.Ordinal);
-                result = result with { Observation = new(checkBinding, result.CheckedAt, result.Status,
-                    overview.Manifest.Assignments.Where(assignment => InScope(assignment.RelativePath) &&
-                        (roots == null || assignment.RelativePath != "."))
-                        .Select(assignment => assignment.ProductId).ToArray(), observations, result.Findings.ToArray()),
-                    SkippedChildren = skippedChildren };
+                        directories.TryGetValue(path, out var stamp) ? stamp : null,
+                        findingScopes.Contains(path) ? context.Key(path) : "",
+                        findingScopes.Contains(path) ? observedFiles.GetValueOrDefault(path) ?? new(StringComparer.Ordinal) : new(StringComparer.Ordinal),
+                        IgnoredFiles: ignoredFilesObserved.GetValueOrDefault(path)), StringComparer.Ordinal);
+                result = result with { Observation = new(checkBinding, result.CheckedAt, result.Status, observations, result.Findings.ToArray()) };
             }
             return result;
 

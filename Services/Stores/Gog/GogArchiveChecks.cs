@@ -65,12 +65,10 @@ internal sealed record GogArchiveOfferObservation(string ProductId, GogInstallPl
         };
     }
 }
-internal sealed record GogArchiveLocalDirectory(FileStamp? Stamp, string Scope, string[] Products, Dictionary<string, FileStamp?> Files,
-    GogArchiveCheckBinding? Binding = null, bool Unscanned = false, Dictionary<string, FileStamp?>? IgnoredFiles = null,
-    Dictionary<string, FileStamp?>? UnmanagedFiles = null, bool UnconfirmedExternalChanges = false,
-    string[]? UnconfirmedCandidates = null);
+internal sealed record GogArchiveLocalDirectory(FileStamp? Stamp, string Scope, Dictionary<string, FileStamp?> Files,
+    GogArchiveCheckBinding? Binding = null, Dictionary<string, FileStamp?>? IgnoredFiles = null);
 internal sealed record GogArchiveLocalObservation(GogArchiveCheckBinding Binding, DateTimeOffset CheckedAt,
-    GogArchiveLocalStatus Status, string[] Products, Dictionary<string, GogArchiveLocalDirectory> Directories,
+    GogArchiveLocalStatus Status, Dictionary<string, GogArchiveLocalDirectory> Directories,
     GogArchiveLocalFinding[] Findings, DateTimeOffset? RefreshedAt = null);
 internal sealed record GogArchiveLocalHistory(DateTimeOffset AttemptedAt, GogArchiveLocalStatus Status,
     DateTimeOffset? CompletedAt, GogArchiveLocalObservation? Observation);
@@ -207,10 +205,6 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
                     directories.Remove(directory);
                 foreach (var (directory, observation) in latest.Directories)
                     directories[directory] = observation;
-                foreach (var child in result.SkippedChildren ?? new HashSet<string>())
-                    if (saved != null && !directories.ContainsKey(child))
-                        directories[child] = new(null, "", [], new(StringComparer.Ordinal), Unscanned: true);
-
                 var findings = (saved?.Findings ?? []).Where(finding => !Replaces(GogArchiveManifestStore.FindingDirectory(finding)));
                 var observationTime = saved?.CheckedAt ?? latest.CheckedAt;
                 var merged = latest with
@@ -218,7 +212,6 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
                     CheckedAt = observationTime,
                     RefreshedAt = latest.CheckedAt,
                     Status = saved?.Status ?? GogArchiveLocalStatus.Partial,
-                    Products = (saved?.Products ?? []).Concat(latest.Products).Distinct(StringComparer.Ordinal).ToArray(),
                     Directories = directories,
                     Findings = [.. findings, .. latest.Findings]
                 };
@@ -337,8 +330,8 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
         var local = Read<GogArchiveLocalHistory>(path, "local");
         if (local == null || !Enum.IsDefined(local.Status))
             return null;
-        if (local.Observation is { } existing && (existing.Binding == null || existing.Products == null || existing.Directories == null ||
-            existing.Directories.Values.Any(row => row is not { Products: not null, Files: not null }) ||
+        if (local.Observation is { } existing && (existing.Binding == null || existing.Directories == null ||
+            existing.Directories.Values.Any(row => row is not { Files: not null }) ||
             existing.Findings == null || existing.Findings.Any(row => row?.Path == null)))
             return null;
         return local;

@@ -25,8 +25,16 @@ public sealed partial class GogArchiveInventoryViewModel
     private async Task<StoredChecks> ReadStoredChecksAsync(DownloadSettings? settings, GogArchiveOverview? overview,
         GogArchivePresence presence, CancellationToken ct)
     {
-        if (_inventory.CheckStore is not { } store || settings == null || overview == null)
+        if (settings == null || overview == null)
             return StoredChecks.Empty;
+        if (_inventory.CheckStore is not { } store)
+        {
+            if (LatestLocalAttempt is not { Observation: { } observed } report)
+                return StoredChecks.Empty;
+            var history = new GogArchiveLocalHistory(report.CheckedAt, report.Status, _lastSuccessfulLocalCheck?.CheckedAt, observed);
+            var display = await _manifestStore.ReadLocalCheckDisplayAsync(settings, overview, presence, history, ct).ConfigureAwait(false);
+            return StoredChecks.Empty with { Local = display };
+        }
         var target = GogArchiveTarget.Capture(settings);
         var generation = _inventory.ComparisonAccountGeneration;
         var account = _inventory.ArchiveAccount(generation);

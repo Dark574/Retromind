@@ -315,22 +315,48 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshItchCommands();
     }
 
-    private bool HasAttention(OverviewProductRow row) => row.HasProblems || row.HasVerificationFindings || FindingsFor(row).Any();
+    private readonly Dictionary<OverviewProductRow, GameArchiveLocalState> _localPresentation = [];
+
+    private bool HasAttention(OverviewProductRow row) => LocalState(row) is GameArchiveLocalState.Problem or GameArchiveLocalState.Incomplete;
     private IEnumerable<GogArchiveLocalFinding> FindingsFor(OverviewProductRow row) => _localByProduct[row.Id];
 
-    private string LocalState(OverviewProductRow row) => HasAttention(row) ? "Attention" :
-        _storedChecks.Local is { } stored
-            ? stored.Stale.Contains(row.Id) ? "Stale" : stored.Checked.Contains(row.Id) ? "Clear" :
-                stored.Historical && _historicallyCheckedProducts.Contains(row.Id) ? "Historical" : "Unknown" :
-        LocalArchive?.Status == GogArchiveLocalStatus.Complete ? "Clear" : "Unknown";
-
-    private string DescribeLocalState(OverviewProductRow row) => LocalState(row) switch
+    private GameArchiveLocalState LocalState(OverviewProductRow row)
     {
-        "Attention" => GogArchiveStrings.Attention,
-        "Clear" => GogArchiveStrings.Get("Manager.LocalClear", "No local findings"),
-        "Stale" => GogArchiveStrings.Get("Manager.LocalResultStale", "Local result out of date"),
-        "Historical" => GogArchiveStrings.Get("Manager.LocalHistorical", "Previous local check · current validity unconfirmed"),
-        _ => GogArchiveStrings.Get("Manager.LocalUnknown", "Local status unknown")
+        if (!_localPresentation.TryGetValue(row, out var state))
+        {
+            state = EvaluateLocalState(row);
+            _localPresentation.Add(row, state);
+        }
+        return state;
+    }
+
+    private GameArchiveLocalState EvaluateLocalState(OverviewProductRow row)
+    {
+        var findings = FindingsFor(row);
+        if (row.HasProblems || row.HasVerificationFindings ||
+            findings.Any(finding => finding.Kind is not (GogArchiveLocalFindingKind.MissingInstaller or GogArchiveLocalFindingKind.MissingDirectory)) ||
+            row.InstallerSets.Any(set => set.HasChangedMetadata || set.Receipt is { } receipt &&
+                _storedChecks.Content.TryGetValue((receipt.Assignment.ProductId, receipt.GenerationId), out var check) &&
+                !check.Stale && check.Observation.Parts.Any(part => part.Finding == GogArchiveIntegrityFinding.Damaged)) ||
+            row.Presence.Any(set => (set.File != null || set.Receipt != null) &&
+                set.State is GogArchivePresenceState.Unassessable or GogArchivePresenceState.Unknown))
+            return GameArchiveLocalState.Problem;
+        if (findings.Any() || row.Presence.Any(set => set.State is GogArchivePresenceState.Incomplete or GogArchivePresenceState.Missing &&
+            (set.File != null || set.Receipt != null)))
+            return GameArchiveLocalState.Incomplete;
+        return row.Presence.Count != 0 && row.Presence.All(set => set.State == GogArchivePresenceState.Complete)
+            ? GameArchiveLocalState.Ok : GameArchiveLocalState.Unchecked;
+    }
+
+    private string DescribeLocalState(OverviewProductRow row) => LocalStatusText(LocalState(row));
+
+    internal static string LocalStatusText(GameArchiveLocalState state) => state switch
+    {
+        GameArchiveLocalState.Ok => Label("LocalOk", "OK"),
+        GameArchiveLocalState.Incomplete => Label("Incomplete", "Incomplete"),
+        GameArchiveLocalState.Problem => Label("Problem", "Problem"),
+        GameArchiveLocalState.Unavailable => GameArchiveStrings.Get("LocalUnavailable", "Unavailable"),
+        _ => Label("Unchecked", "Unchecked")
     };
 
     private string ProofStatus(OverviewProductRow row)
@@ -346,12 +372,19 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RebuildLocalFindings()
     {
-        var findings = LocalArchive?.Findings ?? [];
+        var current = (_overview?.Manifest.Assignments ?? []).SelectMany(assignment =>
+            InstallerPresence[assignment.ProductId].SelectMany(set =>
+                (set.MissingParts ?? []).Select(name => new GogArchiveLocalFinding(GogArchiveLocalFindingKind.MissingInstaller,
+                    set.Directory == "." ? name : Path.Combine(set.Directory, name), assignment))
+                .Concat(set.ReceiptProtection.Where(issue => issue.Kind == GogArchivePresenceIssueKind.ChangedFile && issue.File != null)
+                    .Select(issue => new GogArchiveLocalFinding(GogArchiveLocalFindingKind.ChangedInstaller,
+                        set.Directory == "." ? issue.File! : Path.Combine(set.Directory, issue.File!), assignment)))));
+        var findings = (LocalArchive?.Findings ?? []).Concat(current)
+            .DistinctBy(finding => (finding.Kind, finding.Path, finding.Assignment?.ProductId)).ToArray();
         var byOwner = findings.ToLookup(finding => finding.Assignment?.ProductId ??
             (finding.Kind == GogArchiveLocalFindingKind.Unreadable ? _knownFindingOwners.GetValueOrDefault(finding.Path) : null),
             StringComparer.Ordinal);
         _localByProduct = byOwner;
-        _localPresentation.Clear();
         var unowned = byOwner[null];
         _unassignedArchiveFindings = unowned.Where(finding =>
             finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate).Select(DescribeFinding).ToArray();
@@ -494,11 +527,10 @@ public sealed partial class GogArchiveInventoryViewModel
 
         ArchiveTableRow BuildRow(OverviewProductRow product, bool children, bool expanded, bool child, bool context) =>
             historical
-                ? new(product, ArchiveColumns, children, expanded, child, context, "",
-                    context ? product.Variants : product.Variants.Where(MatchesPlatformAndLanguage).ToArray(), new(""))
-                : new(product, ArchiveColumns, children, expanded, child, context, product.Registered ? DescribeLocalState(product) : "",
-                    HasVariantFilters && !context ? VisibleOfferVariants(product).ToArray() : product.Variants,
-                    product.Registered ? CachedShortLocal(product) : new(""));
+                ? new(product, ArchiveColumns, children, expanded, child, context,
+                    context ? product.Variants : product.Variants.Where(MatchesPlatformAndLanguage).ToArray(), UnavailableGogState)
+                : new(product, ArchiveColumns, children, expanded, child, context,
+                    HasVariantFilters && !context ? VisibleOfferVariants(product).ToArray() : product.Variants, LocalState(product));
     }
 
     private static T? NearestArchiveMatch<T>(IReadOnlyList<T> rows, int index, Func<T, bool> matches) where T : class
@@ -525,7 +557,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public sealed class ArchiveTableRow
     {
         internal ArchiveTableRow(OverviewProductRow product, ImportColumnLayout columns, bool hasChildren, bool expanded, bool child,
-            bool context, string local, IReadOnlyList<OverviewVariantRow> variants, ShortStatus localDisplay)
+            bool context, IReadOnlyList<OverviewVariantRow> variants, GameArchiveLocalState localState)
         {
             Product = product;
             Columns = columns;
@@ -540,11 +572,10 @@ public sealed partial class GogArchiveInventoryViewModel
             Version = display?.Version ?? string.Empty;
             VersionDetails = display?.VersionDetails ?? string.Empty;
             ShortOfferStatus = display?.Display.Text ?? string.Empty;
-            ShortLocalStatus = product.Registered ? localDisplay.Text : string.Empty;
             OfferAttention = display?.Display.Attention == true;
-            LocalAttention = product.Registered && localDisplay.Attention;
+            LocalAttention = product.Registered && localState is GameArchiveLocalState.Problem or GameArchiveLocalState.Incomplete or GameArchiveLocalState.Unavailable;
             OfferStatus = display?.OfferStatus ?? GogArchiveStrings.Get("Manager.GroupContext", "Product group");
-            LocalStatus = product.Registered ? local : string.Empty;
+            LocalStatus = product.Registered ? LocalStatusText(localState) : string.Empty;
             StatusDetails = display == null ? OfferStatus : LocalStatus + Environment.NewLine + display.Details;
         }
 
@@ -584,7 +615,6 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Version { get; }
         public string VersionDetails { get; }
         public string ShortOfferStatus { get; private set; }
-        public string ShortLocalStatus { get; }
         public bool OfferAttention { get; private set; }
         public bool LocalAttention { get; }
         public string OfferStatus { get; }

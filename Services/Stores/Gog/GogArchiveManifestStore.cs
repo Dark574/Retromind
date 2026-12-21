@@ -277,11 +277,16 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
             if (ignore != null && (stamp == null || result.PrimaryIdentity != stamp.Value.Identity ||
                 !SameIgnoredImports(result.IgnoredImports, next.IgnoredImports.IsDefault ? [] : next.IgnoredImports)))
                 return new(GogArchiveManifestWriteStatus.Uncertain, result);
-            if (checks != null && import != null && result.Status == GogArchiveManifestStatus.Ready)
+            if (checks != null && result.Status == GogArchiveManifestStatus.Ready && !restore)
             {
-                var ids = import.Select(choice => choice.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
-                RecordArchiveCheckChanges(selection, archive, current.Assignments.Concat(result.Assignments)
-                    .Where(entry => ids.Contains(entry.ProductId)).Select(entry => entry.RelativePath));
+                var ids = import?.Select(choice => choice.Assignment.ProductId).ToHashSet(StringComparer.Ordinal) ??
+                    (productId == null ? [] : new HashSet<string>(StringComparer.Ordinal) { productId });
+                var folders = current.Assignments.Concat(result.Assignments)
+                    .Where(entry => ids.Contains(entry.ProductId)).SelectMany(entry =>
+                        entry.BoundInstallers.Select(reference => reference.Directory).Append(entry.RelativePath));
+                if (ignore != null)
+                    folders = folders.Concat(ignore.References.Select(reference => reference.Directory));
+                RecordArchiveCheckChanges(selection, archive, folders);
             }
             return result.Status == GogArchiveManifestStatus.Ready
                 ? new(GogArchiveManifestWriteStatus.Saved, result, stamp)
