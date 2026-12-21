@@ -90,6 +90,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             LoadAssignments.CanBeCanceled ||
             FindImportSuggestions.CanBeCanceled || SaveAndVerifyImport.CanBeCanceled || SaveImportAssignments.CanBeCanceled || ResumeImport.CanBeCanceled ||
             IgnoreSelectedImports.CanBeCanceled || RestoreIgnoredImports.CanBeCanceled ||
+            OpenIgnoredInventory.CanBeCanceled || RefreshIgnoredInventory.CanBeCanceled || ReleaseIgnoredSelection.CanBeCanceled ||
+            IgnoreArchiveFinding.CanBeCanceled || IgnoreProductFinding.CanBeCanceled ||
             ReviewOpenImports.CanBeCanceled || ContinueImportReview.CanBeCanceled ||
             ResolveImportTitle.CanBeCanceled || ResolveImportDlcs.CanBeCanceled ||
             CheckCleanup.CanBeCanceled || CanCancelApprovals || RetryCleanup.CanBeCanceled || RemoveReviewedInstaller.CanBeCanceled ||
@@ -98,7 +100,8 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
         foreach (var command in new[] { OpenRecovery, LoadAssignments,
                      FindImportSuggestions, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
                      ReviewOpenImports, ContinueImportReview, ResolveImportTitle, ResolveImportDlcs,
-                     IgnoreSelectedImports, RestoreIgnoredImports,
+                     IgnoreSelectedImports, RestoreIgnoredImports, OpenIgnoredInventory, RefreshIgnoredInventory,
+                     ReleaseIgnoredSelection, IgnoreArchiveFinding, IgnoreProductFinding,
                      CheckCleanup, RetryCleanup, RemoveReviewedInstaller, RevokeOriginal,
                      CheckIntegrity, CheckInstallerIntegrity, RebindIntegrity, CompareProductInstallers,
                      RunLocalArchiveCheck, VerifySelectedInstaller })
@@ -130,6 +133,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
             if (!SetProperty(ref _root, value ?? string.Empty))
                 return;
             ClearArchiveRefresh();
+            LeaveIgnoredInventory();
             _preferredImportPath = null;
             LastImportVerification = null;
             ResetImportPreview();

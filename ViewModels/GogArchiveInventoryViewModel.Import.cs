@@ -155,7 +155,8 @@ public sealed partial class GogArchiveInventoryViewModel
         _verificationCancellation?.Record(GogArchiveVerificationCancellationReason.WindowClosing);
         var commands = new[] { FindImportSuggestions, ReviewOpenImports, ContinueImportReview,
             ResolveImportTitle, ResolveImportDlcs, SaveAndVerifyImport, SaveImportAssignments, ResumeImport,
-            IgnoreSelectedImports, RestoreIgnoredImports, CompareProductInstallers, VerifySelectedInstaller, RunLocalArchiveCheck };
+            IgnoreSelectedImports, RestoreIgnoredImports, CompareProductInstallers, VerifySelectedInstaller, RunLocalArchiveCheck,
+            OpenIgnoredInventory, RefreshIgnoredInventory, ReleaseIgnoredSelection, OpenIgnoredFolder, IgnoreArchiveFinding, IgnoreProductFinding };
         if (includeApprovals)
             commands = [.. commands, RevokeOriginal];
         var running = commands.Where(command => command.ExecutionTask is { IsCompleted: false }).ToArray();

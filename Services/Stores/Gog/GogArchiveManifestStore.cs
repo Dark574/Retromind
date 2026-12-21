@@ -268,7 +268,7 @@ internal sealed partial class GogArchiveManifestStore(Action<GogArchiveManifestC
                     previous is { } backupStamp && archive.Directory.ObserveFile(GogArchiveManifest.BackupName) != backupStamp ||
                     assignment != null && archive.FindDirectory(assignment.RelativePath) != assignedDirectory ||
                     Validate(archive, next) != GogArchiveManifestStatus.Ready || !ImportDirectoriesCurrent() ||
-                    ignore != null && !IgnoreFilesCurrent(archive, ignore, ct) ||
+                    ignore != null && !IgnoreFilesCurrent(archive, ignore, ct, current) ||
                     isAccountCurrent?.Invoke() == false)
                     throw new IOException("The manifest or an assigned directory changed before publication.");
             });

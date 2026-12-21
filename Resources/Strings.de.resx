@@ -5613,4 +5613,172 @@ Zielordner
   <data name="Downloads.LibrarySelection" xml:space="preserve"><value>Bibliotheksauswahl beim Öffnen · {0}</value></data>
   <data name="Downloads.Gog.ComponentIssues" xml:space="preserve"><value>Bestandteilfehler …</value></data>
   <data name="GogArchive.Presentation.DifferentOffer" xml:space="preserve"><value>Weicht vom aktuellen GOG-Angebot ab</value></data>
+  <data name="GogArchive.Ignored.Title" xml:space="preserve">
+    <value>Ignorierte Dateien</value>
+  </data>
+  <data name="GogArchive.Ignored.Explanation" xml:space="preserve">
+    <value>Diese Dateien werden bei der Erkennung neuer GOG-Installer übersprungen.</value>
+  </data>
+  <data name="GogArchive.Ignored.CounterTip" xml:space="preserve">
+    <value>Ignoriereinträge verwalten. Ein Eintrag kann mehrere Dateien enthalten.</value>
+  </data>
+  <data name="GogArchive.Ignored.Count" xml:space="preserve">
+    <value>Ignorierte Dateien ({0:N0} Einträge)</value>
+  </data>
+  <data name="GogArchive.Ignored.LastCount" xml:space="preserve">
+    <value>Ignorierte Dateien (zuletzt {0:N0} Einträge)</value>
+  </data>
+  <data name="GogArchive.Ignored.UnknownCount" xml:space="preserve">
+    <value>Ignorierte Dateien (unbekannt)</value>
+  </data>
+  <data name="GogArchive.Ignored.Search" xml:space="preserve">
+    <value>Dateiname, Pfad, Titel, Endung</value>
+  </data>
+  <data name="GogArchive.Ignored.MissingOnly" xml:space="preserve">
+    <value>Fehlende Dateien anzeigen</value>
+  </data>
+  <data name="GogArchive.Ignored.Refresh" xml:space="preserve">
+    <value>Aktualisieren</value>
+  </data>
+  <data name="GogArchive.Ignored.Name" xml:space="preserve">
+    <value>Dateiname</value>
+  </data>
+  <data name="GogArchive.Ignored.Folder" xml:space="preserve">
+    <value>Relativer Ordner</value>
+  </data>
+  <data name="GogArchive.Ignored.Size" xml:space="preserve">
+    <value>Größe</value>
+  </data>
+  <data name="GogArchive.Ignored.State" xml:space="preserve">
+    <value>Zustand</value>
+  </data>
+  <data name="GogArchive.Ignored.AllVisible" xml:space="preserve">
+    <value>Alle sichtbaren auswählen</value>
+  </data>
+  <data name="GogArchive.Ignored.ClearSelection" xml:space="preserve">
+    <value>Auswahl aufheben</value>
+  </data>
+  <data name="GogArchive.Ignored.Release" xml:space="preserve">
+    <value>Ausgewählte Ignorierungen aufheben …</value>
+  </data>
+  <data name="GogArchive.Ignored.OpenFolder" xml:space="preserve">
+    <value>Ordner öffnen</value>
+  </data>
+  <data name="GogArchive.Ignored.Add" xml:space="preserve">
+    <value>Ignorieren …</value>
+  </data>
+  <data name="GogArchive.Ignored.Summary" xml:space="preserve">
+    <value>{0:N0} von {1:N0} Einträgen · {2}</value>
+  </data>
+  <data name="GogArchive.Ignored.Selection" xml:space="preserve">
+    <value>{0:N0} ausgewählt · {1}</value>
+  </data>
+  <data name="GogArchive.Ignored.Volume" xml:space="preserve">
+    <value>{0:N0} Dateien · {1}</value>
+  </data>
+  <data name="GogArchive.Ignored.UnknownSize" xml:space="preserve">
+    <value>Größe unbekannt</value>
+  </data>
+  <data name="GogArchive.Ignored.MissingCount" xml:space="preserve">
+    <value>{0:N0} fehlen</value>
+  </data>
+  <data name="GogArchive.Ignored.UnknownSizeCount" xml:space="preserve">
+    <value>{0:N0} Größe unbekannt</value>
+  </data>
+  <data name="GogArchive.Ignored.HardlinksCountedOnce" xml:space="preserve">
+    <value>Gemeinsame Inodes einmal gezählt</value>
+  </data>
+  <data name="GogArchive.Ignored.Loading" xml:space="preserve">
+    <value>Ignorierte Dateien werden geprüft …</value>
+  </data>
+  <data name="GogArchive.Ignored.Unavailable" xml:space="preserve">
+    <value>Das bestätigte GOG-Archiv ist nicht verfügbar.</value>
+  </data>
+  <data name="GogArchive.Ignored.PartialRead" xml:space="preserve">
+    <value>Einige Pfade konnten nicht geprüft werden.</value>
+  </data>
+  <data name="GogArchive.Ignored.Busy" xml:space="preserve">
+    <value>Das Archiv wird gerade verändert. Aktualisiere die Ansicht, sobald es verfügbar ist.</value>
+  </data>
+  <data name="GogArchive.Ignored.ArchiveChanged" xml:space="preserve">
+    <value>Das Archiv oder sein Manifest wurde verändert. Kehre zur Übersicht zurück und lade sie neu.</value>
+  </data>
+  <data name="GogArchive.Ignored.Empty" xml:space="preserve">
+    <value>Keine Ignorierungen vorhanden.</value>
+  </data>
+  <data name="GogArchive.Ignored.ReleaseConfirm" xml:space="preserve">
+    <value>Möchtest du die ausgewählten {0:N0} Ignoriereinträge ({1:N0} Dateipfade) aufheben?
+
+Die Dateien bleiben erhalten und können bei der nächsten Importprüfung wieder erkannt werden.</value>
+  </data>
+  <data name="GogArchive.Ignored.Released" xml:space="preserve">
+    <value>{0:N0} Ignorierungen aufgehoben.</value>
+  </data>
+  <data name="GogArchive.Ignored.FindingBlocked" xml:space="preserve">
+    <value>Der Installer-Satz konnte nicht sicher festgestellt werden oder ist bereits registriert.</value>
+  </data>
+  <data name="GogArchive.Ignored.AddConfirm" xml:space="preserve">
+    <value>Diesen Installer-Satz bei zukünftigen GOG-Importprüfungen ignorieren?
+
+{0}
+
+Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
+  </data>
+  <data name="GogArchive.Ignored.Added" xml:space="preserve">
+    <value>Installer-Satz ignoriert.</value>
+  </data>
+  <data name="GogArchive.Ignored.ReceiptUncertain" xml:space="preserve">
+    <value>Paketmetadaten konnten nicht geprüft werden.</value>
+  </data>
+  <data name="GogArchive.Ignored.State.Present" xml:space="preserve">
+    <value>Vorhanden</value>
+  </data>
+  <data name="GogArchive.Ignored.State.Partial" xml:space="preserve">
+    <value>Teilweise vorhanden</value>
+  </data>
+  <data name="GogArchive.Ignored.State.Missing" xml:space="preserve">
+    <value>Fehlt</value>
+  </data>
+  <data name="GogArchive.Ignored.State.Changed" xml:space="preserve">
+    <value>Geändert</value>
+  </data>
+  <data name="GogArchive.Ignored.State.Unknown" xml:space="preserve">
+    <value>Nicht prüfbar</value>
+  </data>
+  <data name="GogArchive.Ignored.State.Conflict" xml:space="preserve">
+    <value>Konflikt mit registriertem Installer</value>
+  </data>
+  <data name="GogArchive.Ignored.Problem.None" xml:space="preserve">
+    <value>Vorhanden</value>
+  </data>
+  <data name="GogArchive.Ignored.Problem.Missing" xml:space="preserve">
+    <value>Fehlt</value>
+  </data>
+  <data name="GogArchive.Ignored.Problem.Permission" xml:space="preserve">
+    <value>Berechtigungsproblem</value>
+  </data>
+  <data name="GogArchive.Ignored.Problem.Unsafe" xml:space="preserve">
+    <value>Unsichere Pfadauflösung</value>
+  </data>
+  <data name="GogArchive.Ignored.Problem.Unreadable" xml:space="preserve">
+    <value>Nicht lesbar oder während Prüfung geändert</value>
+  </data>
+  <data name="GogArchive.Ignored.Problem.Changed" xml:space="preserve">
+    <value>Seit letzter Beobachtung geändert</value>
+  </data>
+  <data name="GogArchive.Ignored.Problem.Hardlink" xml:space="preserve">
+    <value>Datei mit Hardlinks</value>
+  </data>
+  <data name="GogArchive.Ignored.SizeTip" xml:space="preserve">
+    <value>Logische Größe vorhandener Dateien. Gemeinsame Inodes werden einmal gezählt.</value>
+  </data>
+  <data name="GogArchive.Ignored.RegisteredProduct" xml:space="preserve">
+    <value>Registriertes Produkt: {0}</value>
+  </data>
+  <data name="GogArchive.Ignored.VolumeSingle" xml:space="preserve">
+    <value>{0:N0} Datei · {1}</value>
+  </data>
+  <data name="GogArchive.Ignored.MissingSingle" xml:space="preserve">
+    <value>{0:N0} fehlt</value>
+  </data>
 </root>

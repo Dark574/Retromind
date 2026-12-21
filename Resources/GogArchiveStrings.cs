@@ -9,6 +9,23 @@ public static class GogArchiveStrings
     public static string Get(string key, string fallback) =>
         Strings.ResourceManager.GetString("GogArchive." + key, Strings.Culture) ?? fallback;
 
+    public static string IgnoredTitle => Get("Ignored.Title", "Ignored files");
+    public static string IgnoredExplanation => Get("Ignored.Explanation", "These files are skipped when detecting new GOG installers.");
+    public static string IgnoredSizeTip => Get("Ignored.SizeTip", "Logical size of available files; shared inodes are counted once.");
+    public static string IgnoredCounterTip => Get("Ignored.CounterTip", "Open ignored entries. Each entry may contain several files.");
+    public static string IgnoredSearch => Get("Ignored.Search", "Name, path, title, extension");
+    public static string IgnoredMissingOnly => Get("Ignored.MissingOnly", "Show missing files");
+    public static string IgnoredRefresh => Get("Ignored.Refresh", "Refresh");
+    public static string IgnoredName => Get("Ignored.Name", "File name");
+    public static string IgnoredFolder => Get("Ignored.Folder", "Relative folder");
+    public static string IgnoredSize => Get("Ignored.Size", "Size");
+    public static string IgnoredState => Get("Ignored.State", "State");
+    public static string IgnoredAllVisible => Get("Ignored.AllVisible", "Select all visible");
+    public static string IgnoredClearSelection => Get("Ignored.ClearSelection", "Clear selection");
+    public static string IgnoredRelease => Get("Ignored.Release", "Remove selected ignores…");
+    public static string IgnoredOpenFolder => Get("Ignored.OpenFolder", "Open folder");
+    public static string IgnoredAdd => Get("Ignored.Add", "Ignore…");
+
     public static string SearchProductUpdates => Get("Updates.SearchProduct", "Check for GOG updates");
     public static string ArchiveUpdateHint => Get("Updates.ArchiveHint", "Updates for archived GOG variants are added to the download queue automatically.");
 

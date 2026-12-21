@@ -53,6 +53,12 @@ public sealed partial class GogArchiveInventoryViewModel
         SaveImportAssignments.Cancel();
         IgnoreSelectedImports.Cancel();
         RestoreIgnoredImports.Cancel();
+        OpenIgnoredInventory.Cancel();
+        RefreshIgnoredInventory.Cancel();
+        ReleaseIgnoredSelection.Cancel();
+        OpenIgnoredFolder.Cancel();
+        IgnoreArchiveFinding.Cancel();
+        IgnoreProductFinding.Cancel();
         ResumeImport.Cancel();
         VerifySelectedInstaller.Cancel();
         RunLocalArchiveCheck.Cancel();

@@ -33,6 +33,11 @@ internal sealed class GogArchivePresence(GogArchiveOverview? overview, IEnumerab
         manifest.ArchiveId == current.Manifest.ArchiveId && manifest.DirectoryIdentity == current.Manifest.DirectoryIdentity;
     internal bool AllComplete(string product) => _sets.Contains(product) &&
         _sets[product].All(set => set.State == GogArchivePresenceState.Complete);
+    internal GogArchivePresence AfterIgnoreChange(GogArchiveOverview latest, IReadOnlySet<string> affectedDirectories) =>
+        new(latest, _sets.SelectMany(group => group).Select(set =>
+            set.File == null && set.Receipt == null && affectedDirectories.Contains(set.Directory)
+                ? set with { State = GogArchivePresenceState.Unassessable } : set));
+
     internal IEnumerable<GogArchiveInstallerPresence> DocumentedSets => _sets.SelectMany(group => group)
         .Where(set => set.Receipt != null);
 

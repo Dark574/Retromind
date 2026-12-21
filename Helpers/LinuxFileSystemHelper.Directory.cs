@@ -52,7 +52,9 @@ internal static partial class LinuxFileSystemHelper
                 var error = Marshal.GetLastPInvokeError();
                 if (error == 2) // ENOENT
                     return null;
-                throw new IOException($"Could not inspect archive entry '{name}' (errno {error}).");
+                var exception = new IOException($"Could not inspect archive entry '{name}' (errno {error}).");
+                exception.Data["LinuxErrno"] = error;
+                throw exception;
             }
             links = status.NumberOfLinks;
             return ReadIdentity(status, IdentityFields, name);
@@ -126,6 +128,14 @@ internal static partial class LinuxFileSystemHelper
             return Observe(_handle, name, NoFollowNoAutomount);
         }
 
+        // Presentation only: a hard-linked regular file can contribute its size
+        // to an inventory. All operational observations retain the single-link rule.
+        internal FileStamp? ObserveFileForDisplay(string name)
+        {
+            RequireChildName(name);
+            return Observe(_handle, name, NoFollowNoAutomount, out _, false, allowMultipleLinks: true);
+        }
+
         // O_PATH pins the object, including an installer with mode 0000, without read access.
         internal SafeFileHandle PinFile(string name, FileStamp expected)
         {
@@ -185,7 +195,7 @@ internal static partial class LinuxFileSystemHelper
             Observe(fd, name, flags, out _, false, directory, symbolicLink);
 
         private FileStamp? Observe(SafeFileHandle fd, string name, int flags, out (long, uint)? birth,
-            bool includeBirth, bool directory = false, bool symbolicLink = false)
+            bool includeBirth, bool directory = false, bool symbolicLink = false, bool allowMultipleLinks = false)
         {
             const uint birthTime = 0x0800; // STATX_BTIME is optional, even on a successful call.
             birth = null;
@@ -195,11 +205,14 @@ internal static partial class LinuxFileSystemHelper
                 var error = Marshal.GetLastPInvokeError();
                 if (error == 2)
                     return null;
-                throw new IOException($"Could not inspect archive file '{name}' (errno {error}).");
+                var exception = new IOException($"Could not inspect archive file '{name}' (errno {error}).");
+                exception.Data["LinuxErrno"] = error;
+                throw exception;
             }
             var identity = ReadIdentity(status, fields, name);
             if (identity.MountId != Identity.MountId ||
-                (directory ? identity != Identity : !(symbolicLink ? identity.IsLink : identity.IsRegularFile) || status.NumberOfLinks != 1))
+                (directory ? identity != Identity : !(symbolicLink ? identity.IsLink : identity.IsRegularFile) ||
+                    !allowMultipleLinks && status.NumberOfLinks != 1))
                 throw UnsafeEntry($"The archive entry is linked, mounted or has an unexpected type: '{name}'.");
             if (includeBirth && (status.Mask & birthTime) != 0)
                 birth = (status.BirthSeconds, status.BirthNanoseconds);

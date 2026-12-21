@@ -12,23 +12,26 @@ namespace Retromind.Services.Stores.Gog;
 internal sealed partial class GogArchiveManifestStore
 {
     private sealed record ImportIgnoreChange(IReadOnlySet<GogArchiveInstallerReference> References, bool Remove,
-        GogArchiveImportPreview? Preview);
+        GogArchiveImportPreview? Preview, IReadOnlyDictionary<GogArchiveInstallerReference, GogArchiveIgnoredRow>? Reviewed = null);
 
     internal Task<GogArchiveManifestWriteResult> ChangeImportIgnoresAsync(DownloadSettings selection,
         GogArchiveManifestSnapshot expected, IEnumerable<GogArchiveInstallerReference> references, bool remove,
-        GogArchiveImportPreview? preview, CancellationToken ct)
+        GogArchiveImportPreview? preview, CancellationToken ct, IReadOnlyList<GogArchiveIgnoredRow>? reviewed = null)
     {
-        var change = new ImportIgnoreChange(references.ToHashSet(), remove, preview);
+        var change = new ImportIgnoreChange(references.ToHashSet(), remove, preview, reviewed?.ToDictionary(row => row.Entry.Reference));
         return Task.Run(() => Change(selection, expected, null, null, restore: false, ct: ct, ignore: change), ct);
     }
 
-    private static (GogArchiveManifestWriteStatus Status, ImmutableArray<GogArchiveIgnoredImport> Entries) ApplyIgnoreChange(
+    private (GogArchiveManifestWriteStatus Status, ImmutableArray<GogArchiveIgnoredImport> Entries) ApplyIgnoreChange(
         Archive archive, GogArchiveManifestSnapshot current, ImportIgnoreChange change, CancellationToken ct)
     {
         if (change.References.Count == 0)
             return (GogArchiveManifestWriteStatus.InvalidAssignment, default);
         if (change.Remove)
         {
+            if (change.Reviewed is { } reviewed && (!change.References.SetEquals(reviewed.Keys) ||
+                !ReviewedIgnoresCurrent(archive, current, reviewed, ct)))
+                return (GogArchiveManifestWriteStatus.Stale, default);
             var remaining = current.IgnoredImports.Where(entry => !change.References.Contains(entry.Reference)).ToImmutableArray();
             return current.IgnoredImports.Length - remaining.Length == change.References.Count
                 ? (GogArchiveManifestWriteStatus.Saved, remaining) : (GogArchiveManifestWriteStatus.Stale, default);
@@ -38,7 +41,8 @@ internal sealed partial class GogArchiveManifestStore
             preview.ReadStatus is not (GogArchiveReadStatus.Available or GogArchiveReadStatus.Partial))
             return (GogArchiveManifestWriteStatus.Stale, default);
         var selected = IgnoreRows(change).ToArray();
-        if (selected.Length != change.References.Count || selected.Any(row => !CanIgnoreImportRow(row)))
+        if (selected.Length != change.References.Count || selected.Any(row => !CanIgnoreImportRow(row) ||
+                row.Installer is { PartIdentities: not null } set && installerDirectoryInUse?.Invoke(archive.Id, set.Reference.Directory) == true))
             return (GogArchiveManifestWriteStatus.Blocked, default);
         var additions = selected.Select(row => new GogArchiveIgnoredImport(row.Installer!.Reference.Directory,
             row.Installer.Files.ToImmutableArray())).ToArray();
@@ -53,22 +57,11 @@ internal sealed partial class GogArchiveManifestStore
 
         var receipts = new List<GogArchivePackageReceipt>();
         var issues = new List<GogArchiveReceiptIssue>();
-        foreach (var directory in additions.SelectMany(entry => ReceiptDirectories(entry.Directory)).Distinct(StringComparer.Ordinal))
+        foreach (var directory in additions.SelectMany(entry => IgnoreReceiptDirectories(entry.Directory)).Distinct(StringComparer.Ordinal))
             ReadPackagesInDirectory(archive, directory, receipts, issues, ct);
         if (issues.Count > 0 || receipts.Any(receipt => receipt.Files.Any(file => paths.Contains(new(receipt.SourceDirectory, file.RelativePath)))))
             return (GogArchiveManifestWriteStatus.Blocked, default);
         return (GogArchiveManifestWriteStatus.Saved, entries);
-
-        static IEnumerable<string> ReceiptDirectories(string directory)
-        {
-            while (directory != ".")
-            {
-                yield return directory;
-                var separator = directory.LastIndexOf('/');
-                directory = separator < 0 ? "." : directory[..separator];
-            }
-            yield return ".";
-        }
     }
 
     internal static bool CanIgnoreImportRow(GogArchiveImportRow row) =>
@@ -96,22 +89,24 @@ internal sealed partial class GogArchiveManifestStore
         change.Preview?.Rows.Where(row => row.Installer is { } installer &&
             change.References.Contains(installer.Reference)) ?? [];
 
-    private static bool IgnoreFilesCurrent(Archive archive, ImportIgnoreChange change, CancellationToken ct)
+    private bool IgnoreFilesCurrent(Archive archive, ImportIgnoreChange change, CancellationToken ct, GogArchiveManifestSnapshot? current = null)
     {
         if (change.Remove)
-            return true;
+            return change.Reviewed == null || current != null && ReviewedIgnoresCurrent(archive, current, change.Reviewed, ct);
         foreach (var row in IgnoreRows(change))
         {
             ct.ThrowIfCancellationRequested();
             var installer = row.Installer!;
             var path = installer.Reference.Directory;
+            if (installer.PartIdentities != null && installerDirectoryInUse?.Invoke(archive.Id, path) == true) return false;
             using var directory = archive.OpenDirectory(path);
             if (directory == null || !change.Preview!.Directories.TryGetValue(path, out var identity) || directory.Identity != identity)
                 return false;
             foreach (var file in installer.Files)
                 if (directory.ReadEntry(file, out var links) is not { IsRegularFile: true } actual || links != 1 ||
                     actual.MountId != directory.Identity.MountId ||
-                    file == installer.Reference.FileName && actual != installer.PrimaryIdentity)
+                    file == installer.Reference.FileName && actual != installer.PrimaryIdentity ||
+                    installer.PartIdentities is { } parts && (!parts.TryGetValue(file, out var partIdentity) || partIdentity != actual))
                     return false;
         }
         return true;

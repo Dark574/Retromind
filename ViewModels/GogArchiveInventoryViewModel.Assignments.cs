@@ -190,7 +190,15 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void SetManifest(GogArchiveManifestSnapshot? snapshot, bool resetOverview = true)
     {
+        if (IsIgnoredPage && _ignoredInventory?.Manifest is { } reviewed &&
+            (snapshot == null || snapshot.ArchiveId != reviewed.ArchiveId || snapshot.PrimaryIdentity != reviewed.PrimaryIdentity ||
+                snapshot.DirectoryIdentity != reviewed.DirectoryIdentity))
+        {
+            SetIgnoredInventory(null);
+            IgnoredStatus = IgnoredText("ArchiveChanged", "The archive or its manifest changed. Return to the overview and reload it.");
+        }
         _manifest = snapshot;
+        RefreshIgnoredCounter();
         if (_importPreview == null)
         {
             UpdateIgnoredImportRows(snapshot);
@@ -217,6 +225,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OpenProductFolder.NotifyCanExecuteChanged();
         RunLocalArchiveCheck?.NotifyCanExecuteChanged();
         RefreshFindingActions();
+        RefreshIgnoredCommands();
         RefreshPackageCommands();
     }
 

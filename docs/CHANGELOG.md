@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Manage ignored GOG installer files directly from the Game archive. Review their locations, sizes and states, search and select entries, remove exclusions together, or ignore additional local installer findings while retaining the files.
 - Check all archived GOG games and DLCs for updates directly in the Game archive, or check a selected game family or DLC. Confirmed installer updates enter the existing Download Manager automatically. The comparison continues when the archive window is closed and successful results remain valid across restarts. The library still shows available updates to the installed game independently.
 - GOG archive update results distinguish successful checks, missing comparison evidence and provider failures. See the cause of a failed check, filter for affected products and retry individual products or families.
 - Check GOG installers with large checksum documents, including Stellaris, and see more specific checksum failure details in the game archive.

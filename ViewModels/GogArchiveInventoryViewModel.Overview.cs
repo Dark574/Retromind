@@ -85,7 +85,10 @@ public sealed partial class GogArchiveInventoryViewModel
     internal void SetLocalArchiveCheck(GogArchiveLocalCheck? report, bool show = false, GogArchiveLocalCheck? successful = null)
     {
         if (!ReferenceEquals(report, _lastLocalCheck))
+        {
             _localCheckInvalidated = false;
+            if (_inventory.CheckStore == null) _storedChecks = _storedChecks with { Local = null };
+        }
         _lastLocalCheck = report;
         if (successful != null || report?.Status == GogArchiveLocalStatus.Complete)
             _lastSuccessfulLocalCheck = successful ?? report;

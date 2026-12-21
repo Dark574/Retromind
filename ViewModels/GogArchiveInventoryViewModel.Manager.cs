@@ -135,7 +135,10 @@ public sealed partial class GogArchiveInventoryViewModel
         set
         {
             if (SetProperty(ref _selectedArchiveFinding, value))
+            {
                 OnPropertyChanged(nameof(CanReviewUnassignedArchive));
+                RefreshIgnoredCommands();
+            }
         }
     }
     public ArchiveFindingRow? SelectedProductFinding
@@ -164,6 +167,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private void ConfigureArchiveManager(Action<string?, GogArchiveOfferSnapshot?>? download)
     {
         InitializeArchiveUpdates();
+        ConfigureIgnoredInventory();
         RunLocalArchiveCheck = new AsyncRelayCommand(RunLocalArchiveCheckAsync, () => !_disposed && !IsTargetLocked &&
             _libraryHealth != null && LatestLocalAttempt?.Status != GogArchiveLocalStatus.Running &&
             ConfirmedSelectionFor(Root) is { } selection && GogArchiveTarget.Capture(selection).IsConfirmed);
@@ -184,10 +188,12 @@ public sealed partial class GogArchiveInventoryViewModel
         ReviewProductFinding = new RelayCommand(() => OpenImportFromOverview(SelectedProductFinding?.Path));
         BackToArchive = new AsyncRelayCommand(async () =>
         {
+            var wasIgnored = IsIgnoredPage;
             SelectedArchiveTab = 0;
+            if (wasIgnored) return;
             if (LoadAssignments.IsRunning && LoadAssignments.ExecutionTask is { } pending) await pending;
             else if (LoadAssignments.CanExecute(null)) await LoadAssignments.ExecuteAsync(null);
-        }, () => !IsImportPage || !SaveAndVerifyImport.IsRunning && !SaveImportAssignments.IsRunning);
+        }, () => IsIgnoredPage ? !IsTargetLocked : !IsImportPage || !SaveAndVerifyImport.IsRunning && !SaveImportAssignments.IsRunning);
         SaveAndVerifyImport.PropertyChanged += (_, _) => BackToArchive.NotifyCanExecuteChanged();
         SaveImportAssignments.PropertyChanged += (_, _) => BackToArchive.NotifyCanExecuteChanged();
         void Download(string? productId)
@@ -269,6 +275,9 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowInitialArchiveLoading));
         OnPropertyChanged(nameof(IsImportPage));
         OnPropertyChanged(nameof(IsRecoveryPage));
+        OnPropertyChanged(nameof(IsIgnoredPage));
+        if (!IsIgnoredPage) LeaveIgnoredInventory();
+        RefreshIgnoredCommands();
         RefreshCleanupCommands();
         CheckIntegrity.NotifyCanExecuteChanged();
         CheckInstallerIntegrity.NotifyCanExecuteChanged();
@@ -398,6 +407,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowFindingInvestigation));
         VerifySelectedInstaller?.NotifyCanExecuteChanged();
         InvestigateInstaller?.NotifyCanExecuteChanged();
+        RefreshIgnoredCommands();
     }
 
     private void RefreshLocalProduct()

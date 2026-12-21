@@ -27,13 +27,15 @@ public partial class GogArchiveInventoryView : Window
     private GogArchiveImportProductView? _importPicker;
     private GogArchiveImportResultsView? _importResults;
     private GameArchiveProductKey? _detailsProduct;
+    private Avalonia.Vector? _ignoredReturnOffset, _ignoredReturnDetails;
     private (string Search, string? Source, string? Offer, string? Local, string? Platform, string? Language, string? Cleanup)? _tableFilter;
 
     public GogArchiveInventoryView()
     {
         InitializeComponent();
         ArchiveProductList.AddHandler(KeyDownEvent, OnArchiveProductKeyDown, RoutingStrategies.Tunnel);
-        foreach (var splitter in ArchiveColumnHeader.Children.Concat(ImportColumnHeader.Children).OfType<GridSplitter>())
+        IgnoredTableScroll.SizeChanged += (_, args) => IgnoredTable.Width = Math.Max(1040, args.NewSize.Width);
+        foreach (var splitter in ArchiveColumnHeader.Children.Concat(ImportColumnHeader.Children).Concat(IgnoredColumnHeader.Children).OfType<GridSplitter>())
         {
             splitter.DragCompleted += (sender, _) => SaveColumnWidths(sender);
             splitter.KeyUp += (sender, args) =>
@@ -42,6 +44,23 @@ public partial class GogArchiveInventoryView : Window
                     SaveColumnWidths(sender);
             };
         }
+        IgnoredFileList.AddHandler(KeyDownEvent, (_, args) =>
+        {
+            if (_model is { } model && args.Key == Key.A && args.KeyModifiers.HasFlag(KeyModifiers.Control) &&
+                model.SelectAllIgnored.CanExecute(null))
+            {
+                model.SelectAllIgnored.Execute(null);
+                args.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
+        IgnoredFileList.AddHandler(PointerPressedEvent, (_, args) =>
+        {
+            if (args.GetCurrentPoint(IgnoredFileList).Properties.IsRightButtonPressed &&
+                args.Source is Avalonia.Visual visual &&
+                (visual as ListBoxItem ?? visual.FindAncestorOfType<ListBoxItem>())?.DataContext is GogArchiveInventoryViewModel.IgnoredRow row &&
+                !row.Marked)
+                _model?.SetIgnoredSelection([row]);
+        }, RoutingStrategies.Tunnel);
         DataContextChanged += (_, _) => ObserveModel(DataContext as GogArchiveInventoryViewModel);
         Activated += (_, _) => _model?.RefreshArchiveCleanupPolicy();
         Closed += (_, _) => ObserveModel(null);
@@ -50,6 +69,15 @@ public partial class GogArchiveInventoryView : Window
     private void SaveColumnWidths(object? source)
     {
         if (_model is not { } model || source is not GridSplitter { Parent: Grid header }) return;
+        if (header == IgnoredColumnHeader)
+        {
+            var definitions = header.ColumnDefinitions;
+            model.IgnoredColumns.Installer = definitions[1].Width;
+            model.IgnoredColumns.Folder = definitions[3].Width;
+            model.IgnoredColumns.Kind = definitions[5].Width;
+            model.IgnoredColumns.Status = definitions[7].Width;
+            return;
+        }
         var isImport = header == ImportColumnHeader;
         if (!isImport && header != ArchiveColumnHeader) return;
 
@@ -90,6 +118,26 @@ public partial class GogArchiveInventoryView : Window
     {
         if (sender is not GogArchiveInventoryViewModel model)
             return;
+        if (e.PropertyName == nameof(GogArchiveInventoryViewModel.SelectedArchiveTab))
+        {
+            if (model.IsIgnoredPage)
+            {
+                _ignoredReturnOffset = (ArchiveProductList.Scroll as ScrollViewer)?.Offset;
+                _ignoredReturnDetails = ArchiveDetailsScroll.Offset;
+            }
+            else if (model.IsArchiveHome && _ignoredReturnOffset is { } offset)
+            {
+                var details = _ignoredReturnDetails;
+                _ignoredReturnOffset = null;
+                _ignoredReturnDetails = null;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!model.IsArchiveHome) return;
+                    if (ArchiveProductList.Scroll is ScrollViewer scroll) scroll.Offset = offset;
+                    if (details is { } detailOffset) ArchiveDetailsScroll.Offset = detailOffset;
+                }, DispatcherPriority.Loaded);
+            }
+        }
         if (e.PropertyName == nameof(GogArchiveInventoryViewModel.SelectedGameArchiveRow))
         {
             var product = model.SelectedGameArchiveRow?.Key;

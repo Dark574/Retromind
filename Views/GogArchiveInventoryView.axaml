@@ -37,8 +37,12 @@
                             </DataTemplate>
                         </ContentControl.ContentTemplate>
                     </ContentControl>
-                    <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding ReviewArchiveFinding}"
-                            IsVisible="{Binding CanReviewUnassignedArchive}" />
+                    <WrapPanel ItemSpacing="6" LineSpacing="4">
+                        <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding ReviewArchiveFinding}"
+                                IsVisible="{Binding CanReviewUnassignedArchive}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.IgnoredAdd}" Command="{Binding IgnoreArchiveFinding}"
+                                IsVisible="{Binding CanIgnoreArchiveFinding}" />
+                    </WrapPanel>
                     <TextBlock Text="{x:Static p:GogArchiveStrings.ArchiveWideIssues}" FontWeight="SemiBold"
                                IsVisible="{Binding HasArchiveProblems}" />
                     <ListBox ItemsSource="{Binding ArchiveProblems}" MaxHeight="102" IsVisible="{Binding HasArchiveProblems}">
@@ -176,8 +180,12 @@
                 </Grid>
                 <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding ShowInitialArchiveLoading}" />
                 <WrapPanel ItemSpacing="12" LineSpacing="3">
-                    <TextBlock Text="{Binding ArchiveSummary}" FontWeight="SemiBold" ToolTip.Tip="{Binding ArchiveTotals}" />
-                    <TextBlock Text="{Binding LastSuccessfulLocalCheck}" Opacity="0.75"
+                    <TextBlock Text="{Binding ArchiveSummary}" FontWeight="SemiBold" ToolTip.Tip="{Binding ArchiveTotals}" VerticalAlignment="Center" />
+                    <Button Command="{Binding OpenIgnoredInventory}" ToolTip.Tip="{x:Static p:GogArchiveStrings.IgnoredCounterTip}"
+                            Background="Transparent" BorderThickness="0" Padding="4,2" MinHeight="0">
+                        <TextBlock Text="{Binding IgnoredCounter}" TextDecorations="Underline" />
+                    </Button>
+                    <TextBlock Text="{Binding LastSuccessfulLocalCheck}" Opacity="0.75" VerticalAlignment="Center"
                                IsVisible="{Binding LastSuccessfulLocalCheck, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </WrapPanel>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
@@ -386,6 +394,8 @@
                                         <WrapPanel ItemSpacing="6" LineSpacing="4">
                                             <Button Content="{x:Static p:GogArchiveStrings.OpenImport}" Command="{Binding ReviewProductFinding}"
                                                     IsVisible="{Binding SelectedNeedsImport}" />
+                                            <Button Content="{x:Static p:GogArchiveStrings.IgnoredAdd}" Command="{Binding IgnoreProductFinding}"
+                                                    IsVisible="{Binding CanIgnoreProductFinding}" />
                                             <Button Content="{x:Static p:GogArchiveStrings.VerifySelectedSet}" Command="{Binding VerifySelectedInstaller}"
                                                     IsVisible="{Binding SelectedCanVerify}" />
                                             <Button Content="{x:Static p:GogArchiveStrings.CheckInstallerIntegrity}" Command="{Binding InvestigateInstaller}"
@@ -667,6 +677,104 @@
                     </Grid>
                 </Grid>
             </Grid>
+        </Grid>
+        <Grid Grid.Row="2" IsVisible="{Binding IsIgnoredPage}" RowDefinitions="Auto,*,Auto" RowSpacing="8" Margin="0,8,0,0">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{x:Static p:GogArchiveStrings.IgnoredTitle}" FontSize="20" FontWeight="SemiBold" />
+                <TextBlock Text="{x:Static p:GogArchiveStrings.IgnoredExplanation}" TextWrapping="Wrap" />
+                <WrapPanel ItemSpacing="10" LineSpacing="5" IsEnabled="{Binding !IsTargetLocked}">
+                    <views:ArchiveSearchBox Text="{Binding IgnoredSearch}" PlaceholderText="{x:Static p:GogArchiveStrings.IgnoredSearch}" Width="300" />
+                    <CheckBox Content="{x:Static p:GogArchiveStrings.IgnoredMissingOnly}" IsChecked="{Binding MissingIgnoresOnly}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.IgnoredRefresh}" Command="{Binding RefreshIgnoredInventory}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding IgnoredSummary}" TextWrapping="Wrap" FontWeight="SemiBold" ToolTip.Tip="{x:Static p:GogArchiveStrings.IgnoredSizeTip}" />
+                <TextBlock Text="{Binding IgnoredStatus}" TextWrapping="Wrap"
+                           IsVisible="{Binding IgnoredStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+            <ScrollViewer x:Name="IgnoredTableScroll" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" AllowAutoHide="False">
+                <Grid x:Name="IgnoredTable" Width="1040" HorizontalAlignment="Left" RowDefinitions="Auto,*">
+                    <Grid x:Name="IgnoredColumnHeader" Margin="5,0,16,5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="31" />
+                            <ColumnDefinition Width="{Binding IgnoredColumns.Installer}" MinWidth="100" />
+                            <ColumnDefinition Width="7" />
+                            <ColumnDefinition Width="{Binding IgnoredColumns.Folder}" MinWidth="85" />
+                            <ColumnDefinition Width="7" />
+                            <ColumnDefinition Width="{Binding IgnoredColumns.Kind}" MinWidth="85" />
+                            <ColumnDefinition Width="7" />
+                            <ColumnDefinition Width="{Binding IgnoredColumns.Status}" MinWidth="95" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="1" Content="{Binding IgnoredNameHeader}" Command="{Binding SortIgnored}" CommandParameter="Name"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" />
+                        <Button Grid.Column="3" Content="{Binding IgnoredFolderHeader}" Command="{Binding SortIgnored}" CommandParameter="Folder"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" />
+                        <Button Grid.Column="5" Content="{Binding IgnoredSizeHeader}" Command="{Binding SortIgnored}" CommandParameter="Size"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" />
+                        <Button Grid.Column="7" Content="{Binding IgnoredStateHeader}" Command="{Binding SortIgnored}" CommandParameter="State"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" />
+                        <GridSplitter Grid.Column="2" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                        <GridSplitter Grid.Column="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                        <GridSplitter Grid.Column="6" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                    </Grid>
+                    <ListBox x:Name="IgnoredFileList" Grid.Row="1" ItemsSource="{Binding VisibleIgnoredRows}" SelectionMode="Multiple"
+                             IsEnabled="{Binding !IsTargetLocked}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.Styles>
+                            <Style Selector="ListBoxItem" x:DataType="vm:GogArchiveInventoryViewModel+IgnoredRow">
+                                <Setter Property="Padding" Value="4,3" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="IsSelected" Value="{Binding Marked, Mode=TwoWay}" />
+                            </Style>
+                        </ListBox.Styles>
+                        <ListBox.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="{x:Static p:GogArchiveStrings.IgnoredRelease}" Command="{Binding ReleaseIgnoredSelection}" />
+                                <MenuItem Header="{x:Static p:GogArchiveStrings.IgnoredOpenFolder}" Command="{Binding OpenIgnoredFolder}" />
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:GogArchiveInventoryViewModel+IgnoredRow">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="31" />
+                                        <ColumnDefinition Width="{Binding Columns.Installer}" MinWidth="100" />
+                                        <ColumnDefinition Width="7" />
+                                        <ColumnDefinition Width="{Binding Columns.Folder}" MinWidth="85" />
+                                        <ColumnDefinition Width="7" />
+                                        <ColumnDefinition Width="{Binding Columns.Kind}" MinWidth="85" />
+                                        <ColumnDefinition Width="7" />
+                                        <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="95" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{Binding Marked, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"
+                                              Padding="0" MinWidth="0" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}"
+                                               TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4,0">
+                                        <ToolTip.Tip><TextBlock Text="{Binding Paths}" TextWrapping="Wrap" MaxWidth="680" /></ToolTip.Tip>
+                                    </TextBlock>
+                                    <TextBlock Grid.Column="3" Text="{Binding Folder}"
+                                               TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4,0">
+                                        <ToolTip.Tip><TextBlock Text="{Binding Paths}" TextWrapping="Wrap" MaxWidth="680" /></ToolTip.Tip>
+                                    </TextBlock>
+                                    <TextBlock Grid.Column="5" Text="{Binding Size}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="4,0" />
+                                    <TextBlock Grid.Column="7" Text="{Binding State}"
+                                               TextWrapping="Wrap" VerticalAlignment="Center" Margin="4,0">
+                                        <ToolTip.Tip><TextBlock Text="{Binding Details}" TextWrapping="Wrap" MaxWidth="680" /></ToolTip.Tip>
+                                    </TextBlock>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </ScrollViewer>
+            <StackPanel Grid.Row="2" Spacing="6">
+                <TextBlock Text="{Binding IgnoredSelectionSummary}" TextWrapping="Wrap" ToolTip.Tip="{x:Static p:GogArchiveStrings.IgnoredSizeTip}"
+                           IsVisible="{Binding IgnoredSelectionSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <WrapPanel ItemSpacing="8" LineSpacing="5">
+                    <Button Content="{x:Static p:GogArchiveStrings.IgnoredAllVisible}" Command="{Binding SelectAllIgnored}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.IgnoredClearSelection}" Command="{Binding ClearIgnoredSelection}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.IgnoredRelease}" Command="{Binding ReleaseIgnoredSelection}" />
+                    <Button Content="{x:Static p:GogArchiveStrings.IgnoredOpenFolder}" Command="{Binding OpenIgnoredFolder}" />
+                </WrapPanel>
+            </StackPanel>
         </Grid>
         <Grid Grid.Row="2" IsVisible="{Binding IsImportPage}" Margin="0,8,0,0" RowDefinitions="Auto,*,Auto" RowSpacing="8">
             <WrapPanel ItemSpacing="8" LineSpacing="6">
