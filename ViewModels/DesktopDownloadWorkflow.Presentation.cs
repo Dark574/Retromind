@@ -205,6 +205,7 @@ internal sealed partial class DesktopDownloadWorkflow
                 _ = model.RefreshItchArchiveAsync(gameId);
         });
         if (itch != null) itch.ArchiveChanged += RefreshItch;
+        manager.ItchArchiveRetired += RefreshItch;
         void ItchAccountChanged() => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gameArchiveWindow, dialog))
@@ -261,6 +262,7 @@ internal sealed partial class DesktopDownloadWorkflow
                 return;
             _gameArchiveWindow = null;
             if (itch != null) itch.ArchiveChanged -= RefreshItch;
+            manager.ItchArchiveRetired -= RefreshItch;
             if (itch?.UpdateProvider is { } accountProvider) accountProvider.AccountChanged -= ItchAccountChanged;
             gogDownloads.ArchivePublished -= RefreshPublished;
             _archiveHealth.ArchiveChecked -= RefreshLocalCheck;

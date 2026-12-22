@@ -1016,6 +1016,16 @@
                                 <TextBlock Text="{x:Static p:GogArchiveStrings.CleanupSafety}" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
+                        <Border Classes="section">
+                            <StackPanel Spacing="8">
+                                <TextBlock FontWeight="SemiBold" Text="{x:Static p:GameArchiveStrings.ItchCleanupTitle}" />
+                                <CheckBox IsEnabled="{Binding CanConfigureItchCleanup}" IsChecked="{Binding AutomaticItchCleanupEnabled, Mode=OneWay}"
+                                          Command="{Binding ToggleItchCleanupCommand}">
+                                    <TextBlock Text="{x:Static p:GameArchiveStrings.ItchCleanupRemove}" TextWrapping="Wrap" />
+                                </CheckBox>
+                                <TextBlock Text="{x:Static p:GameArchiveStrings.ItchCleanupSafety}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

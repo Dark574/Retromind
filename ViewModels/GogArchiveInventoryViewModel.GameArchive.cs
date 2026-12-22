@@ -155,6 +155,27 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand DownloadItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand ImportItchArchive { get; private set; } = null!;
     public bool IsManualItchPackage => SelectedItchPackage?.Entry.Receipt.Origin == ItchArchiveOrigin.Manual;
+    public string ItchCleanupHint
+    {
+        get
+        {
+            if (SelectedItchPackage is not { Entry: var entry } || SelectedGameArchiveRow?.Historical != false) return string.Empty;
+            if (entry.Receipt.Origin == ItchArchiveOrigin.Manual)
+                return GameArchiveStrings.Get("ItchCleanup.Manual", "This package was added manually.");
+            if (_settings().ConfirmedItchCleanupConsent == null) return string.Empty;
+            if (entry.Catalog?.Manifest.Cleanup?.Values.Any(pending => pending.Previous == entry.Receipt.Generation) == true)
+                return string.IsNullOrEmpty(RemovalHint) ? GameArchiveStrings.Get("ItchCleanup.Pending", "This package is waiting for safe removal.") : string.Empty;
+            var variant = ItchArchiveVariant.From(entry);
+            var siblings = SelectedItchPackages.Select(package => package.Entry).Where(other => other.Receipt.Generation != entry.Receipt.Generation &&
+                ItchArchiveVariant.From(other) == variant).ToArray();
+            if (siblings.Any(other => entry.Receipt.Origin != ItchArchiveOrigin.Wharf ||
+                ItchArchiveUpdate.Compare(entry, new(other.Observation?.BuildId ?? other.Receipt.BuildId,
+                    other.Observation?.Evidence.Offer ?? other.Receipt.Evidence.Offer, null)).Reason is
+                    ItchArchiveUpdateReason.UnknownBuildOrder or ItchArchiveUpdateReason.ConflictingBuild or ItchArchiveUpdateReason.NewBuildVersionConflict))
+                return GameArchiveStrings.Get("ItchCleanup.Unclear", "These versions are kept because the version order is uncertain.");
+            return string.Empty;
+        }
+    }
     private string? _itchVersionInput;
     public string? ItchVersionInput
     {
@@ -383,6 +404,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 GameArchiveStrings.Get("Configuration.AvailableShort", "Available") :
                 StoreInstallPathHelper.TryResolveStoredPath(target.Path, out var path) ? path : target.Path ?? "";
             _itchConnected = true;
+            if (!wasConnected && catalog?.Manifest.Cleanup != null) _removalQueue?.RequestItchArchiveCleanup();
             if (result.checks != null)
             {
                 if (checkRevision == _itchChecksRevision)
@@ -440,6 +462,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (_itchTarget != SettingsTarget(_settings()))
             _ = RefreshItchArchiveAsync();
+        else OnPropertyChanged(nameof(ItchCleanupHint));
     }
 
     private void RefreshItchCommands()
@@ -449,6 +472,7 @@ public sealed partial class GogArchiveInventoryViewModel
         ImportItchArchive?.NotifyCanExecuteChanged();
         InstallItchArchive?.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsManualItchPackage));
+        OnPropertyChanged(nameof(ItchCleanupHint));
         EditItchAssociation?.NotifyCanExecuteChanged();
         SaveItchVersion?.NotifyCanExecuteChanged();
         OpenItchArchiveFolder?.NotifyCanExecuteChanged();
@@ -509,14 +533,15 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private GameArchiveRow? BuildItchRow(GameArchiveProductKey key, ItchArchivePackageRow[] group)
     {
-        if (!IncludesSource(GameArchiveSource.Itch) || CleanupFilter?.Key != null || LanguageFilter?.Key != null) return null;
+        if (!IncludesSource(GameArchiveSource.Itch) || CleanupFilter?.Key is not (null or "Multiple") || LanguageFilter?.Key != null) return null;
         var title = group[0].Entry.Receipt.Title;
         var search = TitleSearch.Trim();
         if (!title.Contains(search, StringComparison.CurrentCultureIgnoreCase) && !key.Id.Contains(search, StringComparison.Ordinal))
             return null;
         var itchLocal = LocalStatusFilter?.Key;
         var packages = group.GroupBy(package => ItchArchiveVariant.From(package.Entry))
-            .Where(variant => (PlatformFilter?.Key == null || variant.First().Platform == PlatformFilter.Key) &&
+            .Where(variant => (CleanupFilter?.Key != "Multiple" || variant.Count() > 1) &&
+                (PlatformFilter?.Key == null || variant.First().Platform == PlatformFilter.Key) &&
                 (StatusFilter?.Key == null || variant.First().Update.Status.ToString() == StatusFilter.Key ||
                     StatusFilter.Key == nameof(GogArchiveUpdateStatus.MetadataError) && variant.First().Update.Failure != null) &&
                 (itchLocal == null || ItchLocalState(variant).ToString() == itchLocal))

@@ -419,19 +419,29 @@ public sealed class DesktopItchWorkflowTests
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    public async Task F25_RealArchiveQueuePublishesOnceAndReusesSourceForLibraryInstallation(bool identical, bool alreadyRunning, bool pauseArchive)
+    [InlineData(false, false, false, false, false)]
+    [InlineData(false, false, false, true, false)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(true, false, false, true, false)]
+    [InlineData(false, true, false, false, false)]
+    [InlineData(false, true, false, true, false)]
+    [InlineData(true, true, false, false, false)]
+    [InlineData(true, true, false, true, false)]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(true, true, true, true, false)]
+    [InlineData(false, true, true, true, true)]
+    public async Task F25_F26_RealArchiveQueuePublishesOnceAndReusesSourceForLibraryInstallation(bool identical, bool alreadyRunning, bool pauseArchive, bool automaticRemoval, bool revokeDuringTransfer)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("test.AppImage")), ("APPDIR", null));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var (store, downloadSettings, target) = ItchArchiveStoreTests.Configure(root);
-        var first = await ItchArchiveStoreTests.F24Publish(root, store, downloadSettings, target, "first", "old", 90, 5);
+        var first = automaticRemoval
+            ? await ItchArchiveStoreTests.F26Publish(root, store, downloadSettings, ItchArchiveStoreTests.F26Plan(target, 90, 5, architecture: "amd64", version: "1.3"), "old")
+            : await ItchArchiveStoreTests.F24Publish(root, store, downloadSettings, target, "first", "old", 90, 5);
+        if (automaticRemoval) downloadSettings = store.AllowFutureCleanup(downloadSettings);
         var path = identical ? Path.Combine(first.Directory.Path, Path.GetFileName(first.Receipt.PackagePath)) :
             ItchArchiveStoreTests.CreateZip(root.CreateDirectory("source"), "new", "game.zip");
         var bytes = File.ReadAllBytes(path);
@@ -475,6 +485,13 @@ public sealed class DesktopItchWorkflowTests
             Assert.Equal(0, manager.EnqueueItchArchives([("2", "linux", plan)]));
             var archiveJob = manager.Snapshot().Single(row => row.Job.Kind == DownloadKind.OfflineInstaller).Job;
             if (pauseArchive) Assert.True(manager.Change(archiveJob.Id, DownloadAction.Pause));
+            if (revokeDuringTransfer)
+            {
+                downloadSettings = downloadSettings.ProtectItchPackages();
+                workspace.Settings.Downloads = downloadSettings;
+                manager.UpdateSettings(downloadSettings);
+            }
+            var shouldRemove = automaticRemoval && !revokeDuringTransfer && !identical;
             if (alreadyRunning) release.TrySetResult();
             else
             {
@@ -486,6 +503,7 @@ public sealed class DesktopItchWorkflowTests
                 while (manager.Snapshot().Single(row => row.Job.ItemId == item.Id).Job.State != DownloadState.Completed)
                     await Task.Delay(20, timeout.Token);
                 Assert.Equal(DownloadState.Paused, manager.Snapshot().Single(row => row.Job.Id == archiveJob.Id).Job.State);
+                if (shouldRemove) await WaitForCleanup();
                 Assert.Equal(ItchArchiveUpdateStatus.Current, store.CheckOrder(downloadSettings, plan.Archive!, timeout.Token).Status);
                 Assert.True(manager.Change(archiveJob.Id, DownloadAction.Resume));
             }
@@ -493,17 +511,86 @@ public sealed class DesktopItchWorkflowTests
                 await Task.Delay(20, timeout.Token);
             Assert.All(manager.Snapshot(), row => Assert.Equal(DownloadState.Completed, row.Job.State));
             Assert.Equal(1, transfers);
-            Assert.Equal(identical ? 1 : 2, store.List(downloadSettings).Length);
+            if (shouldRemove) await WaitForCleanup();
+            Assert.Equal(identical || shouldRemove ? 1 : 2, store.List(downloadSettings).Length);
+            Assert.Equal(!shouldRemove, File.Exists(Path.Combine(first.Directory.Path, Path.GetFileName(first.Receipt.PackagePath))));
             Assert.Equal(ItchArchiveUpdateStatus.Current, store.CheckOrder(downloadSettings, plan.Archive!, timeout.Token).Status);
             Assert.Equal(10, ItchUpdateTarget.Capture(item)!.ReadReceipt(root.RootPath)!.Build);
             Assert.Single(node.Items);
         }
         finally { await manager.StopAsync(); manager.Release(); }
+
+        async Task WaitForCleanup()
+        {
+            while (true)
+            {
+                try
+                {
+                    var manifest = store.Browse(downloadSettings);
+                    if (manifest.Cleanup == null && manifest.Packages.Length == 1) return;
+                }
+                catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException) { }
+                await Task.Delay(20, timeout.Token);
+            }
+        }
     }
 
     private sealed class F25DownloadHandler(Func<CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(cancellationToken);
+    }
+
+    [Fact]
+    public async Task F26_CombinedArchiveDownloadRetiresPredecessorBeforeInstallationBegins()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("test.AppImage")), ("APPDIR", null));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var (store, downloadSettings, target) = ItchArchiveStoreTests.Configure(root);
+        var first = await ItchArchiveStoreTests.F26Publish(root, store, downloadSettings,
+            ItchArchiveStoreTests.F26Plan(target, 90, 5, architecture: "amd64", version: "1.3"), "old");
+        downloadSettings = store.AllowFutureCleanup(downloadSettings);
+        var oldPath = Path.Combine(first.Directory.Path, Path.GetFileName(first.Receipt.PackagePath));
+        var bytes = File.ReadAllBytes(ItchArchiveStoreTests.CreateZip(root.CreateDirectory("source"), "new", "game.zip"));
+        using var http = new HttpClient(new F25DownloadHandler(_ => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            { Content = new ByteArrayContent(bytes) })));
+        var upload = ItchArchiveStoreTests.F24Wharf(17, 10, 6);
+        var provider = ItchArchiveStoreTests.F24Provider(root, http, (_, _) => Task.FromResult(ItchArchiveStoreTests.F24Uploads(upload)));
+        var packages = await provider.GetPackagesAsync(2, timeout.Token);
+        var selection = new ItchPackageSelection(packages.AccountId, packages.Session, Assert.Single(packages.Uploads), "linux");
+        var node = new MediaNode("Library");
+        var workspace = CreateWorkspace(new() { Downloads = downloadSettings }, node);
+        var manager = new DownloadManagerService(root.GetPath("State", "downloads.json"), new RecordingErrorService(),
+            TimeProvider.System, itchDataRoot: root.RootPath);
+        var workflow = new DesktopItchWorkflow(workspace, provider, null, manager, new RecordingErrorService());
+        var item = DesktopItchWorkflow.CreateItem(new StoreGameRecord(StoreProviderIds.Itch, "2", "Test game", "Linux", null));
+        node.Items.Add(item);
+        var destination = Path.Combine(root.CreateDirectory("games"), "Game");
+        var installation = ItchDownloadPlan.Create(root.RootPath, selection, null, destination) with
+        {
+            Archive = new(target, "Readable Game", ItchArchiveOffer.From(selection.Upload), Only: false)
+        };
+        var didInstall = false;
+        manager.Start(downloadSettings, (execution, ct) => workflow.ExecuteInstallAsync(item, execution with
+        {
+            BeginInstallation = () =>
+            {
+                Assert.False(File.Exists(oldPath));
+                Assert.Single(store.Browse(downloadSettings).Packages);
+                didInstall = true;
+                return execution.BeginInstallation();
+            }
+        }, ct));
+        try
+        {
+            Assert.True(manager.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Installation, platform: "linux", storeGameId: "2", itch: installation));
+            while (manager.Snapshot().Single().Job.State is not (DownloadState.Completed or DownloadState.Failed))
+                await Task.Delay(20, timeout.Token);
+            Assert.True(didInstall);
+            Assert.Equal(DownloadState.Completed, Assert.Single(manager.Snapshot()).Job.State);
+            Assert.Equal(10, ItchUpdateTarget.Capture(item)!.ReadReceipt(root.RootPath)!.Build);
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
     }
 
     [Fact]

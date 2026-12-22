@@ -13,6 +13,24 @@ namespace Retromind.Tests.ViewModels;
 public sealed class DesktopSettingsWorkflowTests
 {
     [Fact]
+    public async Task F26_RestoredOrIncompleteSettingsCannotReviveItchConsent()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        var (store, initial, _) = Retromind.Tests.Services.Stores.Itch.ItchArchiveStoreTests.Configure(temp);
+        var authorized = store.AllowFutureCleanup(initial);
+        Assert.NotNull(authorized.ConfirmedItchCleanupConsent);
+        var service = new SettingsService();
+        await service.SaveAsync(new AppSettings { Downloads = authorized });
+        Assert.Equal(authorized.ConfirmedItchCleanupConsent, (await service.LoadAsync()).Downloads.ConfirmedItchCleanupConsent);
+        await service.RestoreJsonAsync(System.Text.Json.JsonSerializer.Serialize(new AppSettings { Downloads = authorized }));
+        Assert.Null((await service.LoadAsync()).Downloads.ConfirmedItchCleanupConsent);
+        var incomplete = authorized with { ItchCleanupApproval = authorized.ItchCleanupApproval! with { Inode = 0 } };
+        await service.SaveAsync(new AppSettings { Downloads = incomplete });
+        Assert.Null((await service.LoadAsync()).Downloads.ConfirmedItchCleanupConsent);
+    }
+
+    [Fact]
     public async Task RestoringSettingsClearsTheImportedInstallerCleanupPermission()
     {
         using var temp = new TemporaryDirectory();

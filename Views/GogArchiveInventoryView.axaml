@@ -633,6 +633,8 @@
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
+                                <TextBlock Text="{Binding ItchCleanupHint}" TextWrapping="Wrap" Opacity="0.8"
+                                           IsVisible="{Binding ItchCleanupHint, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}" />
                                 <StackPanel Spacing="3" IsVisible="{Binding SelectedItchPackage, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <TextBlock Text="{x:Static p:GameArchiveStrings.EditVersion}" FontWeight="SemiBold" />
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">

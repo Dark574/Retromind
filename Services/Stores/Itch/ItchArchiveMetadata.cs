@@ -52,7 +52,8 @@ internal sealed record ItchArchiveOrder(ItchArchiveTarget Target, string Title, 
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveAssociation? Association = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ManualVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveCheck? Update = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchPackageTransfer.PartialIdentity? Validator = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchPackageTransfer.PartialIdentity? Validator = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchCleanupAuthorization? Cleanup = null)
 {
     internal ItchPackageTransfer.PartialIdentity? SourceValidator => Update?.Offer?.Validator ?? Validator;
     internal bool IsValid => Target?.IsValid == true && Title != null && ItchArchiveMetadata.Label(Title) == Title && Offer?.IsValid == true &&
@@ -62,7 +63,28 @@ internal sealed record ItchArchiveOrder(ItchArchiveTarget Target, string Title, 
             ItchPackageTransfer.IsValidHash(Validator.Resource) && ItchPackageTransfer.IsValidHash(Validator.Validator)) &&
         (Update == null || Only && !Import && Update.IsValid && Update.Failure == null && Update.Offer?.Metadata == Offer &&
             Update.Variant.Origin is ItchArchiveOrigin.Classic or ItchArchiveOrigin.Wharf &&
-            ItchArchiveMetadata.ProviderId(Update.Variant.Product) == Update.Variant.Game);
+            ItchArchiveMetadata.ProviderId(Update.Variant.Product) == Update.Variant.Game) &&
+        (Cleanup == null || !Import && Cleanup.IsValid && (Update == null ? Cleanup.Basis != null : Cleanup.Basis == null &&
+            Update.Variant.Origin == ItchArchiveOrigin.Wharf));
+}
+
+// The update check already carries the generation's observation hash. Only
+// individually selected downloads need the additional hash in the queue.
+internal sealed record ItchCleanupAuthorization(
+    [property: JsonPropertyName("c")] Guid Consent,
+    [property: JsonPropertyName("p")] Guid Previous,
+    [property: JsonPropertyName("b"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Basis = null)
+{
+    internal bool IsValid => Consent != Guid.Empty && Previous != Guid.Empty && (Basis == null || ItchPackageTransfer.IsValidHash(Basis));
+}
+
+// Keyed by the newly published generation. This is outstanding work only;
+// the shared removal journal takes over the actual file transaction.
+internal sealed record ItchPendingCleanup(Guid Consent, Guid Previous, string Basis,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PreviousBuildNumber = null)
+{
+    internal bool IsValid => Consent != Guid.Empty && Previous != Guid.Empty && ItchPackageTransfer.IsValidHash(Basis) &&
+        PreviousBuildNumber is null or > 0;
 }
 
 internal enum ItchArchiveOrigin { Classic, Wharf, External, Manual }
@@ -133,7 +155,8 @@ internal sealed record ItchArchiveManifest(int Version, Guid Archive, ItchArchiv
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CompletedRemoval = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveAssociation>? Associations = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, string?>? VersionOverrides = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveObservation>? Observations = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveObservation>? Observations = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchPendingCleanup>? Cleanup = null);
 
 internal static class ItchArchiveMetadata
 {

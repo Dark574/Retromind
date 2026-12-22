@@ -56,7 +56,7 @@ public sealed partial class GogArchiveInventoryViewModel
         AllFilter("Cleanup.All", "All installer sets"),
         new("Candidates", GogArchiveStrings.Get("Cleanup.Candidates", "GOG: superseded installers")),
         new("Attention", GogArchiveStrings.Get("Cleanup.Attention", "GOG: review cleanup")),
-        new("Multiple", GogArchiveStrings.Get("Cleanup.Multiple", "GOG: multiple generations"))
+        new("Multiple", GogArchiveStrings.Get("Cleanup.Multiple", "Multiple generations"))
     ];
 
     public OverviewFilter? CleanupFilter

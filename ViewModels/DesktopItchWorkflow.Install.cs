@@ -631,6 +631,7 @@ internal sealed partial class DesktopItchWorkflow
         var proof = archive == null ? null : await Task.Run(() => ItchInstallation.ReadPackage(work), ct);
         if (archive != null && await Task.Run(() => archive.RecoverAsync(execution.Job, execution.Settings, ct, publishedProof: proof), ct) is { } recovered)
         {
+            if (recovered.CleanupPending) await downloads.FinishItchArchivePublicationAsync(execution.Job.Id);
             ArchiveChanged?.Invoke(recovered.Receipt.ProductKey);
             var expected = recovered.Receipt.Package;
             var metadata = proof != null && proof.Sha256 == expected.Sha256 && proof.Length == expected.Length ? proof : expected;
@@ -726,6 +727,7 @@ internal sealed partial class DesktopItchWorkflow
                                     });
                             }, ct);
                             package = package with { DisplayVersion = publication.ManualVersion, ArchiveGeneration = publication.Receipt.Generation };
+                            if (publication.CleanupPending) await downloads.FinishItchArchivePublicationAsync(execution.Job.Id);
                             ArchiveChanged?.Invoke(publication.Receipt.ProductKey);
                         }
                     }
@@ -738,6 +740,7 @@ internal sealed partial class DesktopItchWorkflow
                 return (input, package);
             }
             var published = await Task.Run(() => archive.PublishAsync(execution.Job, input, package, execution.Settings, ct), ct);
+            if (published.CleanupPending) await downloads.FinishItchArchivePublicationAsync(execution.Job.Id);
             package = package with { DisplayVersion = published.ManualVersion, ArchiveGeneration = published.Receipt.Generation };
             await Task.Run(() => ItchPackageTransfer.WriteRecord(work, Path.Combine(work.Path, "package.json"), package, ItchPackageTransfer.MaxPackageRecordBytes), ct);
             ArchiveChanged?.Invoke(published.Receipt.ProductKey);

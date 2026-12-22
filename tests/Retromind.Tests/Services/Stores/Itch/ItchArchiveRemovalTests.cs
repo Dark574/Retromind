@@ -292,12 +292,15 @@ public sealed partial class ItchArchiveStoreTests
     {
         var settings = JsonSerializer.Deserialize<DownloadSettings>(File.ReadAllText(Path.Combine(profile, "removal-settings.json")))!;
         var store = new ItchArchiveStore(profile);
-        var entry = Assert.Single(store.List(settings));
+        var entries = store.List(settings);
+        var cleanup = store.Browse(settings).Cleanup;
+        (Guid Successor, ItchPendingCleanup Pending)? automatic = cleanup == null ? null : (cleanup.Single().Key, cleanup.Single().Value);
+        var entry = automatic is { } pending ? entries.Single(candidate => candidate.Receipt.Generation == pending.Pending.Previous) : Assert.Single(entries);
         await using var q = new RemovalQueue(profile, settings);
         var plan = await store.PrepareRemovalAsync(settings, entry, q.Manager);
         Assert.Equal(None, plan.Block);
         await store.RemoveAsync(settings, entry, plan, q.Manager, () => true, (step, _) =>
-        { if (step.ToString() == boundary) Environment.Exit(76); });
+        { if (step.ToString() == boundary) Environment.Exit(76); }, automatic: automatic);
         return 2;
     }
 

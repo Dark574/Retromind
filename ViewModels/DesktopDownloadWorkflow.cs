@@ -86,6 +86,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
         gogDownloads.StagingReceiptReplacing = manager.PrepareGogStagingReceipt;
         gogDownloads.StagingArchiveConfirmed = manager.ConfirmPendingStagingArchive;
+        manager.ItchArchiveRetired += OnItchArchiveChanged;
         manager.Start(settings, ExecuteAsync, AllItems().Where(IsExcluded).Select(item => item.Id),
             archiveHandoff: async (selection, completed, current, stagingReceiptReplacing) =>
             {
@@ -192,6 +193,7 @@ internal sealed partial class DesktopDownloadWorkflow(
     {
         _running = false;
         if (itch != null) itch.ArchiveChanged -= OnItchArchiveChanged;
+        manager.ItchArchiveRetired -= OnItchArchiveChanged;
         if (itch?.UpdateProvider is { } provider) provider.AccountChanged -= OnItchAccountChanged;
         if (gogArchive != null)
         {

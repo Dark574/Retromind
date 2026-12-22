@@ -32,6 +32,7 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long? Uplo
                              (Archive == null || Archive.IsValid && SharedStagingOnly && (Replacement == null || Replacement.RetainedFiles) &&
                                 (!Archive.Import || Archive.Only && LocalSource != null) &&
                                 (Archive.Validator == null || BuildId == null && LocalSource == null && !ExternalDownload) &&
+                                (Archive.Cleanup == null || BuildId > 0 && LocalSource == null && !ExternalDownload) &&
                                 (Archive.Update == null || Archive.Update.Variant.Upload == UploadId && Archive.Update.Offer?.Build == BuildId && LocalSource == null && !ExternalDownload) &&
                                 (Archive.Association == null || Archive.Association.UploadId == UploadId && Archive.Association.BuildId == BuildId)) &&
                              (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId)) &&

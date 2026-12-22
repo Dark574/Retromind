@@ -33,6 +33,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     internal sealed record Published(StoreDirectoryDeletionHelper.DirectoryIdentity Directory, ItchArchiveReceipt Receipt)
     {
         internal string? ManualVersion { get; init; } = Receipt.ManualVersion;
+        internal bool CleanupPending { get; init; }
         internal ItchPackageFile OpenPackage() => ItchPackageFile.Open(Directory, Path.GetFileName(Receipt.PackagePath), manual: true);
     }
 
@@ -99,6 +100,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     internal ItchArchiveManifest Browse(DownloadSettings settings)
     {
         var (directory, target) = ReadTarget(settings);
+        using var lease = ReaderLease(directory, exclusive: false);
         return ReadManifest(directory, target.Id, initialize: false, allowRemoval: true);
     }
 
@@ -123,9 +125,9 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             if (!MatchesJob(registered, job, product))
                 throw new ItchException(ItchFailure.ArchiveChanged);
             var (located, verified) = await VerifyPublishedSourceAsync(root, manifest, registered, ct).ConfigureAwait(false);
-            Register(root, order, manifest, registered, settings, new(verified, located.Directory.Entry));
+            var registeredManifest = Register(root, order, manifest, registered, settings, new(verified, located.Directory.Entry));
             if (registered.ReadablePath) ClearReservation(root, job.Id, registered);
-            return located with { ManualVersion = VersionFor(manifest, registered) };
+            return located with { ManualVersion = VersionFor(manifest, registered), CleanupPending = registeredManifest.Cleanup != null };
         }
         // A combined job may have reused a prior generation. Its existing staging proof
         // records that successful handoff so resume does not need another provider session.
@@ -138,8 +140,8 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             entry.Sha256 == publishedProof.Sha256 && entry.Length == publishedProof.Length) is { } duplicate)
         {
             var (source, verified) = await VerifyPublishedSourceAsync(root, manifest, duplicate, ct).ConfigureAwait(false);
-            Register(root, order, manifest, duplicate, settings, new(verified, source.Directory.Entry));
-            return source with { ManualVersion = VersionFor(manifest, duplicate) };
+            var registeredManifest = Register(root, order, manifest, duplicate, settings, new(verified, source.Directory.Entry));
+            return source with { ManualVersion = VersionFor(manifest, duplicate), CleanupPending = registeredManifest.Cleanup != null };
         }
         if (ReadReservation(root, job, product) is { } reservation)
         {
@@ -150,9 +152,9 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
                 if (ReadReceipt(finalDirectory, job, product) != reservedReceipt)
                     throw new ItchException(ItchFailure.ArchiveChanged);
                 var verified = await VerifyPackageAsync(finalDirectory, reservedReceipt, ct).ConfigureAwait(false);
-                Register(root, order, manifest, reservedReceipt, settings, new(verified, finalDirectory.Entry));
+                var registeredManifest = Register(root, order, manifest, reservedReceipt, settings, new(verified, finalDirectory.Entry));
                 ClearReservation(root, job.Id, reservedReceipt);
-                return new(finalDirectory, reservedReceipt);
+                return new(finalDirectory, reservedReceipt) { CleanupPending = registeredManifest.Cleanup != null };
             }
             if (OpenGeneration(root, Pending(job.Id)) is not { } staged ||
                 Read<ItchArchiveReceipt>(staged, ReceiptName) == null)
@@ -171,8 +173,8 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         {
             var entry = ReadReceipt(final, job, product);
             var verified = await VerifyPackageAsync(final, entry, ct).ConfigureAwait(false);
-            Register(root, order, manifest, entry, settings, new(verified, final.Entry));
-            return new(final, entry);
+            var registeredManifest = Register(root, order, manifest, entry, settings, new(verified, final.Entry));
+            return new(final, entry) { CleanupPending = registeredManifest.Cleanup != null };
         }
         if (manifest.Packages.Any(entry => entry.Generation == job.Id))
             throw new ItchException(ItchFailure.ArchiveChanged);
@@ -218,7 +220,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
                     entry.Receipt.Length == package.Length && ItchArchiveUpdate.Compare(entry, offered).Status == ItchArchiveUpdateStatus.Current);
                 if (covered == null) throw new ItchException(ItchFailure.ArchiveChanged);
                 var (publication, _) = await VerifyPublishedSourceAsync(root, manifest, covered.Receipt, ct).ConfigureAwait(false);
-                return publication with { ManualVersion = VersionFor(manifest, covered.Receipt) };
+                return publication with { ManualVersion = VersionFor(manifest, covered.Receipt), CleanupPending = manifest.Cleanup != null };
             }
             if (!decision.CanDownload) throw new ItchException(ItchFailure.ArchiveChanged);
         }
@@ -300,7 +302,9 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         using var parent = new DirectoryHandle(game.Path, game.Entry);
         pending.Verify();
         var name = GenerationName(receipt);
-        var serialized = SerializeManifest(RegisteredManifest(manifest, receipt, new(verified, pending.Entry)));
+        var binding = new ItchArchiveFileBinding(verified, pending.Entry);
+        var updated = WithCleanupPublication(manifest, RegisteredManifest(manifest, receipt, binding), order, receipt, settings, null);
+        var serialized = SerializeManifest(updated);
         if (receipt.ReadablePath)
         {
             using var staging = new DirectoryHandle(root.Path, root.Entry);
@@ -311,14 +315,14 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         else parent.PublishNewDirectory(Pending(job.Id), pending.Entry, name);
         parent.Flush();
         afterPublish?.Invoke();
-        Register(root, order, manifest, receipt, settings, new(verified, pending.Entry), serialized: serialized);
+        Register(root, order, manifest, receipt, settings, binding, prepared: updated, serialized: serialized);
         if (receipt.ReadablePath) ClearReservation(root, job.Id, receipt);
-        return new(new(Path.Combine(game.Path, name), pending.Entry), receipt);
+        return new(new(Path.Combine(game.Path, name), pending.Entry), receipt) { CleanupPending = updated.Cleanup != null };
     }
 
-    private void Register(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveOrder order,
+    private ItchArchiveManifest Register(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveOrder order,
         ItchArchiveManifest manifest, ItchArchiveReceipt receipt, DownloadSettings settings, ItchArchiveFileBinding binding,
-        ItchArchiveObservation? observation = null, byte[]? serialized = null)
+        ItchArchiveObservation? observation = null, ItchArchiveManifest? prepared = null, byte[]? serialized = null)
     {
         VerifyRoot(root, order.Target, settings);
         var located = Locate(root, receipt);
@@ -331,17 +335,20 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             if (prior != receipt)
                 throw new ItchException(ItchFailure.ArchiveChanged);
             if (manifest.FileBindings?.GetValueOrDefault(receipt.Generation) == binding &&
-                (observation == null || manifest.Observations?.GetValueOrDefault(receipt.Generation) == observation)) return;
+                (observation == null || manifest.Observations?.GetValueOrDefault(receipt.Generation) == observation) &&
+                (observation == null || manifest.Cleanup == null)) return manifest;
         }
         EnsureManifestCapacity(manifest, receipt);
-        var updated = RegisteredManifest(manifest, receipt, binding);
+        var updated = prepared ?? RegisteredManifest(manifest, receipt, binding);
         if (observation != null)
         {
             var observations = manifest.Observations == null ? new Dictionary<Guid, ItchArchiveObservation>() : new(manifest.Observations);
             observations[receipt.Generation] = observation;
             updated = updated with { Observations = observations };
         }
+        if (prepared == null) updated = WithCleanupPublication(manifest, updated, order, receipt, settings, observation);
         WriteManifest(root, updated, serialized);
+        return updated;
     }
 
     private static ItchArchiveManifest RegisteredManifest(ItchArchiveManifest manifest, ItchArchiveReceipt receipt, ItchArchiveFileBinding binding)
@@ -566,6 +573,11 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
                 receipt.Origin == ItchArchiveOrigin.Manual || pair.Value == null || pair.Value.BuildId is <= 0 ||
                 (receipt.Origin == ItchArchiveOrigin.Wharf) != (pair.Value.BuildId != null) ||
                 pair.Value.Evidence?.IsValid(receipt.Length) != true) == true)
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        if (manifest.Cleanup?.Any(pair => pair.Value?.IsValid != true || pair.Key == pair.Value.Previous ||
+                !indexed.TryGetValue(pair.Key, out var next) || next.Origin != ItchArchiveOrigin.Wharf ||
+                !indexed.TryGetValue(pair.Value.Previous, out var old) || old.Origin != ItchArchiveOrigin.Wharf) == true ||
+            manifest.Version < ManifestVersion && manifest.Cleanup != null)
             throw new ItchException(ItchFailure.ArchiveChanged);
         var journal = new ArchiveManifestJournal(handle, JournalJson);
         try

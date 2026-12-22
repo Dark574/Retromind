@@ -166,6 +166,7 @@ public sealed partial class GogArchiveInventoryViewModel
         OnPropertyChanged(nameof(ShowsInstallerRemoval));
         OnPropertyChanged(nameof(RemovalLabel));
         OnPropertyChanged(nameof(RemovalHint));
+        OnPropertyChanged(nameof(ItchCleanupHint));
         RemoveReviewedInstaller.NotifyCanExecuteChanged();
     }
 

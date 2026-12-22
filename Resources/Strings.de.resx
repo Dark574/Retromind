@@ -5586,7 +5586,7 @@ Zielordner
     <value>Ermittelt: {0:N0} Byte</value>
   </data>
   <data name="GogArchive.ClearSearch" xml:space="preserve"><value>Suche löschen</value></data>
-  <data name="GogArchive.Cleanup.Multiple" xml:space="preserve"><value>GOG: mehrere Generationen</value></data>
+  <data name="GogArchive.Cleanup.Multiple" xml:space="preserve"><value>Mehrere Generationen</value></data>
   <data name="Downloads.LibrarySelection" xml:space="preserve"><value>Bibliotheksauswahl beim Öffnen · {0}</value></data>
   <data name="Downloads.Gog.ComponentIssues" xml:space="preserve"><value>Bestandteilfehler …</value></data>
   <data name="GogArchive.Presentation.DifferentOffer" xml:space="preserve"><value>Weicht vom aktuellen GOG-Angebot ab</value></data>
@@ -5862,4 +5862,12 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   <data name="GameArchive.ItchUpdates.Alternatives" xml:space="preserve"><value>{0:N0} andere Uploads für diese Plattform werden angeboten. Wähle ein geeignetes Paket bewusst aus.</value></data>
   <data name="GameArchive.ItchUpdates.RetryAfter" xml:space="preserve"><value>Erneuter Versuch ab {0:g}</value></data>
   <data name="GameArchive.ItchUpdates.SearchProduct" xml:space="preserve"><value>Nach itch.io-Updates suchen</value></data>
+  <data name="GameArchive.ItchCleanup.Remove" xml:space="preserve"><value>Ersetzte itch.io-Pakete nach erfolgreicher Archivierung automatisch entfernen</value></data>
+  <data name="GameArchive.ItchCleanup.Safety" xml:space="preserve"><value>Ältere Pakete werden nur entfernt, wenn eine neuere Veröffentlichung eindeutig nachgewiesen wurde.</value></data>
+  <data name="GameArchive.ItchCleanup.Confirm" xml:space="preserve"><value>Eindeutig ersetzte itch.io-Pakete nach zukünftigen erfolgreichen Archivdownloads dauerhaft entfernen?</value></data>
+  <data name="GameArchive.ItchCleanup.Unavailable" xml:space="preserve"><value>Bestätige das Archiv, bevor du die automatische Entfernung aktivierst.</value></data>
+  <data name="GameArchive.ItchCleanup.Manual" xml:space="preserve"><value>Dieses Paket wurde manuell hinzugefügt.</value></data>
+  <data name="GameArchive.ItchCleanup.Pending" xml:space="preserve"><value>Dieses Paket wartet auf die sichere Entfernung.</value></data>
+  <data name="GameArchive.ItchCleanup.Unclear" xml:space="preserve"><value>Diese Versionen bleiben erhalten, weil die Versionsreihenfolge nicht eindeutig nachgewiesen werden kann.</value></data>
+  <data name="GameArchive.ItchCleanup.Title" xml:space="preserve"><value>itch.io-Archivpakete</value></data>
 </root>

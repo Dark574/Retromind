@@ -62,7 +62,8 @@ internal sealed partial class ItchArchiveStore
             var entries = groups[check.Variant].ToArray();
             if (!ItchArchiveUpdate.Evaluate(check.Variant, entries, latest).CanDownload) continue;
             plans.Add(new(account, session, latest.Variant.Upload, latest.Offer!.Build, Guid.Empty, 0, 0, 0, null,
-                SharedStagingOnly: true, Archive: new(target, entries[0].Receipt.Title, latest.Offer.Metadata, Only: true, Update: latest)));
+                SharedStagingOnly: true, Archive: new(target, entries[0].Receipt.Title, latest.Offer.Metadata, Only: true,
+                    Update: latest, Cleanup: AuthorizeCleanup(settings, entries, latest.Offer, latest))));
         }
         return plans.ToArray();
     }

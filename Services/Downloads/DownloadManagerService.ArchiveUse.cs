@@ -18,11 +18,11 @@ public sealed partial class DownloadManagerService
     // Reserve before taking the nonblocking archive lease. No queue lock over archive I/O.
     internal IDisposable? ReserveRemoval(ArchivePackageKey key) => ReserveRemoval(key, [], null);
 
-    internal IDisposable? ReserveRemovalPlan(ArchiveRemovalPlan plan)
+    internal IDisposable? ReserveRemovalPlan(ArchiveRemovalPlan plan, Guid? itchReplacement = null)
     {
         lock (_gate)
         {
-            if (GetRemovalUse(plan) != ArchiveUse.None || TryBeginExclusiveInstallAccess(null) is not { } access)
+            if (GetRemovalUse(plan, null, itchReplacement) != ArchiveUse.None || TryBeginExclusiveInstallAccess(null) is not { } access)
                 return null;
             _removing = ManualUsageKey(plan);
             return access;
@@ -31,11 +31,11 @@ public sealed partial class DownloadManagerService
 
     internal ArchiveUse GetRemovalUse(ArchiveRemovalPlan plan) => GetRemovalUse(plan, null);
 
-    internal ArchiveUse GetRemovalUse(ArchiveRemovalPlan plan, GogArchivePackageReceipt? replacement)
+    internal ArchiveUse GetRemovalUse(ArchiveRemovalPlan plan, GogArchivePackageReceipt? replacement, Guid? itchReplacement = null)
     {
         lock (_gate)
         {
-            var use = GetArchiveUse(ManualUsageKey(plan), [], replacement, manual: true);
+            var use = GetArchiveUse(ManualUsageKey(plan), [], replacement, manual: true, itchReplacement: itchReplacement);
             if (use != ArchiveUse.None) return use;
             return ExternalSourceUse(plan.Files.Select(file => (Path.Combine(plan.Root, plan.Directory, file.Name), file.Current)).ToArray(), plan.Key.Provider == DownloadStore.Itch);
         }
@@ -115,6 +115,8 @@ public sealed partial class DownloadManagerService
     // Also called under the lease. Callers holding _gate must never wait for an archive lock.
     internal ArchiveUse GetArchiveUse(ArchivePackageKey key) => GetArchiveUse(key, [], null);
 
+    internal ArchiveUse GetArchiveUse(ArchivePackageKey key, Guid? itchReplacement) => GetArchiveUse(key, [], null, itchReplacement: itchReplacement);
+
     internal ArchiveUse GetManualArchiveUse(ArchivePackageKey key) => GetArchiveUse(key, [], null, manual: true);
 
     // Even when a damaged receipt cannot supply the visible package key, its
@@ -134,7 +136,7 @@ public sealed partial class DownloadManagerService
     }
 
     private ArchiveUse GetArchiveUse(ArchivePackageKey key, IReadOnlyCollection<DownloadJob> acknowledged,
-        GogArchivePackageReceipt? replacement, bool manual = false)
+        GogArchivePackageReceipt? replacement, bool manual = false, Guid? itchReplacement = null)
     {
         var publication = replacement != null;
         lock (_gate)
@@ -176,7 +178,10 @@ public sealed partial class DownloadManagerService
                     source.Generation.ToString("N") == key.Package) return SourceUse(job);
                 if (job.Itch?.Archive is { } order && order.Target.Id.ToString("N") == key.Archive &&
                     job.Id.ToString("N") == key.Package) return ArchiveUse.Download;
-                if (job.Itch?.Archive is { Only: false } combined && combined.Target.Id.ToString("N") == key.Archive &&
+                // A combined job whose own verified generation is already
+                // registered recovers that exact source by job ID. It cannot
+                // still need the predecessor to finish its installation.
+                if (job.Itch?.Archive is { Only: false } combined && job.Id != itchReplacement && combined.Target.Id.ToString("N") == key.Archive &&
                     job.StoreGameId == key.Product) return SourceUse(job);
             }
             // A transfer can still publish new sources before its final job is known.

@@ -26,6 +26,9 @@ public static class GameArchiveStrings
     public static string ConfigurationLegacy => Get("Configuration.Legacy", "Existing archives remain in their current locations until migration.");
     public static string ConfigurationLimited => Get("Configuration.Limited", "Safe removal is unavailable on this drive.");
     public static string ConfigurationImport => Get("Configuration.Import", "Copy packages into the relevant folder, then register them using Add in the game archive.");
+    public static string ItchCleanupRemove => Get("ItchCleanup.Remove", "Automatically remove superseded itch.io packages after successful archiving");
+    public static string ItchCleanupTitle => Get("ItchCleanup.Title", "itch.io archive packages");
+    public static string ItchCleanupSafety => Get("ItchCleanup.Safety", "Older packages are removed only when a newer release is conclusively verified.");
     public static string Download => Get("Download", "Download…");
     public static string Add => Get("Add", "Add…");
     public static string SearchItchProductUpdates => Get("ItchUpdates.SearchProduct", "Check for itch.io updates");

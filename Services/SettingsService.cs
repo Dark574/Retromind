@@ -119,7 +119,7 @@ public class SettingsService
             try
             {
                 await Task.Run(() => new MetadataRestoreTransaction(AppPaths.DataRoot)
-                    .RestoreAsync(libraryJson, ProtectRestoredGogRetention(settingsJson))).ConfigureAwait(false);
+                    .RestoreAsync(libraryJson, ProtectRestoredArchiveRetention(settingsJson))).ConfigureAwait(false);
                 service.AcceptWritten();
             }
             finally
@@ -192,7 +192,7 @@ public class SettingsService
                 {
                     var recovered = await LoadFromFileAsync(BackupPath).ConfigureAwait(false);
                     // Preserve the validated fallback even if quarantine or this repair fails.
-                    var protectedDownloads = recovered.Downloads?.ProtectExistingInstallers();
+                    var protectedDownloads = recovered.Downloads?.ProtectExistingInstallers().ProtectItchPackages();
                     if (protectedDownloads != null && protectedDownloads != recovered.Downloads)
                     {
                         recovered.Downloads = protectedDownloads;
@@ -238,7 +238,8 @@ public class SettingsService
     private AppSettings AcceptLoaded(AppSettings settings, bool fromBackup = false)
     {
         var downloads = settings.Downloads ?? new DownloadSettings();
-        settings.Downloads = downloads.ConfirmedGogCleanupConsent != null ? downloads : downloads.ProtectExistingInstallers();
+        if (downloads.ConfirmedGogCleanupConsent == null) downloads = downloads.ProtectExistingInstallers();
+        settings.Downloads = downloads.ConfirmedItchCleanupConsent != null ? downloads : downloads.ProtectItchPackages();
         _loaded = true;
         _loadedFromBackup = fromBackup;
         return settings;
@@ -338,10 +339,10 @@ public class SettingsService
     public async Task RestoreJsonAsync(string json)
     {
         ValidateSerializedSettings(json);
-        await SaveJsonCoreAsync(ProtectRestoredGogRetention(json), ensureSaveAllowed: null).ConfigureAwait(false);
+        await SaveJsonCoreAsync(ProtectRestoredArchiveRetention(json), ensureSaveAllowed: null).ConfigureAwait(false);
     }
 
-    private static string ProtectRestoredGogRetention(string json)
+    private static string ProtectRestoredArchiveRetention(string json)
     {
         if (JsonNode.Parse(json) is not JsonObject root || root[nameof(AppSettings.Downloads)] is not JsonObject downloads)
             return json;
@@ -350,7 +351,7 @@ public class SettingsService
                      nameof(DownloadSettings.GogCleanupArchiveId), nameof(DownloadSettings.GogCleanupFileSystem),
                      nameof(DownloadSettings.GogCleanupExplicitConfirmation),
                      nameof(DownloadSettings.GogImportedCleanupConsent),
-                     nameof(DownloadSettings.GogCleanupNewProfileDefault) })
+                     nameof(DownloadSettings.GogCleanupNewProfileDefault), nameof(DownloadSettings.ItchCleanupApproval) })
             changed |= downloads.Remove(name);
         return changed ? root.ToJsonString() : json;
     }

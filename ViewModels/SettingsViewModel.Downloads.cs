@@ -12,6 +12,7 @@ using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.ViewModels;
 
@@ -159,6 +160,44 @@ public partial class SettingsViewModel
     public string GogRetentionStatus => _archiveRetentionStatus;
     public bool AutomaticGogCleanupEnabled => DownloadOptions.ConfirmedGogCleanupConsent != null;
     public bool ImportedGogCleanupEnabled => DownloadOptions.ConfirmedGogImportedCleanupConsent != null;
+    public bool CanConfigureItchCleanup => DownloadOptions.ItchArchiveIdentity != null && !DownloadOptions.ArchiveRemovalLimited;
+    public bool AutomaticItchCleanupEnabled => DownloadOptions.ConfirmedItchCleanupConsent != null;
+
+    [RelayCommand]
+    private async Task ToggleItchCleanupAsync()
+    {
+        if (AutomaticItchCleanupEnabled)
+        {
+            DownloadOptions = DownloadOptions.ProtectItchPackages();
+            OnPropertyChanged(nameof(AutomaticItchCleanupEnabled));
+            return;
+        }
+        if (!CanConfigureItchCleanup || Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop ||
+            (desktop.Windows.LastOrDefault(window => window.IsActive) ?? desktop.MainWindow) is not { } owner) return;
+        try
+        {
+            await ConfirmItchCleanupAsync(() => DesktopDialogs.ShowConfirmAsync(owner,
+                GameArchiveStrings.Get("ItchCleanup.Confirm", "Remove clearly superseded itch.io packages permanently after future successful archive downloads?"),
+                GameArchiveStrings.ItchCleanupRemove, preferCancel: true));
+        }
+        catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException)
+        {
+            await DesktopDialogs.ShowInfoAsync(owner, GameArchiveStrings.Get("ItchCleanup.Unavailable", "Confirm the archive before enabling automatic removal."));
+        }
+        finally { OnPropertyChanged(nameof(AutomaticItchCleanupEnabled)); }
+    }
+
+    internal async Task ConfirmItchCleanupAsync(Func<Task<bool>> confirm)
+    {
+        var settings = DownloadOptions;
+        var store = new ItchArchiveStore(AppPaths.DataRoot);
+        var target = await Task.Run(() => store.Current(settings));
+        if (settings.ConfirmedItchCleanupConsent != null || !await confirm() || _disposed || DownloadOptions != settings) return;
+        var approved = await Task.Run(() => store.AllowFutureCleanup(settings));
+        if (!_disposed && DownloadOptions == settings && approved.ItchCleanupApproval?.Archive == target.Id)
+            DownloadOptions = approved;
+        OnPropertyChanged(nameof(AutomaticItchCleanupEnabled));
+    }
 
     internal void RefreshGogRetentionStatus()
     {

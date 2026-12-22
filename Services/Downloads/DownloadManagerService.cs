@@ -107,6 +107,7 @@ public sealed partial class DownloadManagerService
                 owner._removing = null;
                 owner._exclusiveInstallAccess = false;
                 if (!wasRemoval && owner._archiveCleanupDeferred) owner.ScheduleArchiveCleanup();
+                if (!wasRemoval && owner._itchRetirementDeferred) owner.ScheduleItchArchiveCleanup();
                 owner.Notify();
             }
         }
@@ -556,6 +557,8 @@ public sealed partial class DownloadManagerService
             _archiveHandoff = archiveHandoff;
             _archiveRetirement = archiveRetirement;
             _gogStagingTransfer = gogStagingTransfer;
+            ScheduleItchArchiveCleanup();
+            _itchRetirementDeferred = false;
             _gogStagingLeaseRetry.Clear();
             ScheduleArchiveCleanup();
             _stopping = false;
@@ -612,6 +615,9 @@ public sealed partial class DownloadManagerService
             InterruptForGameplay();
             if (previous != _settings)
                 ScheduleArchiveCleanup();
+            if (_itchDataRoot != null && (previous.ItchCleanupApproval != _settings.ItchCleanupApproval ||
+                ItchCleanupTarget(previous) != ItchCleanupTarget(_settings) || _itchRetirementDeferred))
+                ScheduleItchArchiveCleanup();
             if (_settings.AutomaticUpdates == AutomaticUpdateMode.DownloadAndInstall &&
                 _jobs.Any(IsWaitingForAutomaticEpicInstallation))
             {
@@ -767,7 +773,10 @@ public sealed partial class DownloadManagerService
 
             _queuePaused = !_queuePaused;
             if (!_queuePaused)
+            {
                 ScheduleArchiveCleanup();
+                if (_itchRetirementDeferred) ScheduleItchArchiveCleanup();
+            }
             if (_queuePaused && _active is { Installing: false, InterruptedJob: null } active &&
                 !CanRunDuringQueuePause(active.Job))
                 active.InterruptedJob = active.Job with { State = DownloadState.Queued, Reason = DownloadReason.None };
@@ -790,6 +799,8 @@ public sealed partial class DownloadManagerService
         DownloadSettings settings;
         lock (_gate) settings = _settings;
         var id = Guid.NewGuid();
+        if (itch != null && storeGameId != null && platform != null && _itchDataRoot != null)
+            itch = new ItchArchiveStore(_itchDataRoot).AuthorizeSelectedCleanup(settings, storeGameId, platform, itch);
         var authorization = store == DownloadStore.Gog ? GogArchiveInstallAuthorization.Capture(settings, id) : null;
         lock (_gate)
         {
@@ -801,6 +812,7 @@ public sealed partial class DownloadManagerService
             var target = store == DownloadStore.Gog ? GogArchiveTarget.Capture(_settings) : null;
             var consent = authorization?.Target == target && authorization?.Consent == _settings.ConfirmedGogCleanupConsent
                 ? authorization?.Consent : null;
+            itch = CurrentItchCleanup(itch);
             var job = new DownloadJob(id, itemId, store, kind, revision, automatic,
                 false, false, DownloadState.Queued, Platform: platform, StoreGameId: storeGameId,
                 ArchiveTarget: target, ArchiveInstallConsent: consent, Itch: itch,
@@ -856,6 +868,14 @@ public sealed partial class DownloadManagerService
 
     internal int EnqueueItchArchives(IEnumerable<(string Product, string Platform, ItchDownloadPlan Plan)> plans)
     {
+        DownloadSettings settings;
+        lock (_gate) settings = _settings;
+        if (settings.ConfirmedItchCleanupConsent != null && _itchDataRoot != null)
+        {
+            var store = new ItchArchiveStore(_itchDataRoot);
+            plans = plans.Select(entry => (entry.Product, entry.Platform,
+                store.AuthorizeSelectedCleanup(settings, entry.Product, entry.Platform, entry.Plan))).ToArray();
+        }
         lock (_gate)
         {
             if (!_loaded || _stopping || _persistenceFailed || _exclusiveInstallAccess) return 0;
@@ -882,8 +902,9 @@ public sealed partial class DownloadManagerService
                 _settings.ItchArchiveIdentity ?? Guid.Empty, _settings.ItchArchiveInode, _settings.ItchArchiveFileSystem);
             var added = new List<DownloadJob>();
             var precede = new Dictionary<Guid, List<DownloadJob>>();
-            foreach (var (product, platform, plan) in plans)
+            foreach (var (product, platform, requested) in plans)
             {
+                var plan = CurrentItchCleanup(requested)!;
                 if (activeCount >= DownloadQueueStore.Capacity) break;
                 if (plan.Archive is not { Only: true } archive || archive.Target != target ||
                     plan.ArchiveSourceKey(product, platform) is not { } key) continue;
@@ -1187,6 +1208,7 @@ public sealed partial class DownloadManagerService
                 DownloadSettings settings;
                 TimeSpan? wait = null;
                 var probeVolume = false;
+                var retireItch = false;
                 lock (_gate)
                 {
                     if (_stopping || _persistenceFailed)
@@ -1223,9 +1245,19 @@ public sealed partial class DownloadManagerService
                     }
                     if (completed == null && gogStaging == null && itchCleanup == null)
                     {
-                        if (_gogStagingTransfer != null)
+                        if (_itchRetirementRequested && !_exclusiveInstallAccess)
+                        {
+                            var now = _time.GetUtcNow();
+                            if (_itchRetirementRetryAt <= now)
+                            {
+                                _itchRetirementRequested = false;
+                                retireItch = true;
+                            }
+                            else wait = Earlier(wait, _itchRetirementRetryAt - now);
+                        }
+                        if (!retireItch && _gogStagingTransfer != null)
                             gogStaging = _pendingGogStaging.FirstOrDefault(release => IsGogStagingReady(release, ref wait));
-                        if (gogStaging == null)
+                        if (gogStaging == null && !retireItch)
                         {
                             var selected = SelectJob(settings);
                             next = selected.Item1;
@@ -1238,6 +1270,8 @@ public sealed partial class DownloadManagerService
                     await ProcessArchiveCompletionsAsync(settings, completed, probeVolume).ConfigureAwait(false);
                 else if (itchCleanup != null)
                     ProcessItchCleanup(itchCleanup);
+                else if (retireItch)
+                    await ProcessItchArchiveRetirementAsync(settings).ConfigureAwait(false);
                 else if (gogStaging != null)
                 {
                     var released = false;
@@ -2030,6 +2064,8 @@ public sealed partial class DownloadManagerService
         if (archivePublished || additions.Length > 0 ||
             SourcesReleased(_jobs, next, _archiveCleanupDeferred))
             ScheduleArchiveCleanup();
+        if (_itchRetirementDeferred && SourcesReleased(_jobs, next, true))
+            ScheduleItchArchiveCleanup();
         _pendingArchiveJobs = pending;
         SetJobs(next);
         var ids = next.Select(job => job.Id).ToHashSet();

@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Optionally remove a clearly superseded itch.io archive package after its verified replacement is saved. The independent setting preserves manually added packages, uncertain versions and sources still needed by an installation.
 - Download confirmed itch.io archive updates directly from the Game archive using the existing Download Manager. Installed games show whether an update is already available for offline installation or still needs a download.
 - Check all archived itch.io games or a selected product for updates, independently of installed games. See the affected package variants, filter available updates, cancel a check, and retain applicable results after restarting. Successfully archived updates clear their corresponding offer.
 - Edit or reset the display version of an archived itch.io package and an installed game independently, including older packages and offline installations. New packages use readable game and platform folders with the original package name where possible. Identical confirmed downloads reuse the existing archive generation, and larger collections support up to 16,384 packages.

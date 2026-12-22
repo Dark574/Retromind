@@ -134,7 +134,7 @@ internal static class GameArchiveConfiguration
                 using var observed = new DirectoryHandle(path, existing.Entry);
                 if (Position(observed) != settings.GameArchivePosition)
                     throw new GameArchiveConfigurationException(GameArchiveConnection.Different);
-                var rebound = settings.ProtectExistingInstallers() with
+                var rebound = settings.ProtectExistingInstallers().ProtectItchPackages() with
                 {
                     GameArchiveRoot = StoreInstallPathHelper.ToStoredPath(path, portable || !Path.IsPathRooted(selected), dataRoot),
                     GameArchiveMountDepth = GogArchiveVolume.MountBoundaryDepth(existing)
@@ -158,7 +158,7 @@ internal static class GameArchiveConfiguration
                 if (!position.StartsWith("M", StringComparison.Ordinal) ||
                     !position.Split(':').TakeLast(2).SequenceEqual(settings.GameArchivePosition.Split(':').TakeLast(2)))
                     throw;
-                var rebound = settings.ProtectExistingInstallers() with
+                var rebound = settings.ProtectExistingInstallers().ProtectItchPackages() with
                 {
                     GameArchivePosition = position, GameArchiveMountDepth = GogArchiveVolume.MountBoundaryDepth(existing)
                 };
@@ -187,7 +187,7 @@ internal static class GameArchiveConfiguration
             CheckChild(root, name, required: true);
         }
         root.Flush();
-        var confirmed = settings.ProtectExistingInstallers() with
+        var confirmed = settings.ProtectExistingInstallers().ProtectItchPackages() with
         {
             GameArchiveRoot = StoreInstallPathHelper.ToStoredPath(path, portable || !Path.IsPathRooted(selected), dataRoot),
             GameArchivePosition = Position(root), GameArchiveMountDepth = GogArchiveVolume.MountBoundaryDepth(anchor),

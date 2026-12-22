@@ -158,8 +158,7 @@ confirmation for a downgrade and the usual protections for saves, mods and other
 
 The archive installation works without a connection or active itch.io account. Retromind reads the archive
 file in place and verifies its SHA-256 before publication. Keep the selected archive volume connected until
-the installation finishes. Fresh downloads still require access to the upload. Automatic retention and
-archive-wide update management are outside this release's itch.io archive workflow.
+the installation finishes. Fresh downloads still require access to the upload.
 
 For the durable receipts, publication rules and limits, see the [archive architecture](../architecture.md#itchio-offline-archive).
 
@@ -185,3 +184,12 @@ A product can also be checked through its context menu. The result is displayed 
 reopening when the archive and account context still match. Use the existing update and platform filters
 to find available updates. A manually imported package without a confirmed upload remains usable offline.
 The check does not queue downloads or change the installed-game update indicator.
+
+Choose **itch.io (check and download)** to queue confirmed archive updates. Enable **Automatically remove
+superseded itch.io packages after successful archiving** in the Game archive settings if you want to free
+space when a new release is conclusively identified as the successor of a previously downloaded package.
+The option starts disabled, is independent of the GOG setting and applies to future authorized downloads.
+Existing extracted installations retain their files and version information. Sources still needed by an
+installation or download stay protected. Manually added packages, classic uploads with unclear version
+order and possible rollbacks remain available for explicit manual removal. Identical confirmed package
+bytes reuse the existing archive generation.

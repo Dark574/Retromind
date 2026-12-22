@@ -74,10 +74,10 @@ internal sealed partial class ItchArchiveStore
     }
 
     internal Task<ArchiveRemovalPlan> PrepareRemovalAsync(DownloadSettings settings, Entry selected,
-        DownloadManagerService queue, CancellationToken ct = default) => Task.Run(() =>
+        DownloadManagerService queue, CancellationToken ct = default, Guid? itchReplacement = null) => Task.Run(() =>
     {
         var plan = InitialRemovalPlan(selected);
-        var use = queue.GetArchiveUse(plan.Key);
+        var use = queue.GetArchiveUse(plan.Key, itchReplacement);
         if (use != ArchiveUse.None) return plan with { Block = InUse, Use = use };
         try
         {
@@ -88,7 +88,7 @@ internal sealed partial class ItchArchiveStore
             using var readers = Lease(root, MarkerName, exclusive: true);
             using var session = new ArchiveManifestRemovalSession(root);
             var catalog = ReadRemovalCatalog(directory, root, selected);
-            var prepared = InspectRemoval(directory, root, session, catalog, selected, plan, queue);
+            var prepared = InspectRemoval(directory, root, session, catalog, selected, plan, queue, itchReplacement);
             VerifyRoot(directory, selected.Target, settings);
             Require(root.ObserveFile(ManifestName) == catalog.Stamp && root.ObserveFile(ArchiveManifestJournal.Name) == catalog.JournalStamp);
             ct.ThrowIfCancellationRequested();
@@ -105,10 +105,11 @@ internal sealed partial class ItchArchiveStore
 
     internal Task<RemovalResult> RemoveAsync(DownloadSettings settings, Entry selected, ArchiveRemovalPlan confirmed,
         DownloadManagerService queue, Func<bool> current, Action<RemovalEvent, string>? checkpoint = null,
-        Action? beforeManifestPublish = null) => Task.Run(() =>
+        Action? beforeManifestPublish = null, (Guid Successor, ItchPendingCleanup Pending)? automatic = null,
+        bool recoverOnly = false) => Task.Run(async () =>
     {
         if ((!confirmed.CanPlan && !confirmed.CanReturn) || !current()) return new RemovalResult(StaleMetadata, null);
-        using var reservation = queue.ReserveRemovalPlan(confirmed);
+        using var reservation = queue.ReserveRemovalPlan(confirmed, automatic?.Successor);
         if (reservation == null) return new RemovalResult(InUse, null);
         try
         {
@@ -118,9 +119,42 @@ internal sealed partial class ItchArchiveStore
             using var readers = Lease(root, MarkerName, exclusive: true);
             using var session = new ArchiveManifestRemovalSession(root);
             var catalog = ReadRemovalCatalog(directory, root, selected);
-            var (plan, journal) = InspectRemoval(directory, root, session, catalog, selected, InitialRemovalPlan(selected), queue);
+            var (plan, journal) = InspectRemoval(directory, root, session, catalog, selected, InitialRemovalPlan(selected), queue, automatic?.Successor);
             if (!plan.CanPlan && !plan.CanReturn) return new RemovalResult(plan.Block, catalog);
             if (!plan.SamePreview(confirmed) || !current()) return new RemovalResult(StaleMetadata, catalog);
+            CleanupSource? replacement = null;
+            FileStamp? updateStamp = null;
+            if (automatic is { } cleanup)
+            {
+                if (catalog.Manifest.Cleanup?.GetValueOrDefault(cleanup.Successor) != cleanup.Pending ||
+                    selected.Receipt.Generation != cleanup.Pending.Previous || recoverOnly && journal == null)
+                    return new RemovalResult(StaleMetadata, catalog);
+                if (recoverOnly)
+                {
+                    // Finish a metadata-only commit or return the exact captured
+                    // entry. A revoked permission never authorizes a new unlink.
+                    if (journal!.Progress.Phase != RemovalPhase.Metadata && journal.Progress.Parts.Any(part => part.State != RemovalStep.Removed))
+                        plan = plan with { CanReturn = true, Block = Uncertain };
+                }
+                else
+                {
+                    updateStamp = root.ObserveFile(UpdateFileName);
+                    if (cleanup.Pending.Consent != settings.ConfirmedItchCleanupConsent ||
+                        !ValidCleanupRelation(selected.Target, catalog.Manifest, cleanup.Successor, cleanup.Pending) ||
+                        ContradictoryCleanupObservation(directory, selected.Target, catalog.Manifest, cleanup.Successor, cleanup.Pending, updateStamp))
+                        return new RemovalResult(StaleMetadata, catalog);
+                    if (journal == null)
+                    {
+                        var file = plan.Files.Single();
+                        if (!file.Exclusive || file.Current == null || !await VerifyCleanupPredecessorAsync(directory,
+                                catalog.Manifest, selected.Receipt, file.Current.Value).ConfigureAwait(false))
+                            return new RemovalResult(StaleMetadata, catalog);
+                    }
+                    var successor = catalog.Manifest.Packages.Single(package => package.Generation == cleanup.Successor);
+                    replacement = await VerifyCleanupSourceAsync(directory, catalog.Manifest, successor).ConfigureAwait(false);
+                }
+            }
+            using var replacementHandle = replacement == null ? null : new DirectoryHandle(replacement.Directory.Path, replacement.Directory.Entry);
             var receipt = selected.Receipt;
             var packages = catalog.Manifest.Packages.Where(package => package.Generation != receipt.Generation).ToArray();
             var remaining = catalog.Manifest.FileBindings == null ? null : new Dictionary<Guid, ItchArchiveFileBinding>(catalog.Manifest.FileBindings);
@@ -133,7 +167,8 @@ internal sealed partial class ItchArchiveStore
             observations?.Remove(receipt.Generation);
             var updated = catalog.Manifest with { Version = ManifestVersion, Associations = associations is { Count: > 0 } ? associations : null,
                 Packages = packages, FileBindings = remaining is { Count: > 0 } ? remaining : null, Removal = null,
-                VersionOverrides = versions is { Count: > 0 } ? versions : null, Observations = observations is { Count: > 0 } ? observations : null };
+                VersionOverrides = versions is { Count: > 0 } ? versions : null, Observations = observations is { Count: > 0 } ? observations : null,
+                Cleanup = WithoutCleanup(catalog.Manifest, receipt.Generation) };
             var receiptDirectory = Path.GetDirectoryName(Path.Combine(directory.Path, receipt.PackagePath))!;
             var parentIdentity = plan.Files.Single().Parent;
             using var parent = parentIdentity is { } location ? new DirectoryHandle(receiptDirectory, location) : null;
@@ -164,7 +199,14 @@ internal sealed partial class ItchArchiveStore
                     Require(stamp == receiptStamp && parent.RemoveVerifiedFile(ReceiptName, stamp) == VerifiedFileRemoval.Removed);
                     parent.Flush();
                 }
-                var result = returning ? catalog.Manifest with { Removal = null } : updated;
+                var result = returning ? catalog.Manifest with { Removal = null, Cleanup = WithoutCleanup(catalog.Manifest, receipt.Generation) } : updated;
+                if (returning && automatic != null && parent?.ObserveFile(Path.GetFileName(receipt.PackagePath)) is { } returned &&
+                    plan.Files.Single().Current is { } previous && SameAfterMove(previous, returned))
+                {
+                    var bindings = result.FileBindings == null ? new Dictionary<Guid, ItchArchiveFileBinding>() : new(result.FileBindings);
+                    bindings[receipt.Generation] = new(returned, parent.Identity);
+                    result = result with { FileBindings = bindings };
+                }
                 Save(result with { CompletedRemoval = progressStore.Pending?.Progress.Operation ?? result.CompletedRemoval });
                 checkpoint?.Invoke(RemovalEvent.ManifestCommitted, ManifestName);
                 progressStore.ClearCompleted(catalog.Manifest.CompletedRemoval, Verify);
@@ -192,7 +234,13 @@ internal sealed partial class ItchArchiveStore
                 VerifyRoot(directory, selected.Target, settings);
                 progressStore.Verify();
                 Require(current() && root.ObserveFile(ManifestName) == catalog.Stamp && root.ObserveFile(MarkerName) == marker &&
-                    root.ObserveFile(LockName) == lockStamp && queue.GetRemovalUse(plan) == ArchiveUse.None);
+                    root.ObserveFile(LockName) == lockStamp && queue.GetRemovalUse(plan, null, automatic?.Successor) == ArchiveUse.None);
+                if (replacement != null)
+                {
+                    replacement.Directory.Verify();
+                    Require(replacementHandle!.ObserveFile(replacement.Name) == replacement.Stamp &&
+                        replacementHandle.ObserveFile(ReceiptName) == replacement.ReceiptStamp && root.ObserveFile(UpdateFileName) == updateStamp);
+                }
                 if (parent == null) StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(directory, receiptDirectory);
                 Require(Retromind.Helpers.LinuxFileSystemHelper.ReadEntryIdentity(receiptDirectory) == parentIdentity);
                 if (!receipt.InPlace)
@@ -250,7 +298,7 @@ internal sealed partial class ItchArchiveStore
 
     private static (ArchiveRemovalPlan Plan, ArchiveManifestRemoval? Journal) InspectRemoval(
         StoreDirectoryDeletionHelper.DirectoryIdentity directory, DirectoryHandle root, ArchiveManifestRemovalSession session,
-        RemovalCatalog catalog, Entry selected, ArchiveRemovalPlan plan, DownloadManagerService queue)
+        RemovalCatalog catalog, Entry selected, ArchiveRemovalPlan plan, DownloadManagerService queue, Guid? itchReplacement)
     {
         var receipt = catalog.Manifest.Packages.SingleOrDefault(package => package.Generation == selected.Receipt.Generation);
         if (receipt == null || receipt != selected.Receipt) return (plan, null);
@@ -291,7 +339,7 @@ internal sealed partial class ItchArchiveStore
         if (journal != null)
         {
             var resumed = session.Resume(plan, journal, catalog.References, [receipt.PackagePath]);
-            var use = queue.GetRemovalUse(resumed.Plan);
+            var use = queue.GetRemovalUse(resumed.Plan, null, itchReplacement);
             return (use == ArchiveUse.None ? resumed.Plan : resumed.Plan with { Block = InUse, Use = use, CanReturn = false }, resumed.Journal);
         }
         var recorded = catalog.Manifest.FileBindings?.GetValueOrDefault(receipt.Generation);
@@ -299,7 +347,7 @@ internal sealed partial class ItchArchiveStore
             null,
             catalog.References, plan.Key.Package, true);
         plan = plan with { Files = [file], Block = ArchiveManifestRemovalSession.BlockFor([file]) };
-        var usage = queue.GetRemovalUse(plan);
+        var usage = queue.GetRemovalUse(plan, null, itchReplacement);
         return (usage == ArchiveUse.None ? plan : plan with { Block = InUse, Use = usage }, null);
 
     }

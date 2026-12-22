@@ -2714,7 +2714,33 @@ preserve a visible observation while retiring its executable offer. Transfer rec
 revision, then publication checks the current archive basis under its write lease. The queue indexes active
 archive needs by technical source and target, including comparable classic validators. Matching library
 orders can consume the archived package, and an independently requested archive order can publish from
-an in-flight library transfer. No archive update initiates an installation or removal.
+an in-flight library transfer. Archive updates never initiate an installation.
+
+Optional itch.io predecessor removal has its own explicit, initially disabled consent, bound to the confirmed
+archive directory, marker, inode, filesystem and shared archive position. Settings restoration and archive
+reconfirmation retire that authorization. An eligible future queue order pins the consent and a single previous
+generation. Update orders already include the generation observation digest. Individually selected Wharf
+downloads capture that digest when queued. The existing update comparison must identify a unique latest
+predecessor of the same product, upload, platform, channel and architecture, with proven forward order and
+no version conflict. Classic, external and manually added packages do not qualify. Identical bytes keep their
+original generation and do not create a removal authorization.
+
+The new generation and its outstanding predecessor relationship are committed together in the archive
+manifest only after verified publication. Publication of a different generation or a confirmed reuse of bytes
+of this variant invalidates earlier pending relationships. The existing download worker processes pending
+relationships immediately after publication before opening the new package for extraction, on startup and
+after relevant source consumers release their references. A combined job recovers its own registered
+replacement generation by job ID, so that job no longer protects the separate predecessor.
+It uses the common removal reservation, writer and reader leases, reference checks, archive removal executor
+and external journal. A new transaction verifies the exact predecessor registration, current authorization and
+both source files. Current recorded file bindings avoid complete content reads, while insufficient historical
+bindings require a targeted hash of the package. Changes to a confirmed replacement, a superseded provider
+observation or new consumers protect the predecessor. An interrupted original removal can be resumed under
+the same authorization or its captured entries returned without a new unlink. Successful retirement removes
+the corresponding outstanding record in the durable manifest commit. The same targeted archive publication
+notification refreshes the archive and library offers. Cleanup errors leave the successful replacement and
+download result intact. No completed removal history accumulates, and installed receipts remain independent
+of the source package lifetime.
 
 An installed-game receipt retains the confirmed build evidence and package SHA-256 independently from
 provider observations. A newer compatible available archive source supplies the same update badge offline.

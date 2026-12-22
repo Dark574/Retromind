@@ -138,8 +138,8 @@ internal sealed partial class ItchArchiveStore
             input.Verify();
             VerifyRoot(root, order.Target, settings);
             var observation = receipt.Origin == ItchArchiveOrigin.Manual ? null : new ItchArchiveObservation(receipt.BuildId, receipt.Evidence);
-            Register(root, order, manifest, candidate, settings, new(verified, found.Directory.Entry), observation);
-            return found with { ManualVersion = VersionFor(manifest, candidate) };
+            var updated = Register(root, order, manifest, candidate, settings, new(verified, found.Directory.Entry), observation);
+            return found with { ManualVersion = VersionFor(manifest, candidate), CleanupPending = updated.Cleanup != null };
         }
 
         if (!inside) return null;

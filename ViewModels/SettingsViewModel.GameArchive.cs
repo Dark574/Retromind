@@ -37,7 +37,8 @@ public partial class SettingsViewModel
                 (initial.EffectiveItchArchiveDirectory, initial.ItchArchiveIdentity, initial.ItchArchiveInode, initial.ItchArchiveFileSystem) &&
                 current.LocalArchiveIdentity == initial.LocalArchiveIdentity && current.ArchiveRemovalLimited == initial.ArchiveRemovalLimited &&
                 current.ConfirmedGogCleanupConsent == initial.ConfirmedGogCleanupConsent &&
-                current.ConfirmedGogImportedCleanupConsent == initial.ConfirmedGogImportedCleanupConsent;
+                current.ConfirmedGogImportedCleanupConsent == initial.ConfirmedGogImportedCleanupConsent &&
+                current.ItchCleanupApproval == initial.ItchCleanupApproval;
         }
     }
 
@@ -106,6 +107,8 @@ public partial class SettingsViewModel
         OnPropertyChanged(nameof(ArchiveRootConfirmed));
         OnPropertyChanged(nameof(ShowLegacyGogConfirmation));
         OnPropertyChanged(nameof(CanConfigureGogArchive));
+        OnPropertyChanged(nameof(CanConfigureItchCleanup));
+        OnPropertyChanged(nameof(AutomaticItchCleanupEnabled));
         OnPropertyChanged(nameof(LegacyArchiveLocations));
         OnPropertyChanged(nameof(ArchiveProviderStatus));
         OnPropertyChanged(nameof(GameArchiveStatus));

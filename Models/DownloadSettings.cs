@@ -15,6 +15,8 @@ public enum GogInstallerRetention { KeepAll, RemoveSuperseded }
 
 public sealed record GogCleanupConfirmation(Guid Consent, string? Directory, string Identity, string? FileSystem, string Medium);
 
+public sealed record ItchCleanupConfirmation(Guid Consent, string Directory, Guid Archive, ulong Inode, string FileSystem, string? Position);
+
 public enum GameplayDownloadMode { Continue, PauseForAll, PauseForSelected }
 
 public enum GogUpdateInterval
@@ -69,6 +71,8 @@ public sealed record DownloadSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ItchArchiveFileSystem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ItchCleanupConfirmation? ItchCleanupApproval { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GogArchiveDirectory { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GogArchiveIdentity { get; init; }
@@ -107,6 +111,14 @@ public sealed record DownloadSettings
 
     internal Guid? ConfirmedGogImportedCleanupConsent => ConfirmedGogCleanupConsent != null &&
         GogImportedCleanupConsent is { } consent && consent != Guid.Empty ? consent : null;
+
+    internal Guid? ConfirmedItchCleanupConsent => ItchCleanupApproval is { } approval && approval.Consent != Guid.Empty &&
+        !ArchiveRemovalLimited && approval.Directory == EffectiveItchArchiveDirectory && approval.Archive == ItchArchiveIdentity &&
+        approval.Inode == ItchArchiveInode && approval.FileSystem == ItchArchiveFileSystem && approval.Position == GameArchivePosition &&
+        !string.IsNullOrEmpty(approval.Directory) && approval.Archive != Guid.Empty && approval.Inode != 0 && approval.FileSystem is { Length: 34 }
+        ? approval.Consent : null;
+
+    internal DownloadSettings ProtectItchPackages() => this with { ItchCleanupApproval = null };
 
     internal DownloadSettings ProtectExistingInstallers() => this with
     {
