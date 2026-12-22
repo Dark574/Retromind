@@ -793,7 +793,7 @@ public partial class MainWindowViewModel
         if (!CanInstallStoreMedia(item) || item == null || CurrentWindow is not { } owner)
             return;
 
-        if (DesktopItchWorkflow.GameId(item) != null)
+        if (DesktopItchWorkflow.ProductKey(item) != null)
         {
             if (DesktopItchWorkflow.CanReplace(item))
                 await _itchWorkflow.QueueReplacementAsync(item, owner);
@@ -816,7 +816,7 @@ public partial class MainWindowViewModel
 
     private Task InstallStoreItemAsync(MediaItem item)
     {
-        if (DesktopItchWorkflow.GameId(item) != null && CurrentWindow is { } owner)
+        if (DesktopItchWorkflow.ProductKey(item) != null && CurrentWindow is { } owner)
             return _itchWorkflow.QueueInstallAsync(item, owner, fromPlay: true);
         return EpicMediaItemStateHelper.TryGetGameId(item) != null
             ? _epicWorkflow.InstallEpicItemAsync(item)

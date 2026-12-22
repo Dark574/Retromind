@@ -137,6 +137,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - The GOG archive check groups unambiguous installer parts into one verification finding. The import assistant lets you review extra BIN files and omits active rows for originals whose completed removal is recorded.
 - The GOG import assistant no longer lists an empty parent folder as an open assignment when its package receipts already refer to complete, assigned installers in managed version folders.
 - Confirming an itch.io import from a game context menu adds the selected titles to the displayed library category.
+- Import manually downloaded itch.io packages with a title, platform and optional version, even without an itch.io account. Install them offline from the game archive and optionally edit their provider association later.
 - itch.io downloads keep their pause and resume data under `State/Downloads/Itch`. Retromind checks space on the download and installation drives separately and clears temporary packages after a saved installation or final cancellation.
 - Choose the itch.io installation folder before queueing a game, including on an external drive. The media editor shows the installed folder.
 - Retromind automatically selects clear itch.io launch targets, including recognized scripts that prepare the game runtime. When there are several choices, the picker explains its recommendation.

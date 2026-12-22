@@ -117,7 +117,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
         try
         {
-            using var response = await OpenAsync(ArtifactAddress(upload.Id, null, downloadKey), credential,
+            using var response = await OpenAsync(ArtifactAddress(upload.Id ?? throw new ItchException(ItchFailure.DownloadDenied), null, downloadKey), credential,
                 new RangeHeaderValue(0, ProbeBytes - 1), null, timeout.Token).ConfigureAwait(false);
             var headers = response.Content.Headers;
             var length = GetProbeLength(response);
@@ -157,7 +157,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            using var response = await OpenAsync(ArtifactAddress(plan.UploadId, null, downloadKey), credential,
+            using var response = await OpenAsync(ArtifactAddress(plan.UploadId ?? throw new ItchException(ItchFailure.DownloadDenied), null, downloadKey), credential,
                 new RangeHeaderValue(0, ProbeBytes - 1), null, timeout.Token, external: true).ConfigureAwait(false);
             if (GetProbeLength(response) is <= 0 or > MaxPackageBytes)
                 throw new ItchException(ItchFailure.ExternalUnsupportedArchive);
@@ -238,7 +238,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
         var identityPath = Path.Combine(workspace.Path, "partial.json");
         try
         {
-            var address = ArtifactAddress(plan.UploadId, plan.BuildId, downloadKey);
+            var address = ArtifactAddress(plan.UploadId ?? throw new ItchException(ItchFailure.DownloadDenied), plan.BuildId, downloadKey);
             var external = plan.ExternalDownload;
             using var initial = await OpenAsync(address, credential, null, null, ct, external)
                 .ConfigureAwait(false);

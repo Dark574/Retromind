@@ -2648,7 +2648,7 @@ Its manifests, installer variants, cleanup and backup contracts remain provider-
 
 The selected archive directory has its own marker and versioned manifest. Each archive order pins the
 confirmed volume and publishes an immutable generation with a relative package path and a matching
-receipt. An archive-only order uses a catalogue Game ID without creating a library item. An installation
+receipt. An archive-only order uses a stable product key without creating a library item. An installation
 can publish the same package before extracting it. Full package validation runs without writing an
 expanded game. Only full Wharf archives enter this pipeline.
 
@@ -2660,12 +2660,23 @@ published versions. Local SHA-256 values describe the stored bytes. Only availab
 validators and the provider's metadata describe the remote package. A manual association carries no
 provider verification. The manifest and receipts store no account credentials or download URLs.
 The version 2 manifest can also point to existing packages registered in place by an explicitly confirmed
-import. It keeps their relative paths and records the association as manual. Version 1 archives remain readable.
+import. It keeps their relative paths and records the origin as manual. Versions 1, 2 and 4 remain readable.
 Packages imported from outside the archive use the existing staging and publication procedure. Explicit imports
 can reuse an existing receipt with matching content and association. An already registered path or digest with
 conflicting content or association stops the import.
 
-Offline installation pins the archive volume, generation, association, and digest in the queued job. It uses a
+Manual itch.io archive imports use the same Download Manager and package verification,
+extraction and installation services as provider downloads. A new local game can have a
+stable GUID product key, with no provider game or upload ID. Existing provider products
+retain their numeric keys. The V5 archive manifest can hold an optional association for
+each manual generation, independently of the immutable package receipt, source path and
+SHA-256 evidence. Association changes update only archive metadata. An install order
+pins the immutable receipt and its source; a later metadata change does not invalidate
+that order. Library entries for local itch.io products carry the internal archive product
+key separately from the official store game ID. Free-form display versions are separate
+from the installed SHA-256 revision and do not participate in update or cleanup decisions.
+
+Offline installation pins the archive volume, generation, stable source product and digest in the queued job. It uses a
 read-only file descriptor, verifies the digest, and repeats the archive and file identity checks before publication.
 The existing installer handles extraction, launch selection, and user file protection during a replacement.
 Installation cleanup only applies to the installation job's own staging. Catalogue selection and fresh provider

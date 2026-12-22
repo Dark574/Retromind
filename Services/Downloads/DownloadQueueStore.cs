@@ -169,8 +169,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
               job.Kind == (job.Itch.Archive?.Only == true ? DownloadKind.OfflineInstaller :
                   job.Itch.Replacement == null ? DownloadKind.Installation : DownloadKind.Update) &&
               (job.Itch.Archive?.Only != true || !job.InstallRequested && job.PendingInstallation == null) &&
-              long.TryParse(job.StoreGameId, System.Globalization.NumberStyles.None,
-                  System.Globalization.CultureInfo.InvariantCulture, out var itchId) && itchId > 0
+              job.Itch.ValidProduct(job.StoreGameId)
             : job.Itch == null && (job.Kind != DownloadKind.Installation || job.GogPlan?.Local != null || job.LocalArchive != null)) &&
         (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog || job.Itch?.Archive?.Only == true) &&
         (!(job.GogArchivePendingAfterInstall || job.GogStagingCleanupProtected) || job.Store == DownloadStore.Gog) &&

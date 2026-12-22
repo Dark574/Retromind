@@ -26,7 +26,12 @@ internal sealed partial class DesktopItchWorkflow
         store == StoreProviderIds.Itch && long.TryParse(game, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
             ? game : null;
 
-    internal static bool ShouldOfferInstall(MediaItem? item) => GameId(item) != null &&
+    internal static string? ProductKey(MediaItem? item) => item != null &&
+        StoreProviderBadgeHelper.GetProviderId(item) == StoreProviderIds.Itch &&
+        item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchArchiveProduct) is { } product &&
+        ItchArchiveMetadata.IsProductKey(product) ? product : GameId(item);
+
+    internal static bool ShouldOfferInstall(MediaItem? item) => ProductKey(item) != null &&
         !item!.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallationReceipt) &&
         (item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchRetainedReceipt) ||
             string.IsNullOrEmpty(item.GetPrimaryLaunchPath()));
@@ -43,13 +48,13 @@ internal sealed partial class DesktopItchWorkflow
     private async Task<bool> QueueInstallCoreAsync(MediaItem item, Window owner,
         ItchArchiveStore.Entry? archived = null, MediaNode? createIn = null)
     {
-        var id = GameId(item)!;
+        var id = ProductKey(item)!;
         try
         {
             var revision = provider?.AccountRevision;
             if (archived == null)
             {
-                var source = await ChooseArchivedSourceAsync(owner, long.Parse(id, CultureInfo.InvariantCulture));
+                var source = await ChooseArchivedSourceAsync(owner, id, allowOnline: GameId(item) != null);
                 if (!source.Proceed)
                     return false;
                 archived = source.Entry;
@@ -61,12 +66,12 @@ internal sealed partial class DesktopItchWorkflow
                 choices = [new(archived.Selection, ArchiveEntryText(archived), archived.Available)];
             else
             {
-                if (provider == null || !ItchButler.IsAvailable)
+                if (provider == null || !ItchButler.IsAvailable || GameId(item) == null)
                     throw new ItchException(ItchFailure.Unavailable);
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
                 ItchPackageList packages;
                 using (BeginBusyCursor(owner))
-                    packages = await provider.GetPackagesAsync(long.Parse(id, CultureInfo.InvariantCulture), timeout.Token);
+                    packages = await provider.GetPackagesAsync(long.Parse(GameId(item)!, CultureInfo.InvariantCulture), timeout.Token);
                 if (packages.Uploads.Length == 0)
                 {
                     var message = packages.RequiresClaim
@@ -107,7 +112,7 @@ internal sealed partial class DesktopItchWorkflow
             if (createIn != null)
             {
                 if (!ReferenceEquals(createIn, ResolveImportTarget(createIn)) ||
-                    BuildStoreUsageCountByGameId(StoreProviderIds.Itch).ContainsKey(id))
+                    EnumerateArchiveCategories(RootItems, "").SelectMany(category => category.Value.Items).Any(other => ProductKey(other) == id))
                 {
                     await ShowImportTargetChangedAsync(owner);
                     return false;
@@ -117,7 +122,7 @@ internal sealed partial class DesktopItchWorkflow
                     throw new ItchException(ItchFailure.Storage);
             }
             if (archived == null && revision != provider?.AccountRevision ||
-                Workspace.FindParentNode(item) == null || GameId(item) != id || !ShouldOfferInstall(item))
+                Workspace.FindParentNode(item) == null || ProductKey(item) != id || !ShouldOfferInstall(item))
                 throw new ItchException(ItchFailure.AccountChanged);
             var plan = destination with { RunnerId = runnerId };
             if (downloads.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Installation, platform: package.Platform,
@@ -441,7 +446,7 @@ internal sealed partial class DesktopItchWorkflow
 
     internal async Task<DownloadOutcome> ExecuteInstallAsync(MediaItem item, DownloadExecution execution, CancellationToken ct)
     {
-        if (GameId(item) != execution.Job.StoreGameId || execution.Job.Itch == null)
+        if (ProductKey(item) != execution.Job.StoreGameId || execution.Job.Itch == null)
             return new DownloadOutcome(DownloadState.Failed, DownloadReason.GameUnavailable);
 
         var operation = new ItchInstallation(AppPaths.DataRoot, execution.Job);
@@ -498,7 +503,7 @@ internal sealed partial class DesktopItchWorkflow
 
             if (receipt == null)
                 return new DownloadOutcome(DownloadState.Paused, DownloadReason.ItchLaunchChoice);
-            if (Workspace.FindParentNode(item) is not { } node || GameId(item) != receipt.Game)
+            if (Workspace.FindParentNode(item) is not { } node || ProductKey(item) != receipt.ProductKey)
                 return new DownloadOutcome(DownloadState.Failed, replacing ? DownloadReason.ItchCommitPending : DownloadReason.GameUnavailable);
 
             var alreadyApplied = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallationReceipt) == receipt.Job.ToString("N") &&
@@ -517,7 +522,7 @@ internal sealed partial class DesktopItchWorkflow
                     ApplyInstallation(item, operation, receipt, launcher, runner);
             }
 
-            var installed = new InstalledGameVersion(item.Id, DownloadStore.Itch, receipt.Game, receipt.Sha256, receipt.Platform);
+            var installed = new InstalledGameVersion(item.Id, DownloadStore.Itch, receipt.ProductKey, receipt.Sha256, receipt.Platform);
             var saved = await SaveInstalledGameAsync(item, installed, installationToken: receipt.Job);
             await RefreshItemPresentationAsync(node);
             NotifyPlayAvailabilityChanged();
@@ -610,7 +615,7 @@ internal sealed partial class DesktopItchWorkflow
         if (operation.Plan.ArchivedSource is { } source)
         {
             var (archivedInput, expectedPackage) = await Task.Run(() => new ItchArchiveStore(AppPaths.DataRoot).OpenSource(source,
-                operation.GameId, operation.Plan.UploadId, operation.Plan.BuildId, execution.Job.Platform!, execution.Settings), ct);
+                operation.ProductKey, operation.Plan.UploadId, operation.Plan.BuildId, execution.Job.Platform!, execution.Settings), ct);
             try
             {
                 await Task.Run(() => archivedInput.HashAsync(expectedPackage, execution.Progress, ct), ct);
@@ -625,7 +630,7 @@ internal sealed partial class DesktopItchWorkflow
         var archive = operation.Plan.Archive == null ? null : new ItchArchiveStore(AppPaths.DataRoot);
         if (archive != null && await Task.Run(() => archive.RecoverAsync(execution.Job, execution.Settings, ct), ct) is { } recovered)
         {
-            ArchiveChanged?.Invoke(recovered.Receipt.GameId);
+            ArchiveChanged?.Invoke(recovered.Receipt.ProductKey);
             var proof = await Task.Run(() => ItchInstallation.ReadPackage(work), ct);
             var expected = recovered.Receipt.Package;
             var metadata = proof != null && proof.Sha256 == expected.Sha256 && proof.Length == expected.Length ? proof : expected;
@@ -638,7 +643,7 @@ internal sealed partial class DesktopItchWorkflow
             if (provider == null)
                 throw new ItchException(ItchFailure.Unavailable);
             downloaded = await Task.Run(() => ItchInstallation.ReadPackage(work), ct) ??
-                await provider.DownloadPackageAsync(operation.GameId, operation.Plan, execution.Job.Platform!, work,
+                await provider.DownloadPackageAsync(operation.GameId ?? throw new ItchException(ItchFailure.DownloadDenied), operation.Plan, execution.Job.Platform!, work,
                     execution.Settings.BytesPerSecond, execution.Progress, reason =>
                     {
                         try
@@ -668,7 +673,7 @@ internal sealed partial class DesktopItchWorkflow
             if (archive == null)
                 return (input, package);
             var published = await Task.Run(() => archive.PublishAsync(execution.Job, input, package, execution.Settings, ct), ct);
-            ArchiveChanged?.Invoke(published.Receipt.GameId);
+            ArchiveChanged?.Invoke(published.Receipt.ProductKey);
             input.Dispose();
             return (await OpenArchivedInputAsync(published, package), package);
         }
@@ -737,7 +742,7 @@ internal sealed partial class DesktopItchWorkflow
         var directory = StoreMutationSafety.CaptureInstallDirectory(path, removeRoot: true);
         var receipt = ItchInstallation.ReadReceipt(directory);
         if (receipt == null || receipt.Job.ToString("N") != item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedReceipt) ||
-            receipt.Item != item.Id || receipt.Game != GameId(item) || receipt.Platform != platform ||
+            receipt.Item != item.Id || receipt.ProductKey != ProductKey(item) || receipt.Platform != platform ||
             !ItchPackageTransfer.IsValidHash(receipt.Sha256) ||
             receipt.Sha256 != item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedRevision))
             throw new ItchException(ItchFailure.TargetOccupied);
@@ -797,7 +802,7 @@ internal sealed partial class DesktopItchWorkflow
         item.LauncherArgs = launcher == null ? arguments : ("{file} " + arguments).TrimEnd();
         item.RunnerVersionId = runner?.Id;
         if (launcher != null && string.IsNullOrWhiteSpace(item.PrefixPath))
-            item.PrefixPath = Path.Combine("Prefixes", $"itchio_{operation.GameId}");
+            item.PrefixPath = Path.Combine("Prefixes", $"itchio_{operation.ProductKey}");
     }
 
 }

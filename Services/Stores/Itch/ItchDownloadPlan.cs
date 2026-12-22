@@ -10,7 +10,7 @@ using Retromind.Services.Stores;
 
 namespace Retromind.Services.Stores.Itch;
 
-internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long UploadId, long? BuildId,
+internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long? UploadId, long? BuildId,
     Guid TargetId, ulong TargetInode, uint DeviceMajor, uint DeviceMinor, string? RunnerId, string? InstallPath = null, bool ChooseLaunchTarget = false, bool SharedStagingOnly = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLocalPackageSource? LocalSource = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExternalDownload = false,
@@ -23,12 +23,13 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
     private sealed record TargetMarker(Guid Id);
     internal bool IsValid => (AccountId > 0 && Session != Guid.Empty ||
                              AccountId == 0 && Session == Guid.Empty &&
-                             (ArchivedSource != null || LocalSource != null && (Replacement != null || Archive?.Only == true))) && UploadId > 0 &&
-                             (BuildId == null || BuildId > 0) &&
+                             (ArchivedSource != null || LocalSource != null && (Replacement != null || Archive?.Only == true))) && (UploadId > 0 || UploadId == null && OfflineManual) &&
+                             (BuildId == null || BuildId > 0 && UploadId > 0) &&
                              (Archive?.Only == true ? SharedStagingOnly && TargetId == Guid.Empty && TargetInode == 0 &&
                                 InstallPath == null && Replacement == null && RunnerId == null : TargetId != Guid.Empty && TargetInode != 0) &&
                              (Archive == null || Archive.IsValid && SharedStagingOnly && (Replacement == null || Replacement.RetainedFiles) &&
-                                (!Archive.Import || Archive.Only && LocalSource != null)) &&
+                                (!Archive.Import || Archive.Only && LocalSource != null) &&
+                                (Archive.Association == null || Archive.Association.UploadId == UploadId && Archive.Association.BuildId == BuildId)) &&
                              (RunnerId == null || Retromind.Services.Downloads.DownloadQueueStore.IsIdentifier(RunnerId)) &&
                              (InstallPath == null || IsValidStoredPath(InstallPath)) &&
                              (Replacement == null || InstallPath != null && SharedStagingOnly && Replacement.IsValid(UploadId, BuildId)) &&
@@ -36,6 +37,17 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
                              (LocalSource == null || SharedStagingOnly && LocalSource.IsValid) &&
                              (ArchivedSource == null || ArchivedSource.IsValid && AccountId == 0 && Session == Guid.Empty &&
                                 SharedStagingOnly && Archive == null && LocalSource == null && !ExternalDownload);
+
+    internal bool OfflineManual => AccountId == 0 && Session == Guid.Empty &&
+        (Archive?.Import == true || ArchivedSource?.Origin == ItchArchiveOrigin.Manual ||
+            LocalSource != null && Replacement != null);
+
+    internal bool ValidProduct(string? product) => ItchArchiveMetadata.IsProductKey(product) &&
+        (ItchArchiveMetadata.ProviderId(product) != null || OfflineManual) &&
+        (Archive?.Import != true || Archive.Association != null || ItchArchiveMetadata.ProviderId(product) != null) &&
+        (ArchivedSource?.Product == null || ArchivedSource.Product == product ||
+            ArchivedSource.Origin == ItchArchiveOrigin.Manual && ArchivedSource.AssociatedGame != null &&
+            ArchivedSource.AssociatedGame == ItchArchiveMetadata.ProviderId(product));
 
     internal string GetInstallPath(string gameId) => InstallPath ?? $"{RelativeRoot}/game-{gameId}";
 
@@ -196,14 +208,15 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long Uploa
     }
 }
 
-internal sealed record ItchReplacement(Guid PreviousJob, string PreviousSha256, ulong Inode, long Upload, long? Build,
+internal sealed record ItchReplacement(Guid PreviousJob, string PreviousSha256, ulong Inode, long? Upload, long? Build,
     string? Channel, bool ConfirmedOlder = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RetainedFiles = false)
 {
-    internal bool IsValid(long selectedUpload, long? selectedBuild) => PreviousJob != Guid.Empty && Inode != 0 && Upload > 0 &&
+    internal bool IsValid(long? selectedUpload, long? selectedBuild) => PreviousJob != Guid.Empty && Inode != 0 && Upload is null or > 0 &&
+        (Build == null || Upload > 0) &&
         ItchPackageTransfer.IsValidHash(PreviousSha256) &&
         (Channel == null || ItchUpload.ReadDisplayLabel(Channel) == Channel) &&
-        (RetainedFiles || (Build is { } old ? old > 0 && Upload == selectedUpload && selectedBuild is { } build &&
+        (RetainedFiles || (Upload == null ? Build == null && (selectedUpload == null || ConfirmedOlder) : Build is { } old ? old > 0 && Upload == selectedUpload && selectedBuild is { } build &&
             (build >= old || ConfirmedOlder) : selectedBuild == null && (Upload == selectedUpload || ConfirmedOlder)));
 }
 
@@ -226,7 +239,7 @@ internal enum ItchUploadStatus
     Unavailable
 }
 
-internal sealed partial record ItchUpload(long Id, long? BuildId, string Filename, long Size, string? Version,
+internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filename, long Size, string? Version,
     bool Linux, bool Windows, ItchUploadStatus Status, string? DisplayName = null, string? ChannelName = null,
     string? Host = null, bool Mac = false, bool Android = false)
 {

@@ -25,6 +25,7 @@ public static class GameArchiveStrings
     public static string ReviewGogCleanup => Get("ReviewGogCleanup", "Recheck GOG cleanup status");
     public static string ConfigureItch => Get("ConfigureItch", "Choose or reconnect itch.io archive");
     public static string Packages => Get("Packages", "Archived packages");
+    public static string EditItchAssociation => Get("EditItchAssociation", "Edit provider association…");
     public static string InstallItch => Get("InstallItch", "Install offline…");
     public static string Empty => Get("Empty", "No archived products match.");
 }

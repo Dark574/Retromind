@@ -47,6 +47,50 @@ public sealed partial class ItchArchiveStoreTests
     }
 
     [Fact]
+    public async Task ManualBindingChangesPreserveReceiptFileAndQueuedSourceAndRequireExplicitMerge()
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        var path = CreateZip(root.CreateDirectory("archive/local"), "manual", "StrikeAlert-windows.zip");
+        var product = Guid.NewGuid().ToString("N");
+        var plan = ImportPlan(root, target, path) with { UploadId = null };
+        plan = plan with { Archive = plan.Archive! with { Association = new(null), ManualVersion = "Christmas Edition" } };
+        var job = Order(plan) with { StoreGameId = product };
+        Assert.True(DownloadQueueStore.IsValid(job));
+        await ImportAsync(store, root, job, settings);
+        var entry = Assert.Single(store.List(settings));
+        var stamp = LinuxFileSystemHelper.ReadEntryIdentity(path);
+        var bytes = File.ReadAllBytes(path);
+        Assert.Null(entry.Receipt.GameId);
+        Assert.Null(entry.Receipt.UploadId);
+        Assert.Equal(product, entry.ProductKey);
+        Assert.Equal("Christmas Edition", entry.Receipt.DisplayVersion);
+        Assert.Equal(entry.Receipt, (await ImportAsync(store, root, job with
+            { Id = Guid.NewGuid(), StoreGameId = Guid.NewGuid().ToString("N") }, settings)).Receipt);
+        var providerPath = CreateZip(root.CreateDirectory("archive/other"), "other", "other.zip");
+        await ImportAsync(store, root, Order(ImportPlan(root, target, providerPath)), settings);
+        entry = Assert.Single(store.ListProduct(settings, product));
+        Assert.Throws<ItchException>(() => store.SetAssociation(settings, entry, new(2), confirmMerge: false));
+        store.SetAssociation(settings, entry, new(2, 17), confirmMerge: true);
+        var updated = Assert.Single(new ItchArchiveStore(root.RootPath).ListProduct(settings, product));
+        Assert.Equal(entry.Receipt, updated.Receipt);
+        Assert.Equal("2", updated.DisplayProductKey);
+        Assert.Equal(17L, updated.Association.UploadId);
+        Assert.Equal(2, store.ListProduct(settings, "2", includeAssociated: true).Length);
+        var opened = store.OpenSource(entry.Source, product, null, null, "linux", settings);
+        using (opened.Input)
+            Assert.Equal(entry.Receipt.Sha256, (await opened.Input.HashAsync(opened.Package, null, default)).Sha256);
+        store.SetAssociation(settings, updated, new(null), confirmMerge: false);
+        var cleared = Assert.Single(store.ListProduct(settings, product));
+        Assert.Equal(entry.Receipt, cleared.Receipt);
+        Assert.Equal(product, cleared.DisplayProductKey);
+        Assert.Null(cleared.Association.GameId);
+        Assert.Equal(stamp, LinuxFileSystemHelper.ReadEntryIdentity(path));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.True(cleared.Available);
+    }
+
+    [Fact]
     public async Task ImportDetectsDuplicatesAndConflictingAssociationsAndKeepsChangedUploadsAsSeparateGenerations()
     {
         using var root = new TemporaryDirectory();

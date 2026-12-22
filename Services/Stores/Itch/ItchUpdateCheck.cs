@@ -22,12 +22,11 @@ internal sealed record ItchInstalledUpload(string? Channel, string? FilenameHash
             upload.BuildId == null && identity?.Length == length ? identity : null);
 }
 
-internal sealed record ItchUpdateTarget(InstalledGameVersion Installation, string StoredPath, long GameId)
+internal sealed record ItchUpdateTarget(InstalledGameVersion Installation, string StoredPath, long? GameId)
 {
     internal static ItchUpdateTarget? Capture(MediaItem item) =>
-        StoreInstallationReceipt.Read(item) is { Store: DownloadStore.Itch } installed &&
-        long.TryParse(installed.StoreGameId, NumberStyles.None, CultureInfo.InvariantCulture, out var gameId) && gameId > 0
-            ? new(installed, item.CustomFields[CustomFieldKeyHelper.StoreInstallPath], gameId) : null;
+        StoreInstallationReceipt.Read(item) is { Store: DownloadStore.Itch } installed && ItchArchiveMetadata.IsProductKey(installed.StoreGameId)
+            ? new(installed, item.CustomFields[CustomFieldKeyHelper.StoreInstallPath], ItchArchiveMetadata.ProviderId(installed.StoreGameId)) : null;
 
     internal ItchInstallReceipt? ReadReceipt(string dataRoot)
     {
@@ -47,9 +46,12 @@ internal sealed record ItchUpdateTarget(InstalledGameVersion Installation, strin
 
     internal bool MatchesReceipt(ItchInstallReceipt? receipt) =>
         receipt != null && receipt.Job.ToString("N") == Installation.Receipt?.Token &&
-        receipt.Item == Installation.ItemId && receipt.Game == Installation.StoreGameId &&
+        receipt.Item == Installation.ItemId && receipt.ProductKey == Installation.StoreGameId &&
         receipt.Platform == Installation.Platform && receipt.Sha256 == Installation.Revision &&
-        receipt.Upload > 0 && receipt.Build is null or > 0 && Enum.IsDefined(receipt.PackageOrigin);
+        (receipt.Upload > 0 || receipt.Upload == null && receipt.PackageOrigin == ItchPackageOrigin.ManualFile) &&
+        (receipt.Build == null || receipt.Build > 0 && receipt.Upload > 0) &&
+        (receipt.Product == null || ItchArchiveMetadata.IsLocalProduct(receipt.Product) && receipt.PackageOrigin == ItchPackageOrigin.ManualFile) &&
+        Enum.IsDefined(receipt.PackageOrigin);
 }
 
 internal sealed record ItchUpdateResult(ItchUpdateState State, long? InstalledBuild = null, long? AvailableBuild = null)

@@ -150,6 +150,8 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand OpenGameArchiveSettings { get; }
     public IAsyncRelayCommand DownloadItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand ImportItchArchive { get; private set; } = null!;
+    public bool IsManualItchPackage => SelectedItchPackage?.Entry.Receipt.Origin == ItchArchiveOrigin.Manual;
+    public IAsyncRelayCommand EditItchAssociation { get; private set; } = null!;
     public IAsyncRelayCommand InstallItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand OpenItchArchiveFolder { get; private set; } = null!;
     public IAsyncRelayCommand ReloadGameArchive { get; private set; } = null!;
@@ -168,17 +170,23 @@ public sealed partial class GogArchiveInventoryViewModel
 
         DownloadItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Download), CanManageItch);
         ImportItchArchive = new AsyncRelayCommand(() => RunItch(ArchiveAction.Import), CanManageItch);
-        InstallItchArchive = new AsyncRelayCommand(async () =>
+        EditItchAssociation = new AsyncRelayCommand(() => RunSelectedItch(ArchiveAction.Associate),
+            () => itchio != null && CanManageItch() && IsManualItchPackage &&
+                SelectedGameArchiveRow is { Historical: false } && SelectedItchPackage?.Entry.Catalog?.Manifest.Removal == null);
+        InstallItchArchive = new AsyncRelayCommand(() => RunSelectedItch(ArchiveAction.Install),
+            () => itchio != null && CanActOnItchPackage);
+
+        async Task RunSelectedItch(ArchiveAction action)
         {
             var selected = SelectedItchPackage;
             IsPackageBusy = true;
             try
             {
                 await RemovalReady;
-                if (!_disposed && ReferenceEquals(selected, SelectedItchPackage)) await RunItch(ArchiveAction.Install);
+                if (!_disposed && ReferenceEquals(selected, SelectedItchPackage)) await RunItch(action);
             }
             finally { IsPackageBusy = false; }
-        }, () => itchio != null && CanActOnItchPackage);
+        }
         OpenItchArchiveFolder = new AsyncRelayCommand(async ct =>
         {
             if (store == null || _openFolder == null || SelectedItchPackage is not { } package)
@@ -230,10 +238,12 @@ public sealed partial class GogArchiveInventoryViewModel
 
         bool CanManageItch() => itchio != null && _itchConnected && !IsTargetLocked;
         Task RunItch(ArchiveAction action) => itchio?.Invoke(action,
-            action == ArchiveAction.Install ? SelectedItchPackage?.Entry : null) ?? Task.CompletedTask;
+            action is ArchiveAction.Install or ArchiveAction.Associate ? SelectedItchPackage?.Entry : null) ?? Task.CompletedTask;
     }
 
-    internal async Task RefreshItchArchiveAsync(long? gameId = null)
+    internal Task RefreshItchArchiveAsync(long gameId) => RefreshItchArchiveAsync(gameId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    internal async Task RefreshItchArchiveAsync(string? gameId = null)
     {
         if (_disposed || _itchArchiveStore is not { } store)
             return;
@@ -264,11 +274,11 @@ public sealed partial class GogArchiveInventoryViewModel
                 _itchStatus = GameArchiveStrings.Get("NotConfigured", "Not configured");
                 return;
             }
-            var packages = await Task.Run(() => store.List(settings, gameId, load.Token)
+            var packages = await Task.Run(() => store.ListProduct(settings, gameId, load.Token)
                 .Select(entry => new ItchArchivePackageRow(entry)).ToArray(), load.Token);
             if (!Current()) return;
             var catalog = packages.FirstOrDefault()?.Entry.Catalog;
-            _itchPackages = gameId == null ? packages : _itchPackages.Where(package => package.Entry.Receipt.GameId != gameId)
+            _itchPackages = gameId == null ? packages : _itchPackages.Where(package => package.Entry.ProductKey != gameId)
                 .Select(package => catalog == null ? package : new ItchArchivePackageRow(package.Entry with { Catalog = catalog }))
                 .Concat(packages).ToArray();
             _itchStatus = SharedArchivePath != null ? packages.Length == 0 ? GameArchiveStrings.Get("Configuration.Empty", "No packages registered") :
@@ -321,6 +331,8 @@ public sealed partial class GogArchiveInventoryViewModel
         DownloadItchArchive?.NotifyCanExecuteChanged();
         ImportItchArchive?.NotifyCanExecuteChanged();
         InstallItchArchive?.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsManualItchPackage));
+        EditItchAssociation?.NotifyCanExecuteChanged();
         OpenItchArchiveFolder?.NotifyCanExecuteChanged();
         ReloadGameArchive?.NotifyCanExecuteChanged();
         CheckGameArchive?.NotifyCanExecuteChanged();
@@ -341,6 +353,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RebuildGameArchiveRows(GameArchiveProductKey? desired = null, Guid? packageId = null)
     {
+        var selectedGeneration = SelectedItchPackage?.Entry.Receipt.Generation;
         var priorIndex = SelectedGameArchiveRow == null ? 0 : Array.IndexOf(GameArchiveRows.ToArray(), SelectedGameArchiveRow);
         GameArchiveProductKey? selection = desired ??
             (_itchArchiveStore == null && SelectedGameArchiveRow?.Key.Source != GameArchiveSource.Local && SelectedArchiveRow is { } gog
@@ -398,8 +411,12 @@ public sealed partial class GogArchiveInventoryViewModel
         _changingGameArchiveRows = true;
         try { GameArchiveRows = ordered; }
         finally { _changingGameArchiveRows = false; }
-        SelectedGameArchiveRow = ordered.FirstOrDefault(row => row.Key == selection) ??
+        SelectedGameArchiveRow = ordered.FirstOrDefault(row => selectedGeneration != null &&
+            row.Packages.Any(package => package.Entry.Receipt.Generation == selectedGeneration)) ??
+            ordered.FirstOrDefault(row => row.Key == selection) ??
             NearestArchiveMatch(ordered, priorIndex, row => !row.Context);
+        if (selectedGeneration != null && SelectedItchPackages.FirstOrDefault(package => package.Entry.Receipt.Generation == selectedGeneration) is { } selectedItch)
+            SelectedItchPackage = selectedItch;
         if (packageId != null && SelectedLocalPackages.FirstOrDefault(package => package.Key.Package == packageId) is { } moved)
             SelectedLocalPackage = moved;
         OnPropertyChanged(nameof(GameArchiveEmpty));

@@ -131,9 +131,9 @@ public sealed class ItchArchivePackageRow
     {
         Entry = entry;
         var receipt = entry.Receipt;
-        Key = new(new(GameArchiveSource.Itch, receipt.GameId.ToString(CultureInfo.InvariantCulture)), receipt.Generation.ToString("N"));
+        Key = new(new(GameArchiveSource.Itch, entry.DisplayProductKey), receipt.Generation.ToString("N"));
         Platform = receipt.Platform == "linux" ? "Linux" : "Windows";
-        Version = receipt.Evidence.Offer.Version ?? (receipt.BuildId is { } build
+        Version = receipt.DisplayVersion ?? (receipt.BuildId is { } build
             ? string.Format(CultureInfo.CurrentCulture, GameArchiveStrings.Get("Build", "Build {0}"), build)
             : GameArchiveStrings.Get("Unknown", "Unknown"));
         Local = LocalStatusText(historical ? GameArchiveLocalState.Unavailable : entry.Local switch
@@ -158,9 +158,14 @@ public sealed class ItchArchivePackageRow
         {
             var receipt = Entry.Receipt;
             return string.Join(Environment.NewLine, receipt.PackagePath,
-                $"Game ID {receipt.GameId} · Upload ID {receipt.UploadId}" + (receipt.BuildId is { } id ? $" · Build ID {id}" : ""),
+                Entry.Association.GameId is { } game ? (Entry.Association.Title is { } title ? title + " · " : "") + $"Game ID {game}" +
+                    (Entry.Association.UploadId is { } upload ? $" · Upload ID {upload}" : "") +
+                    (Entry.Association.BuildId is { } id ? $" · Build ID {id}" : "") :
+                    GameArchiveStrings.Get("ItchUnassigned", "Without provider association"),
                 receipt.ArchivedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture),
-                GameArchiveStrings.Get("Origin." + receipt.Origin, receipt.Origin.ToString()),
+                GameArchiveStrings.Get("Origin." + receipt.Origin, receipt.Origin.ToString()) +
+                    (receipt.Origin == ItchArchiveOrigin.Manual && Entry.Association.GameId != null
+                        ? " · " + GameArchiveStrings.Get("ItchAssigned", "Associated with itch.io") : ""),
                 receipt.Evidence.Validator == null ? GameArchiveStrings.Get("NoValidator", "No strong HTTP validator recorded.")
                     : GameArchiveStrings.Get("Validator", "Strong HTTP validator recorded."),
                 "SHA-256 · " + receipt.Sha256);

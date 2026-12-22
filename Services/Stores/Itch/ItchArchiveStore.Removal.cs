@@ -125,7 +125,9 @@ internal sealed partial class ItchArchiveStore
             var packages = catalog.Manifest.Packages.Where(package => package.Generation != receipt.Generation).ToArray();
             var remaining = catalog.Manifest.FileBindings == null ? null : new Dictionary<Guid, ItchArchiveFileBinding>(catalog.Manifest.FileBindings);
             remaining?.Remove(receipt.Generation);
-            var updated = catalog.Manifest with { Version = ManifestVersion,
+            var associations = catalog.Manifest.Associations == null ? null : new Dictionary<Guid, ItchArchiveAssociation>(catalog.Manifest.Associations);
+            associations?.Remove(receipt.Generation);
+            var updated = catalog.Manifest with { Version = ManifestVersion, Associations = associations is { Count: > 0 } ? associations : null,
                 Packages = packages, FileBindings = remaining is { Count: > 0 } ? remaining : null, Removal = null };
             var receiptDirectory = Path.GetDirectoryName(Path.Combine(directory.Path, receipt.PackagePath))!;
             var parentIdentity = plan.Files.Single().Parent;
@@ -234,9 +236,9 @@ internal sealed partial class ItchArchiveStore
     });
 
     private static ArchiveRemovalPlan InitialRemovalPlan(Entry entry) => new(
-        new(DownloadStore.Itch, entry.Target.Id.ToString("N"), entry.Receipt.GameId.ToString(CultureInfo.InvariantCulture),
+        new(DownloadStore.Itch, entry.Target.Id.ToString("N"), entry.Receipt.ProductKey,
             entry.Receipt.Generation.ToString("N"), entry.Receipt.Sha256), entry.Target.Path, ".", entry.Receipt.Title,
-        entry.Receipt.Evidence.Offer.Version, entry.Receipt.Platform, null, entry.Receipt.Sha256, UnknownPackage,
+        entry.Receipt.DisplayVersion, entry.Receipt.Platform, null, entry.Receipt.Sha256, UnknownPackage,
         ArchiveUse.None, [], null);
 
     private static (ArchiveRemovalPlan Plan, ArchiveManifestRemoval? Journal) InspectRemoval(

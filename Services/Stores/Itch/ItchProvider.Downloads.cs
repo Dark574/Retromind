@@ -44,7 +44,7 @@ internal sealed partial class ItchProvider
                         workspace.PrepareSession();
                         var credential = ItchDownloadCredential.Read(workspace.Database, accountId);
                         var builds = await (packageTransfer ?? ItchPackageTransfer.Shared)
-                            .ReadBuildsAsync(channel.Id, null, access.Key, credential, token).ConfigureAwait(false);
+                            .ReadBuildsAsync(channel.Id ?? throw new ItchException(ItchFailure.DownloadDenied), null, access.Key, credential, token).ConfigureAwait(false);
                         uploads = uploads.Concat(builds.Select(channel.ForHistoricalBuild).OfType<ItchUpload>())
                             .DistinctBy(upload => upload.BuildId).ToArray();
                     }
@@ -151,7 +151,7 @@ internal sealed partial class ItchProvider
                     if (!approvedReplacement && !pinnedArchive)
                         throw new ItchException(ItchFailure.DownloadDenied);
                     var builds = await (packageTransfer ?? ItchPackageTransfer.Shared)
-                        .ReadBuildsAsync(selectedUpload.Id, wanted, downloadKey, credential, transferToken).ConfigureAwait(false);
+                        .ReadBuildsAsync(selectedUpload.Id ?? throw new ItchException(ItchFailure.DownloadDenied), wanted, downloadKey, credential, transferToken).ConfigureAwait(false);
                     selectedUpload = builds.Select(selectedUpload.ForHistoricalBuild).OfType<ItchUpload>()
                         .SingleOrDefault(upload => upload.BuildId == wanted) ?? throw new ItchException(ItchFailure.DownloadDenied);
                 }

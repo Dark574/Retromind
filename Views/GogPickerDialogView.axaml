@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Retromind.ViewModels"
+        xmlns:views="clr-namespace:Retromind.Views"
         x:Class="Retromind.Views.GogPickerDialogView"
         x:DataType="vm:GogPickerDialogViewModel"
         Title="{Binding DialogTitleText}"
@@ -27,7 +28,7 @@
                       Content="{Binding OnlyNewInNodeText}"/>
 
             <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
-                <TextBox Height="30"
+                <views:ArchiveSearchBox Height="30"
                          VerticalContentAlignment="Center"
                          Text="{Binding SearchText}"
                          PlaceholderText="{Binding SearchPlaceholderText}"/>
@@ -97,7 +98,7 @@
                                                TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding AvailabilityText}" IsVisible="{Binding HasAvailability}"
                                                ToolTip.Tip="{Binding AvailabilityText}" FontSize="11" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding StoreGameId}"
+                                    <TextBlock Text="{Binding IdentityDetail}" IsVisible="{Binding HasIdentityDetail}" ToolTip.Tip="{Binding IdentityDetail}"
                                                FontSize="11"
                                                Opacity="0.75"
                                                TextTrimming="CharacterEllipsis"/>

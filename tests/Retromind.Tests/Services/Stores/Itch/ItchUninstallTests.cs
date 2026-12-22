@@ -250,7 +250,7 @@ public sealed class ItchUninstallTests
         CustomFields = new()
         {
             [CustomFieldKeyHelper.StoreProviderId] = StoreProviderIds.Itch,
-            [CustomFieldKeyHelper.StoreGameId] = receipt.Game,
+            [CustomFieldKeyHelper.StoreGameId] = receipt.Game!,
             [CustomFieldKeyHelper.StoreInstallPath] = GamePath,
             [CustomFieldKeyHelper.StoreInstallPlatform] = receipt.Platform,
             [CustomFieldKeyHelper.StoreInstalledVersion] = receipt.Sha256,

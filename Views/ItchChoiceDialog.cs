@@ -20,7 +20,7 @@ internal static class ItchChoiceDialog
     internal static async Task<Choice<T>?> ChooseAsync<T>(Window owner, string title, IReadOnlyList<Choice<T>> choices,
         string confirm, Choice<T>? initial = null, Control? details = null,
         Func<Choice<T>, Task<bool>>? confirmChoice = null, Func<T, bool>? canConfirm = null,
-        IReadOnlyList<ChoiceAction<T>>? extraActions = null)
+        IReadOnlyList<ChoiceAction<T>>? extraActions = null, bool compactSingleChoice = false)
     {
         if (!owner.IsVisible)
             return null;
@@ -31,7 +31,7 @@ internal static class ItchChoiceDialog
             IsEnabled = choice.Available,
             Tag = choice
         }).ToArray();
-        var list = new ListBox { ItemsSource = rows, MinHeight = 120, MaxHeight = details == null ? 420 : 310 };
+        var list = new ListBox { ItemsSource = rows, MinHeight = compactSingleChoice ? 0 : 120, MaxHeight = compactSingleChoice ? 100 : details == null ? 420 : 310 };
         AutomationProperties.SetName(list, title);
         var apply = new Button { Content = confirm, Classes = { "accent" }, IsEnabled = false, IsDefault = true };
         var cancel = new Button { Content = Strings.Button_Cancel, IsCancel = true };

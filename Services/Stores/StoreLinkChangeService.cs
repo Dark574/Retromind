@@ -41,6 +41,9 @@ internal static class StoreLinkChangeService
             return StoreLinkChangeBlockReason.AlreadyLinked;
         }
 
+        if (item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchArchiveProduct))
+            return StoreLinkChangeBlockReason.ManagedInstallation;
+
         return item.CustomFields.TryGetValue(CustomFieldKeyHelper.StoreInstallPath, out var installPath) &&
                !string.IsNullOrWhiteSpace(installPath)
             ? StoreLinkChangeBlockReason.ManagedInstallation

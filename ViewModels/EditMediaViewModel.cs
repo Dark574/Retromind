@@ -960,11 +960,13 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     public string ItchUninstallText => T("Itch.Uninstall.Action", "Uninstall itch.io game");
 
     public string? InstalledItchDirectory =>
-        StoreGameIdentityHelper.TryGetIdentity(_originalItem, out var store, out _) && store == StoreProviderIds.Itch &&
+        DesktopItchWorkflow.ProductKey(_originalItem) != null &&
         StoreInstallPathHelper.TryResolveStoredPath(_originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath), out var path)
             ? path : null;
     public string InstalledItchDirectoryLabel => T("Itch.InstalledDirectory", "itch.io installation folder");
     public bool HasInstalledItchDirectory => InstalledItchDirectory != null;
+    public string? InstalledItchVersion => _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion);
+    public string ItchVersionLabel => T("Itch.Archive.InstalledVersion", "Installed version");
     public bool HasItchPackageSource => ItchPackageSourceLabel != null;
     public string? ItchPackageSourceLabel => _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchPackageOrigin) switch
     {

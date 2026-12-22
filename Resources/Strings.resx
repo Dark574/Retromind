@@ -4339,7 +4339,7 @@ You confirm the association. itch.io has not verified the package.</value>
     <value>External download</value>
   </data>
   <data name="Itch.Archive.Manual" xml:space="preserve">
-    <value>Manually associated package</value>
+    <value>Manually imported package</value>
   </data>
   <data name="Itch.Archive.AlsoArchive" xml:space="preserve">
     <value>Also save the package in the itch.io archive</value>
@@ -4407,20 +4407,8 @@ You confirm the association. itch.io has not verified the package.</value>
   <data name="Itch.Archive.ChooseCategory" xml:space="preserve">
     <value>Add archived game to a library category</value>
   </data>
-  <data name="Itch.Archive.Suggestion" xml:space="preserve">
-    <value>Existing association</value>
-  </data>
   <data name="Itch.Archive.ImportTitle" xml:space="preserve">
     <value>Game title</value>
-  </data>
-  <data name="Itch.Archive.ImportGameId" xml:space="preserve">
-    <value>Game ID</value>
-  </data>
-  <data name="Itch.Archive.ImportUploadId" xml:space="preserve">
-    <value>Upload ID</value>
-  </data>
-  <data name="Itch.Archive.ImportBuild" xml:space="preserve">
-    <value>Build ID (optional)</value>
   </data>
   <data name="Itch.Archive.ImportVersion" xml:space="preserve">
     <value>Version (optional)</value>
@@ -4438,10 +4426,10 @@ You confirm the association. itch.io has not verified the package.</value>
     <value>Confirm the association yourself. itch.io has not verified this file.</value>
   </data>
   <data name="Itch.Archive.ConfirmImport" xml:space="preserve">
-    <value>Confirm association and queue</value>
+    <value>Queue import</value>
   </data>
   <data name="Itch.Archive.InvalidAssignment" xml:space="preserve">
-    <value>Enter a title and valid IDs, and select a platform. The build ID and version are optional.</value>
+    <value>Enter a game title and select a platform.</value>
   </data>
   <data name="Itch.Archive.ImportOrder" xml:space="preserve">
     <value>Import archive package</value>
@@ -4941,7 +4929,7 @@ Destination
   <data name="GameArchive.Origin.Classic" xml:space="preserve"><value>Classic itch.io upload</value></data>
   <data name="GameArchive.Origin.Wharf" xml:space="preserve"><value>Full Wharf build</value></data>
   <data name="GameArchive.Origin.External" xml:space="preserve"><value>External download</value></data>
-  <data name="GameArchive.Origin.Manual" xml:space="preserve"><value>Manually associated package</value></data>
+  <data name="GameArchive.Origin.Manual" xml:space="preserve"><value>Manually imported package</value></data>
   <data name="GameArchive.FolderUnavailable" xml:space="preserve"><value>The package folder could not be opened.</value></data>
   <data name="GameArchive.AtLeast" xml:space="preserve"><value>At least {0}</value></data>
   <data name="Downloads.Gog.ReadyOffline" xml:space="preserve"><value>Base game ready offline</value></data>
@@ -5792,4 +5780,23 @@ The files and existing assignments remain in place.</value>
   <data name="GogArchive.Manager.ContextChildren" xml:space="preserve"><value>{0:N0} expansions match the current filters.</value></data>
   <data name="GogArchive.Manager.ContextMissingBase" xml:space="preserve"><value>The main game is not archived.</value></data>
   <data name="GogArchive.Manager.ContextChild" xml:space="preserve"><value>One expansion matches the current filters.</value></data>
+  <data name="Itch.Archive.OptionalBinding" xml:space="preserve"><value>itch.io association (optional)</value></data>
+  <data name="Itch.Archive.ChooseExisting" xml:space="preserve"><value>Choose archived game…</value></data>
+  <data name="Itch.Archive.ChooseCatalog" xml:space="preserve"><value>Choose itch.io game…</value></data>
+  <data name="Itch.Archive.ClearBinding" xml:space="preserve"><value>New unassigned game</value></data>
+  <data name="Itch.Archive.Unassigned" xml:space="preserve"><value>Without provider association</value></data>
+  <data name="Itch.Archive.GameOnly" xml:space="preserve"><value>Game selected, no specific upload</value></data>
+  <data name="Itch.Archive.AssignGame" xml:space="preserve"><value>Select game</value></data>
+  <data name="Itch.Archive.ExistingGames" xml:space="preserve"><value>itch.io archive</value></data>
+  <data name="Itch.Archive.OfferLookup" xml:space="preserve"><value>Look up optional upload variants?</value></data>
+  <data name="Itch.Archive.UploadVariant" xml:space="preserve"><value>Optional upload variant</value></data>
+  <data name="Itch.Archive.EditBinding" xml:space="preserve"><value>Edit provider association</value></data>
+  <data name="Itch.Archive.RemoveBinding" xml:space="preserve"><value>Remove provider association</value></data>
+  <data name="Itch.Archive.ConfirmMerge" xml:space="preserve"><value>Show this package with the existing game in the archive? Its local identity and existing installations will be preserved.</value></data>
+  <data name="Itch.Archive.InstalledVersion" xml:space="preserve"><value>Installed version</value></data>
+  <data name="GameArchive.EditItchAssociation" xml:space="preserve"><value>Edit provider association…</value></data>
+  <data name="GameArchive.ItchUnassigned" xml:space="preserve"><value>Without provider association</value></data>
+  <data name="Itch.Archive.SearchGames" xml:space="preserve"><value>Search by title or platform…</value></data>
+  <data name="GameArchive.ItchAssigned" xml:space="preserve"><value>Associated with itch.io</value></data>
+  <data name="Itch.Archive.PendingImport" xml:space="preserve"><value>Import queued</value></data>
 </root>

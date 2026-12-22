@@ -4341,7 +4341,7 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
     <value>Externer Download</value>
   </data>
   <data name="Itch.Archive.Manual" xml:space="preserve">
-    <value>Manuell zugeordnetes Paket</value>
+    <value>Manuell importiertes Paket</value>
   </data>
   <data name="Itch.Archive.AlsoArchive" xml:space="preserve">
     <value>Paket zusätzlich im itch.io-Archiv speichern</value>
@@ -4409,20 +4409,8 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
   <data name="Itch.Archive.ChooseCategory" xml:space="preserve">
     <value>Archiviertes Spiel einer Bibliothekskategorie hinzufügen</value>
   </data>
-  <data name="Itch.Archive.Suggestion" xml:space="preserve">
-    <value>Vorhandene Zuordnung</value>
-  </data>
   <data name="Itch.Archive.ImportTitle" xml:space="preserve">
     <value>Spieltitel</value>
-  </data>
-  <data name="Itch.Archive.ImportGameId" xml:space="preserve">
-    <value>Spiel-ID</value>
-  </data>
-  <data name="Itch.Archive.ImportUploadId" xml:space="preserve">
-    <value>Upload-ID</value>
-  </data>
-  <data name="Itch.Archive.ImportBuild" xml:space="preserve">
-    <value>Build-ID (optional)</value>
   </data>
   <data name="Itch.Archive.ImportVersion" xml:space="preserve">
     <value>Version (optional)</value>
@@ -4440,10 +4428,10 @@ Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
     <value>Bestätige die Zuordnung selbst. itch.io hat diese Datei nicht verifiziert.</value>
   </data>
   <data name="Itch.Archive.ConfirmImport" xml:space="preserve">
-    <value>Zuordnung bestätigen und einreihen</value>
+    <value>Import einreihen</value>
   </data>
   <data name="Itch.Archive.InvalidAssignment" xml:space="preserve">
-    <value>Gib einen Titel und gültige IDs ein und wähle eine Plattform. Build-ID und Version sind optional.</value>
+    <value>Gib einen Spieltitel ein und wähle eine Plattform.</value>
   </data>
   <data name="Itch.Archive.ImportOrder" xml:space="preserve">
     <value>Archivpaket importieren</value>
@@ -4943,7 +4931,7 @@ Zielordner
   <data name="GameArchive.Origin.Classic" xml:space="preserve"><value>Klassischer itch.io-Upload</value></data>
   <data name="GameArchive.Origin.Wharf" xml:space="preserve"><value>Vollständiger Wharf-Build</value></data>
   <data name="GameArchive.Origin.External" xml:space="preserve"><value>Externer Download</value></data>
-  <data name="GameArchive.Origin.Manual" xml:space="preserve"><value>Manuell zugeordnetes Paket</value></data>
+  <data name="GameArchive.Origin.Manual" xml:space="preserve"><value>Manuell importiertes Paket</value></data>
   <data name="GameArchive.FolderUnavailable" xml:space="preserve"><value>Der Paketordner konnte nicht geöffnet werden.</value></data>
   <data name="GameArchive.AtLeast" xml:space="preserve"><value>Mindestens {0}</value></data>
   <data name="Downloads.Gog.ReadyOffline" xml:space="preserve"><value>Hauptspiel offline vorbereitet</value></data>
@@ -5794,4 +5782,23 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   <data name="GogArchive.Manager.ContextChildren" xml:space="preserve"><value>{0:N0} Erweiterungen entsprechen den aktuellen Filtern.</value></data>
   <data name="GogArchive.Manager.ContextMissingBase" xml:space="preserve"><value>Das Hauptspiel ist nicht archiviert.</value></data>
   <data name="GogArchive.Manager.ContextChild" xml:space="preserve"><value>Eine Erweiterung entspricht den aktuellen Filtern.</value></data>
+  <data name="Itch.Archive.OptionalBinding" xml:space="preserve"><value>itch.io-Zuordnung (optional)</value></data>
+  <data name="Itch.Archive.ChooseExisting" xml:space="preserve"><value>Archivspiel auswählen …</value></data>
+  <data name="Itch.Archive.ChooseCatalog" xml:space="preserve"><value>itch.io-Spiel auswählen …</value></data>
+  <data name="Itch.Archive.ClearBinding" xml:space="preserve"><value>Neues Spiel ohne Zuordnung</value></data>
+  <data name="Itch.Archive.Unassigned" xml:space="preserve"><value>Ohne Anbieterzuordnung</value></data>
+  <data name="Itch.Archive.GameOnly" xml:space="preserve"><value>Spiel zugeordnet, kein bestimmter Upload</value></data>
+  <data name="Itch.Archive.AssignGame" xml:space="preserve"><value>Spiel auswählen</value></data>
+  <data name="Itch.Archive.ExistingGames" xml:space="preserve"><value>itch.io-Archiv</value></data>
+  <data name="Itch.Archive.OfferLookup" xml:space="preserve"><value>Optionale Uploadvarianten abrufen?</value></data>
+  <data name="Itch.Archive.UploadVariant" xml:space="preserve"><value>Optionale Uploadvariante</value></data>
+  <data name="Itch.Archive.EditBinding" xml:space="preserve"><value>Anbieterzuordnung bearbeiten</value></data>
+  <data name="Itch.Archive.RemoveBinding" xml:space="preserve"><value>Anbieterzuordnung aufheben</value></data>
+  <data name="Itch.Archive.ConfirmMerge" xml:space="preserve"><value>Dieses Paket gemeinsam mit dem vorhandenen Spiel im Archiv anzeigen? Die lokale Identität und bestehende Installationen bleiben erhalten.</value></data>
+  <data name="Itch.Archive.InstalledVersion" xml:space="preserve"><value>Installierte Version</value></data>
+  <data name="GameArchive.EditItchAssociation" xml:space="preserve"><value>Anbieterzuordnung bearbeiten …</value></data>
+  <data name="GameArchive.ItchUnassigned" xml:space="preserve"><value>Ohne Anbieterzuordnung</value></data>
+  <data name="Itch.Archive.SearchGames" xml:space="preserve"><value>Nach Titel oder Plattform suchen …</value></data>
+  <data name="GameArchive.ItchAssigned" xml:space="preserve"><value>itch.io zugeordnet</value></data>
+  <data name="Itch.Archive.PendingImport" xml:space="preserve"><value>Import eingereiht</value></data>
 </root>

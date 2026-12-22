@@ -126,14 +126,18 @@ A new file under the same itch.io upload ID can have its own archived generation
 ### Import packages you already have
 
 Choose **Add… → Import existing itch.io packages** and select one or more complete archives. Retromind checks the actual
-archive format. Confirm the game title, Game ID, Upload ID and platform for each file. You can also enter a
-Build ID and version, or reuse the fields from an existing archive entry. The imported file is treated as
-manually associated. The game can be absent from your Retromind library.
+archive format. Review the suggested game title and platform, and optionally enter a version. Choose an existing
+archive game to group packages, or select an accessible itch.io game and an optional upload variant. You can import
+a new game without an account or catalogue entry. A manual assignment does not establish ownership or verify the
+provider version. The version you enter is used for display.
 
 Packages already on the archive volume inside the archive folder keep their existing paths. Retromind copies
 files selected outside the archive and keeps their originals. An import with the same bytes and association
 reuses the existing record. A conflicting association or a changed file at a registered path stops the import.
-To keep multiple versions, import each version from a different file.
+To keep multiple versions, import each version from a different file and select the existing archive game.
+Use **Edit provider association…** on a manually imported package to add, change or remove its optional
+itch.io association. Confirm grouping with an existing product when prompted. The package and existing
+installation retain their identities.
 
 ### Install from the archive
 

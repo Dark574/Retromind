@@ -255,7 +255,7 @@ public sealed class ItchReplacementTests
             var merge = new ItchReplacementTree(old, first, candidate, ct);
             merge.Merge(ItchConflictResolution.KeepExisting, ct);
             var receipt = install.PublishReplacement(target, work, candidate, merge, package, first.Launch, source);
-            var installed = new InstalledGameVersion(receipt.Item, DownloadStore.Itch, receipt.Game, receipt.Sha256, receipt.Platform,
+            var installed = new InstalledGameVersion(receipt.Item, DownloadStore.Itch, receipt.ProductKey, receipt.Sha256, receipt.Platform,
                 Receipt: new(receipt.Job.ToString("N"), receipt.Sha256, StoreInstallationReceipt.Hash(install.StoredPath)));
             applied.SetResult((installed, candidate.Directory.Path));
             return new(DownloadState.Completed, DownloadReason.SavePending, Installation: installed);

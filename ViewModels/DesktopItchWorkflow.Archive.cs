@@ -21,9 +21,9 @@ namespace Retromind.ViewModels;
 
 internal sealed partial class DesktopItchWorkflow
 {
-    internal enum ArchiveAction { Download, Import, Install }
+    internal enum ArchiveAction { Download, Import, Install, Associate }
 
-    internal event Action<long?>? ArchiveChanged;
+    internal event Action<string?>? ArchiveChanged;
 
     internal async Task RunArchiveActionAsync(Window owner, ArchiveAction action, ItchArchiveStore.Entry? entry = null)
     {
@@ -40,6 +40,9 @@ internal sealed partial class DesktopItchWorkflow
                     break;
                 case ArchiveAction.Download:
                     await QueueArchiveAsync(owner, store);
+                    break;
+                case ArchiveAction.Associate when entry?.Receipt.Origin == ItchArchiveOrigin.Manual:
+                    await EditArchiveAssociationAsync(owner, store, entry);
                     break;
                 case ArchiveAction.Install when entry is { Available: true }:
                     await QueueFromArchiveAsync(owner, entry);

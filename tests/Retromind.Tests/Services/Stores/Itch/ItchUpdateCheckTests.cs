@@ -268,7 +268,7 @@ public sealed class ItchUpdateCheckTests
         CustomFields = new()
         {
             [CustomFieldKeyHelper.StoreProviderId] = StoreProviderIds.Itch,
-            [CustomFieldKeyHelper.StoreGameId] = receipt.Game,
+            [CustomFieldKeyHelper.StoreGameId] = receipt.Game!,
             [CustomFieldKeyHelper.StoreInstallationReceipt] = receipt.Job.ToString("N"),
             [CustomFieldKeyHelper.StoreInstallPath] = path,
             [CustomFieldKeyHelper.StoreInstallPlatform] = receipt.Platform,

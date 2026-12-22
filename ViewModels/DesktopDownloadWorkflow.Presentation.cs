@@ -195,7 +195,7 @@ internal sealed partial class DesktopDownloadWorkflow
             _ = model.RefreshItchArchiveAsync();
             _ = model.LoadLocalArchiveAsync();
         });
-        void RefreshItch(long? gameId) => Dispatcher.UIThread.Post(() =>
+        void RefreshItch(string? gameId) => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gameArchiveWindow, dialog))
                 _ = model.RefreshItchArchiveAsync(gameId);

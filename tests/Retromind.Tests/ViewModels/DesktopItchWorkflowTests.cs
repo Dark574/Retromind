@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Text.Json;
+using Retromind.Services;
 using Retromind.Helpers;
 using Retromind.Models.Stores;
 using Retromind.Services.Downloads;
@@ -14,9 +16,19 @@ namespace Retromind.Tests.ViewModels;
 public sealed class DesktopItchWorkflowTests
 {
     [Theory]
-    [InlineData("linux")]
-    [InlineData("windows")]
-    public async Task ReloadsOfflineArchiveInstallationWithoutAnAccountAndLeavesTheArchiveUntouched(string platform)
+    [InlineData("StrikeAlert-windows.zip", "Strike Alert", null, "windows")]
+    [InlineData("dwarf_fortress_53_18_linux.tar.bz2", "Dwarf Fortress", "53.18", "linux")]
+    public void ImportSuggestsEditableTitleVersionAndPlatform(string filename, string title, string? version, string platform)
+    {
+        Assert.Equal((title, version, platform), DesktopItchWorkflow.SuggestArchiveImport(filename));
+    }
+
+    [Theory]
+    [InlineData("linux", false)]
+    [InlineData("windows", false)]
+    [InlineData("linux", true)]
+    [InlineData("windows", true)]
+    public async Task ReloadsOfflineArchiveInstallationWithoutAnAccountAndLeavesTheArchiveUntouched(string platform, bool unbound)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("test.AppImage")), ("APPDIR", null));
@@ -40,12 +52,25 @@ public sealed class DesktopItchWorkflowTests
         var originalBytes = File.ReadAllBytes(package);
         var originalDate = File.GetLastWriteTimeUtc(package);
         var import = ItchArchiveStoreTests.Order(ItchArchiveStoreTests.ImportPlan(root, target, package, 501)) with { Platform = platform };
+        var product = unbound ? Guid.NewGuid().ToString("N") : "2";
+        if (unbound)
+            import = import with { StoreGameId = product, Itch = import.Itch! with
+            {
+                BuildId = null, UploadId = null,
+                Archive = import.Itch.Archive! with { Association = new(null), ManualVersion = "1.3 Beta" }
+            }};
         Assert.True(DownloadQueueStore.IsValid(import));
         Assert.Equal(DownloadState.Completed,
             (await workflow.ExecuteArchiveAsync(new(import, downloadSettings, true, _ => { }, () => true), timeout.Token)).State);
         Assert.Empty(node.Items);
-        var entry = Assert.Single(store.List(downloadSettings, 2));
+        var entry = Assert.Single(new ItchArchiveStore(root.RootPath).ListProduct(downloadSettings, product));
         var item = DesktopItchWorkflow.CreateItem(new StoreGameRecord(StoreProviderIds.Itch, "2", entry.Receipt.Title, platform, "1.3"));
+        if (unbound)
+        {
+            item.CustomFields.Remove(CustomFieldKeyHelper.StoreGameId);
+            item.CustomFields[CustomFieldKeyHelper.StoreItchArchiveProduct] = product;
+            Assert.True(DesktopItchWorkflow.ShouldOfferInstall(item));
+        }
         node.Items.Add(item);
         var path = Path.Combine(root.CreateDirectory("custom"), "Game");
         var plan = ItchDownloadPlan.Create(root.RootPath, entry.Selection, platform == "windows" ? "test-runner" : null, path) with
@@ -60,6 +85,15 @@ public sealed class DesktopItchWorkflowTests
             state.Save([job]);
         }
 
+        if (unbound)
+        {
+            // The durable source remains valid even when its optional binding changes after queueing.
+            store.SetAssociation(downloadSettings, entry, new(1301, 2001), confirmMerge: false);
+            var associated = Assert.Single(store.List(downloadSettings));
+            Assert.Equal(product, associated.ProductKey);
+            Assert.Equal(1301L, associated.Association.GameId);
+            Assert.Equal(entry.Receipt, associated.Receipt);
+        }
         manager.Start(downloadSettings, (execution, ct) => workflow.ExecuteInstallAsync(item, execution, ct));
         try
         {
@@ -70,7 +104,19 @@ public sealed class DesktopItchWorkflowTests
             Assert.Equal(entry.Source, completed.Itch?.ArchivedSource);
             var installation = new ItchInstallation(root.RootPath, completed);
             var receipt = Assert.IsType<ItchInstallReceipt>(installation.Recover(installation.Target()));
-            Assert.Equal(501, receipt.Build);
+            Assert.Equal(unbound ? (long?)null : 501, receipt.Build);
+            Assert.Equal(product, receipt.ProductKey);
+            Assert.Equal(product, StoreInstallationReceipt.Read(item)?.StoreGameId);
+            if (unbound)
+            {
+                Assert.Null(receipt.Game);
+                Assert.Null(receipt.Upload);
+                Assert.False(item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreGameId));
+                Assert.Equal(receipt.Sha256, item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
+                Assert.Equal("1.3 Beta", item.CustomFields[CustomFieldKeyHelper.StoreItchDisplayVersion]);
+                Assert.True(DesktopItchWorkflow.CanReplace(item));
+                Assert.True(DesktopItchWorkflow.HasUninstallAction(item));
+            }
             Assert.Equal(entry.Receipt.Generation, receipt.ArchiveGeneration);
             Assert.Equal(ItchPackageOrigin.ManualFile, receipt.PackageOrigin);
             Assert.Equal(platform == "linux" ? MediaType.Native : MediaType.Emulator, item.MediaType);
@@ -96,6 +142,170 @@ public sealed class DesktopItchWorkflowTests
         {
             await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
             manager.Release();
+        }
+    }
+
+    [Theory]
+    [InlineData("linux")]
+    [InlineData("windows")]
+    public async Task UnboundArchiveInstallationSurvivesProcessRestartAndPrivateNamespace(string platform)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("test.AppImage")), ("APPDIR", null));
+        var (store, downloadSettings, target) = ItchArchiveStoreTests.Configure(root);
+        var settings = new AppSettings { Downloads = downloadSettings };
+        if (platform == "windows")
+        {
+            var wine = root.CreateFile("synthetic-wine", "#!/bin/sh\ntest -f \"$1\"\n");
+            File.SetUnixFileMode(wine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            settings.RunnerVersions.Add(new() { Id = "synthetic-wine", Kind = RunnerVersionKind.Wine, Path = wine });
+        }
+        var product = Guid.NewGuid().ToString("N");
+        var node = new MediaNode("Library");
+        var item = new MediaItem { Title = "Strike Alert", Source = "itch.io", CustomFields = new()
+        {
+            [CustomFieldKeyHelper.StoreProviderId] = StoreProviderIds.Itch,
+            [CustomFieldKeyHelper.StoreItchArchiveProduct] = product
+        }};
+        node.Items.Add(item);
+        var library = new MediaDataService();
+        await library.SaveJsonAsync(library.Serialize(new ObservableCollection<MediaNode> { node }));
+        var queue = root.GetPath("State", "downloads.json");
+        var errors = new RecordingErrorService();
+        var manager = new DownloadManagerService(queue, errors, TimeProvider.System, itchDataRoot: root.RootPath);
+        var workflow = new DesktopItchWorkflow(CreateWorkspace(settings, node), null, null, manager, errors);
+        var package = ItchManualInstallationTests.CreateArchive(root, platform, "StrikeAlert-windows.zip");
+        var import = ItchArchiveStoreTests.ImportPlan(root, target, package) with { UploadId = null, BuildId = null };
+        import = import with { Archive = import.Archive! with { Association = new(null), ManualVersion = "1.3 Beta" } };
+        var job = ItchArchiveStoreTests.Order(import) with { StoreGameId = product, Platform = platform };
+        Assert.Equal(DownloadState.Completed,
+            (await workflow.ExecuteArchiveAsync(new(job, downloadSettings, true, _ => { }, () => true), default)).State);
+        var source = Assert.Single(store.List(downloadSettings));
+        var destination = Path.Combine(root.CreateDirectory("games"), "Game");
+        var install = ItchDownloadPlan.Create(root.RootPath, source.Selection, platform == "windows" ? "synthetic-wine" : null, destination)
+            with { ArchivedSource = source.Source };
+        job = job with { Id = Guid.NewGuid(), ItemId = item.Id, Kind = DownloadKind.Installation, Itch = install };
+        using (var state = new DownloadQueueStore(queue))
+        {
+            state.Load();
+            state.Save([job]);
+        }
+        root.CreateFile("manual-settings.json", JsonSerializer.Serialize(settings));
+        var privateNetwork = Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") == "1";
+        var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
+        var start = new ProcessStartInfo(privateNetwork ? "unshare" : dotnet) { UseShellExecute = false };
+        if (privateNetwork)
+            foreach (var argument in new[] { "--net", "--", dotnet }) start.ArgumentList.Add(argument);
+        foreach (var argument in new[] { typeof(DesktopItchWorkflowTests).Assembly.Location, "--itch-unbound-install-probe", root.RootPath, platform })
+            start.ArgumentList.Add(argument);
+        var (exit, stdout, stderr) = await CometProbeProgram.RunProcessAsync(start, TimeSpan.FromSeconds(30));
+        Assert.True(exit == 0, stdout + stderr);
+        var installed = Assert.Single(Assert.Single(await library.LoadAsync()).Items);
+        Assert.Equal(product, StoreInstallationReceipt.Read(installed)?.StoreGameId);
+        Assert.Equal("1.3 Beta", installed.CustomFields[CustomFieldKeyHelper.StoreItchDisplayVersion]);
+        Assert.True(File.Exists(package));
+        Assert.Equal(source.Receipt, Assert.Single(store.List(downloadSettings)).Receipt);
+        using var completed = new DownloadQueueStore(queue);
+        Assert.Equal(DownloadState.Completed, Assert.Single(completed.Load().Jobs).State);
+    }
+
+    internal static async Task<int> RunUnboundInstallProbeAsync(string directory, string platform)
+    {
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", Path.Combine(directory, "test.AppImage")), ("APPDIR", null));
+        var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(Path.Combine(directory, "manual-settings.json")))!;
+        var library = new MediaDataService();
+        var nodes = await library.LoadAsync();
+        var node = Assert.Single(nodes);
+        var item = Assert.Single(node.Items);
+        var workspace = CreateWorkspace(settings, node) with
+        {
+            SaveLibraryAsync = async () => { await library.SaveJsonAsync(library.Serialize(nodes)); return true; }
+        };
+        var errors = new RecordingErrorService();
+        var manager = new DownloadManagerService(Path.Combine(directory, "State", "downloads.json"), errors, TimeProvider.System, itchDataRoot: directory);
+        var workflow = new DesktopItchWorkflow(workspace, null, null, manager, errors);
+        manager.Start(settings.Downloads, (execution, ct) => workflow.ExecuteInstallAsync(item, execution, ct));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            while (Assert.Single(manager.Snapshot()).Job.State is not (DownloadState.Completed or DownloadState.Failed))
+                await Task.Delay(20, timeout.Token);
+            Assert.Equal(DownloadState.Completed, Assert.Single(manager.Snapshot()).Job.State);
+            var receipt = Assert.IsType<ItchInstallReceipt>(ItchUpdateTarget.Capture(item)!.ReadReceipt(directory));
+            Assert.Null(receipt.Game);
+            Assert.Null(receipt.Upload);
+            var destination = Path.Combine(directory, "games", "Game");
+            var launch = new ProcessStartInfo(platform == "linux" ? "/bin/sh" : Path.Combine(directory, "synthetic-wine"))
+            {
+                UseShellExecute = false, WorkingDirectory = destination
+            };
+            launch.ArgumentList.Add(Path.Combine(destination, receipt.Launch.Path));
+            using var process = Process.Start(launch)!;
+            await process.WaitForExitAsync(timeout.Token);
+            Assert.Equal(0, process.ExitCode);
+            return 0;
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(301L)]
+    public async Task ManualInstallationAndReplacementWithAnOptionalProviderBinding(long? upload)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("test.AppImage")), ("APPDIR", null));
+        var (store, settings, target) = ItchArchiveStoreTests.Configure(root);
+        var node = new MediaNode("Library");
+        var workspace = CreateWorkspace(new AppSettings { Downloads = settings }, node);
+        var errors = new RecordingErrorService();
+        var downloads = new DownloadManagerService(root.GetPath("queue.json"), errors, TimeProvider.System, itchDataRoot: root.RootPath);
+        var workflow = new DesktopItchWorkflow(workspace, null, null, downloads, errors);
+        var product = Guid.NewGuid().ToString("N");
+        var item = new MediaItem { Title = "Independent game", Source = "itch.io", CustomFields = new()
+        {
+            [CustomFieldKeyHelper.StoreProviderId] = StoreProviderIds.Itch,
+            [CustomFieldKeyHelper.StoreItchArchiveProduct] = product
+        }};
+        node.Items.Add(item);
+        var first = await Import("first", "1.0", new(null));
+        var destination = Path.Combine(root.CreateDirectory("games"), "Game");
+        var plan = ItchDownloadPlan.Create(root.RootPath, first.Selection, null, destination) with { ArchivedSource = first.Source };
+        var job = new DownloadJob(Guid.NewGuid(), item.Id, DownloadStore.Itch, DownloadKind.Installation, "", false, false,
+            true, DownloadState.Queued, Platform: "linux", StoreGameId: product, Itch: plan);
+        Assert.True(DownloadQueueStore.IsValid(job));
+        Assert.Equal(DownloadState.Completed, (await workflow.ExecuteInstallAsync(item, new(job, settings, true, _ => { }, () => true), default)).State);
+        var previous = Assert.IsType<ItchInstallReceipt>(ItchUpdateTarget.Capture(item)!.ReadReceipt(root.RootPath));
+        Assert.Null(previous.Game);
+        var second = await Import("second", "2.0", new(207L, upload));
+        Assert.True(DesktopItchWorkflow.CanReplaceFromArchive(previous, second.Receipt, second.Association.GameId));
+        var inode = LinuxFileSystemHelper.ReadEntryIdentity(destination)!.Value.Inode;
+        var replacement = new ItchReplacement(previous.Job, previous.Sha256, inode, previous.Upload, previous.Build, null, ConfirmedOlder: upload != null);
+        var update = job with { Id = Guid.NewGuid(), Kind = DownloadKind.Update, Itch =
+            ItchDownloadPlan.Create(root.RootPath, second.Selection, null, destination, replacement: replacement, storedReplacementPath: "games/Game")
+            with { ArchivedSource = second.Source }};
+        Assert.True(DownloadQueueStore.IsValid(update));
+        Assert.Equal(DownloadState.Completed, (await workflow.ExecuteInstallAsync(item, new(update, settings, true, _ => { }, () => true), default)).State);
+        var installed = Assert.IsType<ItchInstallReceipt>(ItchUpdateTarget.Capture(item)!.ReadReceipt(root.RootPath));
+        Assert.Equal(second.Receipt.Generation, installed.ArchiveGeneration);
+        Assert.Equal(product, installed.ProductKey);
+        Assert.Equal(upload, installed.Upload);
+        Assert.Equal("2.0", item.CustomFields[CustomFieldKeyHelper.StoreItchDisplayVersion]);
+        Assert.Equal(installed.Sha256, item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
+        Assert.Single(node.Items);
+        Assert.True(DesktopItchWorkflow.HasUninstallAction(item));
+        Assert.Equal(2, store.List(settings).Length);
+
+        async Task<ItchArchiveStore.Entry> Import(string payload, string version, ItchArchiveAssociation association)
+        {
+            var path = ItchArchiveStoreTests.CreateZip(root.CreateDirectory("archive/" + payload), "#!/bin/sh\nexit 0\n# " + payload, payload + ".zip");
+            var importPlan = ItchArchiveStoreTests.ImportPlan(root, target, path) with { UploadId = association.UploadId,
+                BuildId = association.BuildId };
+            importPlan = importPlan with { Archive = importPlan.Archive! with { Association = association, ManualVersion = version } };
+            var import = ItchArchiveStoreTests.Order(importPlan) with { StoreGameId = product };
+            Assert.True(DownloadQueueStore.IsValid(import));
+            Assert.Equal(DownloadState.Completed, (await workflow.ExecuteArchiveAsync(new(import, settings, true, _ => { }, () => true), default)).State);
+            return Assert.Single(store.ListProduct(settings, product), entry => entry.Receipt.Generation == import.Id);
         }
     }
 

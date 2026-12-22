@@ -30,7 +30,7 @@ internal sealed partial class ItchProvider
                 await using var butler = await StartAsync(workspace, connect.Token).ConfigureAwait(false);
                 var accountId = await RequireOnlineAccountAsync(butler, connect.Token).ConfigureAwait(false);
                 connect.CancelAfter(Timeout.InfiniteTimeSpan);
-                foreach (var group in pending.GroupBy(entry => entry.Target.GameId))
+                foreach (var group in pending.GroupBy(entry => entry.Target.GameId!.Value))
                 {
                     reportProgress?.Invoke(results.Count, total, group.First().Target);
                     using var game = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -76,7 +76,7 @@ internal sealed partial class ItchProvider
             var receipt = target.ReadReceipt(dataRoot);
             if (receipt == null)
                 results.Add(target, new(ItchUpdateState.ReceiptUnavailable));
-            else if (receipt.PackageOrigin == ItchPackageOrigin.Provider)
+            else if (receipt.PackageOrigin == ItchPackageOrigin.Provider && target.GameId > 0)
                 pending.Add((target, receipt));
             else
                 results.Add(target, ItchUpdateResult.Compare(receipt, null));
@@ -102,13 +102,13 @@ internal sealed partial class ItchProvider
         foreach (var (target, receipt) in entries)
         {
             ct.ThrowIfCancellationRequested();
-            var candidates = uploads[receipt.Upload];
+            var candidates = uploads[receipt.Upload!.Value];
             var upload = candidates.FirstOrDefault();
             var ambiguous = candidates.Skip(1).Any();
             ItchUpdateResult result = ambiguous ? new(ItchUpdateState.Unverified) : ItchUpdateResult.Compare(receipt, upload);
             if (!ambiguous && ItchUpdateResult.CanReadValidator(receipt, upload, result))
             {
-                if (!probes.TryGetValue(receipt.Upload, out var verdict))
+                if (!probes.TryGetValue(receipt.Upload!.Value, out var verdict))
                 {
                     try
                     {
@@ -117,14 +117,14 @@ internal sealed partial class ItchProvider
                             throw new ItchException(ItchFailure.DownloadDenied);
                         credential ??= ItchDownloadCredential.Read(workspace.Database, accountId);
                         var identity = await (packageTransfer ?? ItchPackageTransfer.Shared)
-                            .ReadClassicValidatorAsync(receipt.Upload, access.Value.Key, credential, ct).ConfigureAwait(false);
+                            .ReadClassicValidatorAsync(receipt.Upload!.Value, access.Value.Key, credential, ct).ConfigureAwait(false);
                         verdict = (identity, null);
                     }
                     catch (ItchException ex) when (ex.Failure is ItchFailure.Forbidden or ItchFailure.DownloadDenied)
                     {
                         verdict = (null, ex.Failure);
                     }
-                    probes.Add(receipt.Upload, verdict);
+                    probes.Add(receipt.Upload!.Value, verdict);
                 }
                 result = verdict.Failure is { } failure ? ItchUpdateResult.FromFailure(failure) :
                     ItchUpdateResult.Compare(receipt, upload, verdict.Identity);

@@ -22,7 +22,7 @@ internal sealed partial class DesktopItchWorkflow(DesktopStoreWorkspace workspac
 {
     internal ItchProvider? UpdateProvider => provider;
 
-    internal bool CanLink(MediaItem? item) => item != null && !IsLaunchInProgress && !IsMultiSelectModeActive &&
+    internal bool CanLink(MediaItem? item) => item != null && !item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchArchiveProduct) && !IsLaunchInProgress && !IsMultiSelectModeActive &&
         StoreLinkChangeService.GetBlockReason(item, StoreProviderIds.Itch) is
             StoreLinkChangeBlockReason.None or StoreLinkChangeBlockReason.ManagedInstallation;
 

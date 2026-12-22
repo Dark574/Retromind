@@ -13,13 +13,18 @@ namespace Retromind.Services.Stores.Itch;
 
 internal enum ItchPackageOrigin { Provider, ManualFile, ExternalDownload }
 
-internal sealed record ItchInstallReceipt(Guid Job, string Item, string Game, long Upload, long? Build, string Platform,
+internal sealed record ItchInstallReceipt(Guid Job, string Item, string? Game, long? Upload, long? Build, string Platform,
     string Sha256, ItchLaunchTarget Launch,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ItchPackageOrigin PackageOrigin = ItchPackageOrigin.Provider,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchInstalledUpload? InstalledUpload = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Version = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FilesSha256 = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveGeneration = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveGeneration = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Product = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayVersion = null)
+{
+    internal string ProductKey => Product ?? Game ?? "";
+}
 
 internal sealed record ItchExtractedTree(StoreDirectoryDeletionHelper.DirectoryIdentity Directory,
     Dictionary<string, ItchOriginalEntry> Originals);
@@ -27,9 +32,10 @@ internal sealed record ItchExtractedTree(StoreDirectoryDeletionHelper.DirectoryI
 internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
 {
     internal string FinalName => Path.GetFileName(StoredPath);
-    internal string StoredPath => Plan.GetInstallPath(GameId.ToString(CultureInfo.InvariantCulture));
+    internal string StoredPath => Plan.GetInstallPath(ProductKey);
     internal string? Platform => job.Platform;
-    internal long GameId { get; } = long.Parse(job.StoreGameId!, CultureInfo.InvariantCulture);
+    internal string ProductKey => job.StoreGameId!;
+    internal long? GameId => ItchArchiveMetadata.ProviderId(ProductKey);
     internal ItchDownloadPlan Plan => job.Itch!;
     private ItchPackageOrigin PackageOrigin => Plan switch
     {
@@ -58,7 +64,7 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
         var record = ReadReceipt(directory);
         if (Plan.Replacement is { } previous && IsPrevious(record, previous, directory))
             return null;
-        if (record == null || record.Job != job.Id || record.Item != job.ItemId || record.Game != job.StoreGameId ||
+        if (record == null || record.Job != job.Id || record.Item != job.ItemId || record.ProductKey != job.StoreGameId ||
             record.Upload != Plan.UploadId || record.Build != Plan.BuildId || record.Platform != job.Platform || record.PackageOrigin != PackageOrigin ||
             record.ArchiveGeneration != Plan.ArchivedSource?.Generation ||
             Plan.ArchivedSource is { } source && record.Sha256 != source.Sha256 ||
@@ -90,7 +96,7 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
 
     private bool IsPrevious(ItchInstallReceipt? record, ItchReplacement previous,
         StoreDirectoryDeletionHelper.DirectoryIdentity directory) => record != null &&
-        record.Job == previous.PreviousJob && record.Item == job.ItemId && record.Game == job.StoreGameId &&
+        record.Job == previous.PreviousJob && record.Item == job.ItemId && record.ProductKey == job.StoreGameId &&
         record.Sha256 == previous.PreviousSha256 && record.Upload == previous.Upload && record.Build == previous.Build &&
         record.Platform == job.Platform && record.InstalledUpload?.Channel == previous.Channel && directory.Entry.Inode == previous.Inode;
 
@@ -153,11 +159,13 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
             extracted.Originals[launch.Path] = original with { Mode = File.GetUnixFileMode(file.SafeFileHandle) };
             file.Flush(flushToDisk: true);
         }
-        var receipt = new ItchInstallReceipt(job.Id, job.ItemId, job.StoreGameId!, Plan.UploadId, Plan.BuildId,
+        var receipt = new ItchInstallReceipt(job.Id, job.ItemId, GameId?.ToString(CultureInfo.InvariantCulture), Plan.UploadId, Plan.BuildId,
             job.Platform!, package.Sha256, launch, PackageOrigin,
             PackageOrigin == ItchPackageOrigin.Provider ? package.InstalledUpload :
                 Plan.Replacement?.Channel is { } channel ? new(channel, null, 0, null, null) : null,
-            ItchOriginalFiles.Version, ItchOriginalFiles.Write(candidate, extracted.Originals.Values), Plan.ArchivedSource?.Generation);
+            ItchOriginalFiles.Version, ItchOriginalFiles.Write(candidate, extracted.Originals.Values), Plan.ArchivedSource?.Generation,
+            Product: ItchArchiveMetadata.IsLocalProduct(ProductKey) ? ProductKey : null,
+            DisplayVersion: Plan.ArchivedSource?.DisplayVersion);
         ItchPackageTransfer.WriteRecord(candidate, Path.Combine(candidate.Path, ItchPackageExtractor.ReceiptName), receipt);
         return receipt;
     }

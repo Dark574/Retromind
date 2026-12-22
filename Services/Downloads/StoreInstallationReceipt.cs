@@ -5,6 +5,7 @@ using System.Text;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.Services.Downloads;
 
@@ -73,11 +74,14 @@ internal sealed record StoreInstallationReceipt(string Token, string Revision, s
 
     internal static InstalledGameVersion? Read(MediaItem item)
     {
-        if (!StoreGameIdentityHelper.HasStoredIdentity(item) ||
-            !StoreGameIdentityHelper.TryGetIdentity(item, out var provider, out var gameId))
-            return null;
-
         var fields = item.CustomFields;
+        var manualProduct = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchArchiveProduct);
+        var manual = StoreProviderBadgeHelper.GetProviderId(item) == StoreProviderBadgeHelper.ItchProviderId &&
+            ItchArchiveMetadata.IsProductKey(manualProduct);
+        var hasProviderIdentity = StoreGameIdentityHelper.TryGetIdentity(item, out var provider, out var gameId);
+        if (!manual && (!StoreGameIdentityHelper.HasStoredIdentity(item) || !hasProviderIdentity))
+            return null;
+        if (manual) gameId = manualProduct!;
         var token = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallationReceipt);
         var path = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPath);
         var version = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion);

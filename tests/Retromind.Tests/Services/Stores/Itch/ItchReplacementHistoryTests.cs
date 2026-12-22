@@ -36,13 +36,13 @@ public sealed class ItchReplacementHistoryTests
         var channel = ItchUpload.Parse(JsonSerializer.Deserialize<JsonElement>("""
             {"id":201,"storage":"build","channelName":"linux-stable","platforms":{"linux":"amd64"},"build":{"id":35,"state":"completed"}}
             """));
-        var response = await transfer.ReadBuildsAsync(channel.Id, null, 303, "fictional-key", default);
+        var response = await transfer.ReadBuildsAsync(channel.Id!.Value, null, 303, "fictional-key", default);
         var old = Assert.Single(response.Select(channel.ForHistoricalBuild).OfType<ItchUpload>());
         Assert.Equal(30L, old.BuildId);
         Assert.Equal("linux-stable", old.ChannelName);
         Assert.Equal(4096, old.Size);
         Assert.Equal("1.0", old.Version);
-        var requested = await transfer.ReadBuildsAsync(channel.Id, 30, 303, "fictional-key", default);
+        var requested = await transfer.ReadBuildsAsync(channel.Id!.Value, 30, 303, "fictional-key", default);
         Assert.Equal(30L, channel.ForHistoricalBuild(Assert.Single(requested))?.BuildId);
         Assert.Equal(new[] { "/uploads/201/builds", "/builds/30" }, paths);
     }

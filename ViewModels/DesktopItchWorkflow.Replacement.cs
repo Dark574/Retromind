@@ -46,25 +46,25 @@ internal sealed partial class DesktopItchWorkflow
             var accountRevision = provider?.AccountRevision;
             if (archived == null)
             {
-                var source = await ChooseArchivedSourceAsync(owner, target.GameId, entry => CanReplaceFromArchive(previous, entry.Receipt));
+                var source = await ChooseArchivedSourceAsync(owner, target.Installation.StoreGameId, entry => CanReplaceFromArchive(previous, entry.Receipt, entry.Association.GameId), GameId(item) != null, allowLocalReplacement: true);
                 if (!source.Proceed)
                     return false;
                 archived = source.Entry;
             }
-            if (archived != null && !CanReplaceFromArchive(previous, archived.Receipt))
+            if (archived != null && !CanReplaceFromArchive(previous, archived.Receipt, archived.Association.GameId))
             {
                 await ShowInfoDialog(owner, T("Itch.Archive.Incompatible", "This archived package belongs to a different platform or release channel."));
                 return false;
             }
             ItchPackageList? packages = null;
-            if (archived == null && provider != null)
+            if (archived == null && provider != null && GameId(item) != null && target.GameId is { } providerId)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(35));
                 try
                 {
                     using (BeginBusyCursor(owner))
-                        packages = await provider.GetPackagesAsync(target.GameId, timeout.Token, previous);
+                        packages = await provider.GetPackagesAsync(providerId, timeout.Token, previous);
                 }
                 catch (ItchException exception)
                 {
@@ -108,7 +108,7 @@ internal sealed partial class DesktopItchWorkflow
                         async (dialog, choice) =>
                         {
                             external = false;
-                            local = await ChooseLocalPackageAsync(dialog, item.Title, previous.Game, choice.Value,
+                            local = await ChooseLocalPackageAsync(dialog, item.Title, previous.ProductKey, choice.Value,
                                 Workspace.Settings.PreferPortableLaunchPaths, message => error.Text = message);
                             return local != null;
                         }),
@@ -119,7 +119,7 @@ internal sealed partial class DesktopItchWorkflow
                             {
                                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                                 timeout.CancelAfter(TimeSpan.FromSeconds(25));
-                                external = await provider!.ProbeExternalPackageAsync(target.GameId,
+                                external = await provider!.ProbeExternalPackageAsync(target.GameId ?? throw new ItchException(ItchFailure.DownloadDenied),
                                     BuildPlan(choice.Value, confirmedOlder: NeedsDowngradeConfirmation(choice.Value), source: null,
                                         externalDownload: true), previous.Platform, timeout.Token);
                                 return external;
@@ -146,7 +146,7 @@ internal sealed partial class DesktopItchWorkflow
                 throw new ItchException(ItchFailure.AccountChanged);
             var plan = await Task.Run(() => BuildPlan(selection, older, local, external), ct);
             if (downloads.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Update, platform: previous.Platform,
-                    storeGameId: previous.Game, itch: plan))
+                    storeGameId: previous.ProductKey, itch: plan))
                 return true;
             await ShowInfoDialog(owner, T("Itch.Install.QueueUnavailable", "The installation could not be queued. Check the Download Manager for an existing order."));
             return false;
@@ -177,9 +177,10 @@ internal sealed partial class DesktopItchWorkflow
         }
     }
 
-    internal static bool CanReplaceFromArchive(ItchInstallReceipt previous, ItchArchiveReceipt archive) =>
-        archive.GameId.ToString(CultureInfo.InvariantCulture) == previous.Game && archive.Platform == previous.Platform &&
-        (previous.Build.HasValue ? archive.UploadId == previous.Upload && archive.BuildId.HasValue : !archive.BuildId.HasValue) &&
+    internal static bool CanReplaceFromArchive(ItchInstallReceipt previous, ItchArchiveReceipt archive, long? associatedGame = null) =>
+        (archive.ProductKey == previous.ProductKey || archive.Origin == ItchArchiveOrigin.Manual &&
+            associatedGame != null && associatedGame == ItchArchiveMetadata.ProviderId(previous.ProductKey)) && archive.Platform == previous.Platform &&
+        (previous.Upload == null || (previous.Build.HasValue ? archive.UploadId == previous.Upload && archive.BuildId.HasValue : !archive.BuildId.HasValue)) &&
         (previous.InstalledUpload?.Channel is not { } channel || archive.Evidence.Offer.Channel is not { } incoming ||
          channel == incoming);
 
@@ -246,7 +247,7 @@ internal sealed partial class DesktopItchWorkflow
                   operation.Plan.Replacement.PreviousSha256 &&
               item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchRetainedPath) == operation.StoredPath
             : !IsUninstallPending(item) && ItchUpdateTarget.Capture(item) is { } actual && actual.StoredPath == operation.StoredPath &&
-        actual.Installation.Platform == operation.Platform && actual.GameId == operation.GameId &&
+        actual.Installation.Platform == operation.Platform && actual.Installation.StoreGameId == operation.ProductKey &&
         actual.Installation.Receipt?.Token == operation.Plan.Replacement?.PreviousJob.ToString("N") &&
         actual.Installation.Revision == operation.Plan.Replacement?.PreviousSha256;
 
@@ -274,6 +275,8 @@ internal sealed partial class DesktopItchWorkflow
             fields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
         else
             fields[CustomFieldKeyHelper.StoreItchPackageOrigin] = receipt.PackageOrigin.ToString();
+        if (receipt.DisplayVersion == null) fields.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
+        else fields[CustomFieldKeyHelper.StoreItchDisplayVersion] = receipt.DisplayVersion;
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedReceipt);
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedPath);
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedRevision);

@@ -590,6 +590,7 @@
                                 </Grid>
                                 <WrapPanel ItemSpacing="6" LineSpacing="4">
                                     <Button Classes="accent" Content="{x:Static p:GameArchiveStrings.InstallItch}" Command="{Binding InstallItchArchive}" />
+                                    <Button Content="{x:Static p:GameArchiveStrings.EditItchAssociation}" Command="{Binding EditItchAssociation}" IsVisible="{Binding IsManualItchPackage}" />
                                     <Button x:Name="RemoveItchArchivePackageButton" Content="{Binding RemovalLabel}" Command="{Binding RemoveReviewedInstaller}"
                                             IsVisible="{Binding ShowsInstallerRemoval}" AutomationProperties.HelpText="{Binding RemovalHint}" />
                                     <Button Content="{x:Static p:GogArchiveStrings.OpenArchiveFolder}" Command="{Binding OpenItchArchiveFolder}" />

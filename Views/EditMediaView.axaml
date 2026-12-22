@@ -943,6 +943,10 @@
                         <StackPanel IsVisible="{Binding HasInstalledItchDirectory}" Spacing="4">
                             <TextBlock Text="{Binding InstalledItchDirectoryLabel}" FontWeight="Bold" />
                             <TextBox Text="{Binding InstalledItchDirectory, Mode=OneWay}" IsReadOnly="True" />
+                            <StackPanel IsVisible="{Binding InstalledItchVersion, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <TextBlock Text="{Binding ItchVersionLabel}" FontWeight="Bold" />
+                                <TextBlock Text="{Binding InstalledItchVersion}" TextWrapping="Wrap" />
+                            </StackPanel>
                             <TextBlock Text="{Binding ItchPackageSourceLabel}" IsVisible="{Binding HasItchPackageSource}" />
                         </StackPanel>
                         <Button Content="{Binding ItchUninstallText}" Command="{Binding ItchUninstallCommand}"

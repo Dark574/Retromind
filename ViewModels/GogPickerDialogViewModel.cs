@@ -55,13 +55,14 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
             T("Store.Picker.HeaderFormat", "{0} library"),
             _providerDisplayName);
     public string OnlyNewInNodeText => _isItch ? T("Itch.Picker.OnlyNew", "Only new in the library") : T("Gog.Picker.OnlyNewInNode", "Only new in this category");
-    public string SearchPlaceholderText => string.Format(
+    public string SearchPlaceholderText => !_showTechnicalIds ? T("Itch.Archive.SearchGames", "Search by title or platform…") : string.Format(
         CultureInfo.CurrentCulture,
         T("Store.Picker.SearchPlaceholderFormat", "Search by title, {0} ID, or platform..."),
         _providerDisplayName);
     public string SelectAllFilteredText => _isItch ? T("Itch.Picker.SelectAllShown", "Select all shown") : T("Gog.Picker.SelectAllFiltered", "Select all filtered");
     public string ClearFilteredSelectionText => T("Gog.Picker.ClearSelection", "Clear selection");
     public string EmptyStateText => T("Gog.Picker.EmptyState", "No matches for the current filter.");
+    private readonly bool _showTechnicalIds;
     private readonly string? _selectionText;
     public string AddSelectionText => _selectionText ?? (_singleSelection
         ? T("Gog.Link.Apply", "Link game")
@@ -98,7 +99,7 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
         string? initialSearchText = null,
         string providerId = StoreProviderIds.Gog,
         string providerDisplayName = "GOG",
-        string? catalogNotice = null, string? selectionText = null)
+        string? catalogNotice = null, string? selectionText = null, bool showTechnicalIds = true)
     {
         if (games == null) throw new ArgumentNullException(nameof(games));
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
@@ -106,6 +107,7 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
 
         _singleSelection = singleSelection;
         _selectionText = selectionText;
+        _showTechnicalIds = showTechnicalIds;
         _isItch = providerId == StoreProviderIds.Itch;
         CatalogNotice = catalogNotice ?? "";
         _providerDisplayName = providerDisplayName.Trim();
@@ -138,7 +140,7 @@ public partial class GogPickerDialogViewModel : ViewModelBase, IDisposable
                     statusAlreadyInNode,
                     statusLinkedFormat,
                     statusNew,
-                    _providerDisplayName);
+                    _providerDisplayName, showTechnicalIds);
             })
             .OrderBy(e => e.SortTitle, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.StoreGameId, StringComparer.Ordinal)
@@ -314,6 +316,8 @@ public partial class GogPickerGameEntry : ObservableObject
         ? $"{_providerDisplayName} {StoreGameId}"
         : Game.Title;
     public string DisplayTitle => SortTitle;
+    public string IdentityDetail { get; }
+    public bool HasIdentityDetail => IdentityDetail.Length > 0;
     public string Platform => string.IsNullOrWhiteSpace(Game.Platform) ? "-" : Game.Platform!;
     public bool ExistsInTargetNode { get; }
     public bool IsSelectionEnabled => !ExistsInTargetNode;
@@ -337,10 +341,12 @@ public partial class GogPickerGameEntry : ObservableObject
         string statusAlreadyInNode,
         string statusLinkedFormat,
         string statusNew,
-        string providerDisplayName)
+        string providerDisplayName, bool showTechnicalIds = true)
     {
         Game = game;
         _providerDisplayName = providerDisplayName;
+        IdentityDetail = showTechnicalIds ? game.StoreGameId : game.StorePage is { } page
+            ? page.Host + page.AbsolutePath : game.Version ?? "";
         ExistsInTargetNode = existsInTargetNode;
         ExistingUsageCount = Math.Max(0, existingUsageCount);
 
@@ -371,7 +377,7 @@ public partial class GogPickerGameEntry : ObservableObject
             if (Game.StorePage is { } uri)
                 await SystemBrowserLauncher.TryOpenQuietlyAsync(uri, CancellationToken.None);
         }, () => CanOpenStorePage);
-        _searchIndex = $"{DisplayTitle}\n{StoreGameId}\n{Platform}\n{AvailabilityText}".ToUpperInvariant();
+        _searchIndex = $"{DisplayTitle}\n{StoreGameId}\n{Platform}\n{AvailabilityText}\n{IdentityDetail}".ToUpperInvariant();
     }
 
     public bool Matches(string normalizedFilter)

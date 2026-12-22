@@ -15,7 +15,7 @@ namespace Retromind.ViewModels;
 internal sealed partial class DesktopItchWorkflow
 {
     internal static bool HasUninstallAction(MediaItem? item) =>
-        GameId(item) != null && item!.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallationReceipt);
+        ProductKey(item) != null && item!.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreInstallationReceipt);
 
     internal static bool IsUninstallPending(MediaItem? item)
     {
@@ -293,6 +293,7 @@ internal sealed partial class DesktopItchWorkflow
         fields.Remove(CustomFieldKeyHelper.StoreInstallationReceipt);
         fields.Remove(CustomFieldKeyHelper.StoreInstalledVersion);
         fields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
+        fields.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
