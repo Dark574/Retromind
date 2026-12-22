@@ -32,6 +32,7 @@
         <None Update="TestData/GogInstallerNames.json" CopyToOutputDirectory="PreserveNewest" />
         <None Update="TestData/ItchATownUncoveredUploads.json" CopyToOutputDirectory="PreserveNewest" />
         <None Update="TestData/ItchArchives.json" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="TestData/MetadataBackup-0.2.5-alpha.zip" CopyToOutputDirectory="PreserveNewest" />
         <None Include="../../build/build-appimage.sh;../../build/cache-appimage-tool.sh;../../build/update-appimage-environment.sh;../../build/configure-bookworm-snapshot.sh;../../build/upgrade-bookworm-packages.sh;../../build/legendary-version.env;../../build/comet-version.env;../../build/butler-version.env;../../build/appimage-environment.env;../../build/buildkitd.appimage.toml;../../build/Dockerfile.appimage">
             <Link>AppImageBuildFixtures/%(Filename)%(Extension)</Link>
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

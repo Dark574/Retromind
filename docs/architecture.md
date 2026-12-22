@@ -129,7 +129,8 @@ and the RetroAchievements and Steam Web API keys) are stored through `ISecretSto
   hydrated from the host keyring by `ScraperCredentialService`
 - legacy `EncryptedApiKey`, `EncryptedPassword`, and `EncryptedClientSecret` settings fields are read only for
   migration and removed from both the primary settings file and `.bak` after the durable keyring write was verified;
-  they remain intact, and may still enter metadata backups, while migration is pending because the keyring failed
+  they remain intact in live settings while migration is pending because the keyring failed; newly created
+  metadata backups omit those fields even while migration is pending
 - the settings dialog edits a detached working copy; **Save** commits it, while Cancel or closing the
   window discards it
 - title sorting remains a live preview while the dialog is open and is restored if the dialog closes
@@ -342,16 +343,19 @@ keyring writers are coordinated across multiple Retromind processes.
 - listing and retention fully validate archive contents and checksums off the UI thread; invalid archives
   remain visible and are neither counted toward retention nor deleted automatically. Restore validates
   again independently of any earlier listing
-- format 2 can include a versioned GOG archive metadata section. The manifest store captures registered
+- format 3 includes independently versioned and checksummed GOG, itch.io and local archive sections when
+  available. Format 2 and published format 1 remain readable. The GOG section retains its version 3
+  file index and existing restoration and emergency-recovery contract. The manifest store captures registered
   assignments, known package metadata and the exact archive volume marker with a shared archive lease
-  before ZIP publication. The backup manager retains the last complete ZIP per archive ID through
-  automatic rotation. Archive-only restore requires a confirmed current medium and an explicit selection
+  before ZIP publication. Automatic rotation retains the last complete ZIP per provider and archive ID,
+  or the latest usable partial section if no complete section exists, in addition to the ten automatic backups. Archive-only restore requires a confirmed current medium and an explicit selection
   of missing entries. Library and settings restore use the existing transaction and preserve an existing live archive binding.
   Archive section version 3 records the volume marker and directory binding and current V6 receipts.
   The archive section is bounded to 32,768 metadata files, 128 MiB of metadata and an 8 MiB index.
   The writer budgets the encoded JSON path length, preserving the index limit without the former
   sixfold estimate for every path. Public format-1 library/settings ZIPs remain readable.
-  A missing marker can be restored separately after confirmation, with a matching configured archive ID,
+  Fresh backups convert executable GOG replacement and removal state to historical outcomes; live receipts
+  and negative protection decisions remain untouched. A missing marker can be restored separately after confirmation, with a matching configured archive ID,
   a valid surviving manifest and a matching directory binding. The ext filesystem binding can confirm a
   remount. Otherwise the recorded unique Linux mount, boot and directory identities must still match.
   Marker recovery requires the keep-all retention setting in the running and persisted profile before
@@ -363,6 +367,32 @@ keyring writers are coordinated across multiple Retromind processes.
   A receipt for an entirely removed managed generation can be restored
   into the confirmed product directory when its generation directory is gone. Files that appear again at
   recorded paths are treated as new local findings.
+- itch.io and Local use one version-1 ZIP envelope each. Their canonical manifests already contain the
+  registrations and file/receipt metadata, avoiding duplicate per-file ZIP indices. The envelopes contain
+  the confirmed marker ID, observed directory/filesystem binding and capture time; itch.io also identifies
+  missing or unconfirmed separate receipts. The 64 MiB manifest and provider package limits remain intact.
+  The additional envelope budgets are 2 MiB for itch.io and 1 MiB for Local. GOG's own file/index/byte
+  budgets remain independent. Metadata readers validate the section schema, hashes, counts and paths.
+  Empty configured archives, disconnected or unconfirmed media, partial and legacy sections have distinct
+  summaries. Shared provider leases and a before/after central metadata and transfer observation across the
+  capture window protect against mixed snapshots. ZIP compression takes place after the archive lease is released.
+- Itch.io backup manifests exclude Cleanup, active and completed removal journals. Local backup manifests
+  exclude active and completed removal state and do not capture transfer journals. Provider check caches and
+  staging are excluded. Already confirmed observations, manual origin, associations, display version and game
+  links remain in their normal record format. Legacy settings credentials and all executable cleanup consents
+  are scrubbed from newly created ZIPs. No password is restored from a backup.
+- The shared preview selects Library, Settings, GOG, itch.io and Local independently. The entire ZIP is
+  revalidated before writing. Provider-specific reviews are repeated under existing exclusive leases; current
+  registrations, later metadata edits, missing payloads and mismatching files are protected. Restoring a missing
+  itch.io receipt only republishes the immutable receipt at its verified path. Restoring a missing registration
+  uses current file evidence and targeted hashes where that evidence is insufficient. New or restored local
+  game links retain their presentation-only semantics. The restore never writes installer bytes.
+- Missing/damaged itch.io and local manifests can be explicitly rebuilt on the matching confirmed medium if
+  every actual file is accounted for by the backup and no active journal or unknown schema blocks the operation.
+  Unknown additional files block the emergency review; damaged originals are preserved under a quarantine name.
+  New receipt metadata is published before its registration and the central manifest is committed atomically.
+  If the user restores itch.io metadata that changes the archive, the live itch.io cleanup consent is durably
+  revoked before any provider write. Restored manifests never carry an old predecessor authorization.
 - the manifest is limited to 64 KiB and each library/settings JSON entry retains a 512 MiB compatibility
   ceiling. Entry streams must end at their declared size and are rejected on the first trailing byte instead
   of being copied without a bound. Listing, retention, and post-write validation hash and parse entries without
@@ -387,9 +417,15 @@ keyring writers are coordinated across multiple Retromind processes.
 - library-only restore commits the current settings while regular saves are blocked and before writing
   the library. A failed settings write aborts the restore. Settings files protected after a load failure
   are skipped so the library can still be recovered independently.
-- restore defaults to the library only; the optional full mode also restores `app_settings.json`, including
-  emulator/runner configuration and the encrypted parental-control password, while item protection flags are
-  always restored because they belong to the library model
+- restore defaults to the library only. The settings area restores `app_settings.json` independently or as
+  part of the existing two-file transaction with the library. It preserves current confirmed archive bindings,
+  local parental-control credentials and unmigrated matching local scraper secrets, and revokes restored
+  deletion authority. Item protection flags belong to the library model.
+- a shared multi-area restore commits each selected archive on its own confirmed filesystem. The small durable
+  area-progress record in the profile contains selected/completed areas and the backup name, without executable
+  restore authority. On interruption, startup and the backup dialog request a fresh review of current state;
+  already committed areas remain consistent and can be verified idempotently. The existing library/settings
+  journal provides atomic recovery of that file pair. There is no cross-filesystem atomicity promise.
 - after restore, normal shutdown persistence is skipped because the in-memory models still contain the
   preceding state; Retromind closes and loads the restored files on its next start
 - metadata backups intentionally exclude `Library/`, themes, portable HOME data, runners, games, media,

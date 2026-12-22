@@ -57,7 +57,13 @@ public sealed partial class MetadataBackupViewModel
     public IRelayCommand SelectMissingArchiveEntriesCommand { get; }
     public IRelayCommand CancelArchiveCommand { get; }
 
-    partial void OnSelectedBackupChanged(MetadataBackupRow? value) => ClearArchiveReview();
+    partial void OnSelectedBackupChanged(MetadataBackupRow? value)
+    {
+        ClearArchiveReview();
+        ClearCombinedReview();
+        UpdateAreas();
+        if (!IsBusy) StatusText = string.Empty;
+    }
     partial void OnArchiveRowsChanged(IReadOnlyList<ArchiveRestoreRow> value)
     {
         OnPropertyChanged(nameof(HasArchiveRows));
@@ -86,6 +92,8 @@ public sealed partial class MetadataBackupViewModel
     {
         PreviewArchiveCommand.Cancel();
         ApplyArchiveCommand.Cancel();
+        PreviewCombinedCommand.Cancel();
+        CreateBackupCommand.Cancel();
     }
 
     private void ClearArchiveReview()
@@ -210,7 +218,7 @@ public sealed partial class MetadataBackupViewModel
         private bool _chosen;
 
         internal ArchiveRestoreRow(GogArchiveRestoreEntry entry, Action selectionChanged,
-            bool selectable = true, GogArchiveRestoreOutcome? outcome = null)
+            bool selectable = true, GogArchiveRestoreOutcome? outcome = null, bool chosen = false)
         {
             Entry = entry;
             _selectionChanged = selectionChanged;
@@ -227,6 +235,7 @@ public sealed partial class MetadataBackupViewModel
                 : entry.ReceiptToConfirm != null ? T("MetadataBackup.Archive.Entry.ConfirmReceipt", "Matching receipt · confirm on disk")
                 : T("MetadataBackup.Archive.Entry." + entry.State, entry.State.ToString());
             CanSelect = selectable && (entry.CanSelect || entry.ReceiptToConfirm != null);
+            _chosen = CanSelect && chosen;
         }
 
         internal GogArchiveRestoreEntry Entry { get; }

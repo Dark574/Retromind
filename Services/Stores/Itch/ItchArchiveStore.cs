@@ -540,6 +540,31 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
                 stamp = handle.ObserveFile(ManifestName);
             }
         }
+        ValidateManifest(manifest, id);
+        var journal = new ArchiveManifestJournal(handle, JournalJson);
+        try
+        {
+            if (stamp is { } known) journal.Read(handle, DownloadStore.Itch, id, known, manifest.CompletedRemoval);
+            if (journal.Stamp != null && manifest.Version < PreviousManifestVersion || handle.ObserveFile(ManifestName) != stamp)
+                throw new ItchException(ItchFailure.ArchiveChanged);
+            if (journal.Pending != null && !allowRemoval) throw new ItchException(ItchFailure.ArchiveBusy);
+            if (initialize)
+            {
+                var expected = stamp;
+                journal.ClearCompleted(manifest.CompletedRemoval, () =>
+                {
+                    root.Verify();
+                    ArchiveRemovalExecutor.Require(handle.ObserveFile(ManifestName) == expected);
+                });
+            }
+        }
+        catch (InvalidDataException) { throw new ItchException(ItchFailure.ArchiveChanged); }
+        journalStamp = journal.Stamp;
+        return manifest with { Removal = journal.Pending };
+    }
+
+    private static void ValidateManifest(ItchArchiveManifest manifest, Guid id)
+    {
         if (manifest.Version is not (1 or 2 or PreviousManifestVersion or AssociationManifestVersion or ManifestVersion) || manifest.Archive != id ||
             manifest.Packages is not { Length: <= MaxPackages } || manifest.Packages.Any(package => package?.IsValid != true) ||
             manifest.Version == Version && manifest.Packages.Any(package => package.InPlace) ||
@@ -579,26 +604,6 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
                 !indexed.TryGetValue(pair.Value.Previous, out var old) || old.Origin != ItchArchiveOrigin.Wharf) == true ||
             manifest.Version < ManifestVersion && manifest.Cleanup != null)
             throw new ItchException(ItchFailure.ArchiveChanged);
-        var journal = new ArchiveManifestJournal(handle, JournalJson);
-        try
-        {
-            if (stamp is { } known) journal.Read(handle, DownloadStore.Itch, id, known, manifest.CompletedRemoval);
-            if (journal.Stamp != null && manifest.Version < PreviousManifestVersion || handle.ObserveFile(ManifestName) != stamp)
-                throw new ItchException(ItchFailure.ArchiveChanged);
-            if (journal.Pending != null && !allowRemoval) throw new ItchException(ItchFailure.ArchiveBusy);
-            if (initialize)
-            {
-                var expected = stamp;
-                journal.ClearCompleted(manifest.CompletedRemoval, () =>
-                {
-                    root.Verify();
-                    ArchiveRemovalExecutor.Require(handle.ObserveFile(ManifestName) == expected);
-                });
-            }
-        }
-        catch (InvalidDataException) { throw new ItchException(ItchFailure.ArchiveChanged); }
-        journalStamp = journal.Stamp;
-        return manifest with { Removal = journal.Pending };
     }
 
     private static string Pending(Guid job) => $".pending-{job:N}";

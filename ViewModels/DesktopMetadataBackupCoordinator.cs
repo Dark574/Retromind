@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -45,10 +46,13 @@ internal sealed class DesktopMetadataBackupCoordinator
 
     internal bool RequiresRestart { get; private set; }
 
-    internal async Task<MetadataBackupInfo> CreateBackupAsync(MetadataBackupReason reason)
+    internal Task<MetadataBackupInfo> CreateBackupAsync(MetadataBackupReason reason) => CreateBackupAsync(reason, default);
+
+    internal async Task<MetadataBackupInfo> CreateBackupAsync(MetadataBackupReason reason, System.Threading.CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var content = await CaptureCurrentMetadataAsync();
-        return await _backupService.CreateBackupAsync(content, reason);
+        return await _backupService.CreateBackupAsync(content, reason, ct);
     }
 
     private (ObservableCollection<MediaNode> Library, string Settings) CaptureSnapshots()
@@ -121,7 +125,7 @@ internal sealed class DesktopMetadataBackupCoordinator
             if (restoreMode == MetadataRestoreMode.LibraryAndSettings)
             {
                 var archiveSelection = await UiThreadHelper.InvokeAsync(() => _settingsService.HasLoadFailure ? null : _settings.Downloads);
-                var settingsJson = PreserveArchiveBinding(restored.SettingsJson, archiveSelection);
+                var settingsJson = await PreserveCurrentSecretsAsync(PreserveArchiveBinding(restored.SettingsJson, archiveSelection));
                 await _dataService.RestoreWithSettingsAsync(restored.LibraryJson, settingsJson, settingsRestore);
             }
             else
@@ -141,43 +145,112 @@ internal sealed class DesktopMetadataBackupCoordinator
         }, flushCurrentChanges: libraryLoaded);
     }
 
+    internal async Task RestoreCombinedAsync(MetadataRestoreReview reviewed, System.Collections.Generic.IReadOnlyCollection<string> gogChoices)
+    {
+        await UiThreadHelper.InvokeAsync(EnsureMetadataStable);
+        _cancelPendingSettingsSave();
+        using var settingsRestore = await _settingsService.BeginRestoreAsync();
+        var libraryLoaded = !_libraryLoadFailed() && _libraryTracker.IsTracking;
+        await _libraryTracker.RunRestoreAsync(async () =>
+        {
+            if (libraryLoaded && !_settingsService.HasLoadFailure && ShouldCreateAutomaticBackup(MetadataBackupReason.BeforeRestore))
+                await _backupService.CreateBackupAsync(await CaptureCurrentMetadataAsync(), MetadataBackupReason.BeforeRestore);
+            var current = await UiThreadHelper.InvokeAsync(() => _settingsService.HasLoadFailure ? null : _settings.Downloads);
+            var revoked = false;
+            var transaction = new MetadataRestoreTransaction(AppPaths.DataRoot);
+            var completed = MetadataRestoreAreas.None;
+            var archiveSelected = (reviewed.Areas & (MetadataRestoreAreas.Gog | MetadataRestoreAreas.Itch | MetadataRestoreAreas.Local)) != 0;
+            void RecordProgress(MetadataRestoreAreas area)
+            {
+                if (!archiveSelected) return;
+                completed |= area;
+                transaction.RecordAreas(new(1, System.IO.Path.GetFileName(reviewed.Path), reviewed.Areas, completed));
+            }
+            var content = await _backupService.ApplyArchiveAreasAsync(reviewed, current, gogChoices, async () =>
+            {
+                var protectedSelection = (current ?? throw new InvalidOperationException("The current archive settings are unavailable.")).ProtectItchPackages();
+                var json = JsonNode.Parse(await CaptureCurrentSettingsAsync())!.AsObject();
+                json[nameof(AppSettings.Downloads)] = System.Text.Json.JsonSerializer.SerializeToNode(protectedSelection);
+                await settingsRestore.SaveCurrentSettingsAsync(json.ToJsonString());
+                // A failed later provider operation must not restart the old authorization in memory.
+                await UiThreadHelper.InvokeAsync(() => _settings.Downloads = protectedSelection);
+                current = protectedSelection;
+                revoked = true;
+            }, progress: RecordProgress);
+            var library = reviewed.Areas.HasFlag(MetadataRestoreAreas.Library);
+            var settings = reviewed.Areas.HasFlag(MetadataRestoreAreas.Settings);
+            if (settings)
+            {
+                var json = PreserveArchiveBinding(content.SettingsJson, current);
+                json = await PreserveCurrentSecretsAsync(json);
+                if (library) await _dataService.RestoreWithSettingsAsync(content.LibraryJson, json, settingsRestore);
+                else await _settingsService.RestoreJsonAsync(json);
+            }
+            else
+            {
+                if (!_settingsService.HasLoadFailure && !revoked)
+                    await settingsRestore.SaveCurrentSettingsAsync(await CaptureCurrentSettingsAsync());
+                if (library) await _dataService.RestoreJsonAsync(content.LibraryJson);
+            }
+            await UiThreadHelper.InvokeAsync(() =>
+            {
+                settingsRestore.Complete();
+                RequiresRestart = true;
+                _libraryTracker.StopTracking();
+            });
+            if (archiveSelected)
+            {
+                // The data commits have finished. If this advisory record cannot be retired,
+                // the next startup will ask for a fresh review; never resume the old in-memory models.
+                try
+                {
+                    RecordProgress(reviewed.Areas & (MetadataRestoreAreas.Library | MetadataRestoreAreas.Settings));
+                    transaction.ClearAreas();
+                }
+                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+            }
+        }, flushCurrentChanges: libraryLoaded);
+    }
+
+    private async Task<string> PreserveCurrentSecretsAsync(string restored)
+    {
+        var json = JsonNode.Parse(MetadataBackupService.SanitizeBackupSettings(restored))!.AsObject();
+        if (_settingsService.HasLoadFailure) return json.ToJsonString();
+        var current = JsonNode.Parse(await CaptureCurrentSettingsAsync())!.AsObject();
+        foreach (var key in new[] { nameof(AppSettings.ParentalLockPasswordEncrypted), nameof(AppSettings.ParentalLockUnlocked) })
+            if (current[key] is { } value) json[key] = value.DeepClone();
+        // Scraper credentials in the host keyring are never restored from a ZIP. Preserve any
+        // still-unmigrated local encrypted fields only for the corresponding current profile.
+        if (json[nameof(AppSettings.Scrapers)] is JsonArray restoredScrapers && current[nameof(AppSettings.Scrapers)] is JsonArray liveScrapers)
+            foreach (var scraper in restoredScrapers.OfType<JsonObject>())
+            {
+                var id = scraper["Id"]?.ToJsonString();
+                if (id == null) continue;
+                var live = liveScrapers.OfType<JsonObject>().FirstOrDefault(candidate => candidate["Id"]?.ToJsonString() == id);
+                if (live == null) continue;
+                foreach (var key in new[] { "EncryptedApiKey", "EncryptedPassword", "EncryptedClientSecret" })
+                    if (live[key] is { } value) scraper[key] = value.DeepClone();
+            }
+        return json.ToJsonString();
+    }
+
     internal static string PreserveArchiveBinding(string json, DownloadSettings? current)
     {
         var root = JsonNode.Parse(json)!.AsObject();
         var downloads = root[nameof(AppSettings.Downloads)] as JsonObject;
-        // A restored settings backup cannot move or confirm the live shared archive.
-        if (current?.GameArchiveRoot != null || downloads?.ContainsKey(nameof(DownloadSettings.GameArchiveRoot)) == true)
+        if (downloads == null) root[nameof(AppSettings.Downloads)] = downloads = new JsonObject();
+        var live = System.Text.Json.JsonSerializer.SerializeToNode(current ?? new DownloadSettings())!.AsObject();
+        foreach (var key in new[] { nameof(DownloadSettings.GameArchiveRoot), nameof(DownloadSettings.GameArchivePosition),
+                     nameof(DownloadSettings.GameArchiveMountDepth), nameof(DownloadSettings.ArchiveRemovalLimited),
+                     nameof(DownloadSettings.LocalArchiveIdentity), nameof(DownloadSettings.GogArchiveDirectory),
+                     nameof(DownloadSettings.GogArchiveIdentity), nameof(DownloadSettings.ItchArchiveDirectory),
+                     nameof(DownloadSettings.ItchArchiveIdentity), nameof(DownloadSettings.ItchArchiveInode),
+                     nameof(DownloadSettings.ItchArchiveFileSystem) })
         {
-            if (downloads == null)
-                root[nameof(AppSettings.Downloads)] = downloads = new JsonObject();
-            var live = System.Text.Json.JsonSerializer.SerializeToNode(current ?? new DownloadSettings())!.AsObject();
-            foreach (var key in new[] { nameof(DownloadSettings.GameArchiveRoot), nameof(DownloadSettings.GameArchivePosition),
-                         nameof(DownloadSettings.GameArchiveMountDepth), nameof(DownloadSettings.ArchiveRemovalLimited),
-                         nameof(DownloadSettings.LocalArchiveIdentity), nameof(DownloadSettings.GogArchiveDirectory),
-                         nameof(DownloadSettings.GogArchiveIdentity), nameof(DownloadSettings.ItchArchiveDirectory),
-                         nameof(DownloadSettings.ItchArchiveIdentity), nameof(DownloadSettings.ItchArchiveInode),
-                         nameof(DownloadSettings.ItchArchiveFileSystem) })
-            {
-                if (live[key] is { } value) downloads[key] = value.DeepClone();
-                else downloads.Remove(key);
-            }
-            return root.ToJsonString();
+            if (live[key] is { } value) downloads[key] = value.DeepClone();
+            else downloads.Remove(key);
         }
-        var path = nameof(DownloadSettings.GogArchiveDirectory);
-        var identity = nameof(DownloadSettings.GogArchiveIdentity);
-        if (current != null && (current.GogArchiveIdentity != null || !string.IsNullOrWhiteSpace(current.GogArchiveDirectory)))
-        {
-            if (downloads == null)
-                root[nameof(AppSettings.Downloads)] = downloads = new JsonObject();
-            downloads[path] = current.GogArchiveDirectory;
-            if (current.GogArchiveIdentity != null)
-                downloads[identity] = current.GogArchiveIdentity;
-            else
-                downloads.Remove(identity);
-        }
-        else if (downloads?.Remove(identity) != true) // A binding from the selected backup cannot confirm the current medium.
-            return json;
-        return root.ToJsonString();
+        return SettingsService.ProtectRestoredArchiveRetention(root.ToJsonString());
     }
 
     internal bool ShouldCreateAutomaticBackup(MetadataBackupReason reason)

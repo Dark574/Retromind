@@ -193,3 +193,12 @@ Existing extracted installations retain their files and version information. Sou
 installation or download stay protected. Manually added packages, classic uploads with unclear version
 order and possible rollbacks remain available for explicit manual removal. Identical confirmed package
 bytes reuse the existing archive generation.
+
+### Metadata backups
+
+The shared [Metadata backups dialog](../user/portable-library.md#metadata-backups) includes itch.io archive
+registrations, immutable receipts, provider associations, manual display versions and confirmed observations.
+Choose itch.io independently of library and settings when restoring. Only metadata of recoverable packages on
+the confirmed archive medium is applied. Existing newer or conflicting registrations stay protected. A restore
+cannot recreate missing installer files; it discards historic cleanup authority and requires a fresh approval
+for future automatic removal of superseded packages.

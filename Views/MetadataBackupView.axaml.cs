@@ -1,5 +1,7 @@
 using System;
 using System.Threading.Tasks;
+using System.ComponentModel;
+using Avalonia.Threading;
 using Avalonia.Controls;
 using Retromind.ViewModels;
 
@@ -13,6 +15,7 @@ public partial class MetadataBackupView : Window
     public MetadataBackupView()
     {
         InitializeComponent();
+        BackupList.SizeChanged += (_, _) => ScrollSelectedBackupIntoView();
         DataContextChanged += OnDataContextChanged;
         Opened += OnOpened;
         Closed += OnClosed;
@@ -25,9 +28,21 @@ public partial class MetadataBackupView : Window
         if (_viewModel == null)
             return;
 
+        _viewModel.PropertyChanged += KeepSelectionVisible;
         _viewModel.RequestConfirmation += ShowConfirmationAsync;
         _viewModel.RequestClose += CloseFromViewModel;
     }
+
+    private void KeepSelectionVisible(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MetadataBackupViewModel.HasCombinedPreview) or nameof(MetadataBackupViewModel.Areas))
+            ScrollSelectedBackupIntoView();
+    }
+
+    private void ScrollSelectedBackupIntoView() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_viewModel?.SelectedBackup is { } selected && IsVisible) BackupList.ScrollIntoView(selected);
+    }, DispatcherPriority.Background);
 
     private async void OnOpened(object? sender, EventArgs e)
     {
@@ -68,6 +83,7 @@ public partial class MetadataBackupView : Window
         if (_viewModel == null)
             return;
 
+        _viewModel.PropertyChanged -= KeepSelectionVisible;
         _viewModel.RequestConfirmation -= ShowConfirmationAsync;
         _viewModel.RequestClose -= CloseFromViewModel;
         _viewModel = null;

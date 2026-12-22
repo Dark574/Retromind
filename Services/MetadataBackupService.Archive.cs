@@ -37,22 +37,10 @@ public sealed partial class MetadataBackupService
             backup.Archive.Status is MetadataArchiveBackupStatus.Complete or MetadataArchiveBackupStatus.Partial)
             .OrderByDescending(backup => backup.Archive.CapturedUtc).ThenByDescending(backup => backup.CreatedUtc);
 
-    private async Task<GogArchiveBackupCapture> CaptureArchiveAsync(string settings, CancellationToken ct)
+    private async Task<GogArchiveBackupCapture> CaptureArchiveAsync(DownloadSettings selection, CancellationToken ct)
     {
-        DownloadSettings selection;
-        try
-        {
-            using var json = JsonDocument.Parse(settings);
-            if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty(nameof(AppSettings.Downloads), out var value))
-                return new(MetadataArchiveBackupStatus.NotConfigured);
-            if (value.ValueKind == JsonValueKind.Null)
-                return new(MetadataArchiveBackupStatus.NotConfigured);
-            selection = ResolveArchiveSelection(value.Deserialize<DownloadSettings>() ?? new DownloadSettings());
-        }
-        catch (Exception ex) when (ex is JsonException or IOException or ArgumentException)
-        {
-            return new(MetadataArchiveBackupStatus.Failed);
-        }
+        try { selection = ResolveArchiveSelection(selection); }
+        catch (Exception ex) when (ex is IOException or ArgumentException) { return new(MetadataArchiveBackupStatus.Failed); }
         if (selection.EffectiveGogArchiveDirectory is { Length: > 0 } root && StoreMutationSafety.Contains(root, BackupDirectory))
             throw new IOException("The metadata backup directory must be outside the configured GOG archive.");
         return await _archiveStore.CaptureBackupAsync(selection, _utcNow, ct).ConfigureAwait(false);
@@ -86,12 +74,14 @@ public sealed partial class MetadataBackupService
     {
         if (manifest.FormatVersion == 1)
             return null;
+        var gogEntries = zip.Entries.Where(entry => entry.FullName == ArchiveIndexEntryName ||
+            entry.FullName.StartsWith(ArchiveFilePrefix, StringComparison.Ordinal)).ToArray();
         if (!Enum.IsDefined(manifest.ArchiveStatus) || manifest.ArchiveStatus == MetadataArchiveBackupStatus.Legacy ||
-            zip.Entries.Count > GogArchiveManifestStore.BackupFileLimit + 5)
+            gogEntries.Length > GogArchiveManifestStore.BackupFileLimit + 2)
             throw new InvalidDataException("Invalid archive backup status or entry count.");
         if (manifest.ArchiveIndexSha256 == null)
         {
-            if (manifest.ArchiveStatus == MetadataArchiveBackupStatus.Complete || zip.Entries.Count != 3)
+            if (manifest.ArchiveStatus == MetadataArchiveBackupStatus.Complete || gogEntries.Length != 0)
                 throw new InvalidDataException("The archive metadata backup index is missing.");
             return null;
         }
@@ -103,11 +93,11 @@ public sealed partial class MetadataBackupService
         if (index is not { Version: ArchiveSectionVersion, Files.Length: > 0 } ||
             index.Volume == null ||
             index.Files.Length > GogArchiveManifestStore.BackupFileLimit + (index.Volume != null ? 1 : 0) ||
-            index.Files.Length + 4 != zip.Entries.Count)
+            index.Files.Length + 1 != gogEntries.Length)
             throw new InvalidDataException("Invalid or unsupported archive metadata backup index.");
 
         var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
-        foreach (var entry in zip.Entries)
+        foreach (var entry in gogEntries)
             if (!entries.TryAdd(entry.FullName, entry))
                 throw new InvalidDataException("Duplicate archive backup entry.");
         var files = new List<GogArchiveBackupFile>(index.Files.Length);
@@ -127,7 +117,7 @@ public sealed partial class MetadataBackupService
             VerifyHash(bytes, indexed.Sha256, indexed.Path);
             files.Add(new(indexed.Path, bytes));
         }
-        if (!entries.Keys.ToHashSet(StringComparer.Ordinal).SetEquals([LibraryEntryName, SettingsEntryName, ManifestEntryName, ArchiveIndexEntryName]))
+        if (!entries.Keys.ToHashSet(StringComparer.Ordinal).SetEquals([ArchiveIndexEntryName]))
             throw new InvalidDataException("Unexpected archive metadata backup entries.");
         return GogArchiveManifestStore.ValidateBackupFiles(index.ArchiveId, index.CapturedUtc, manifest.ArchiveStatus,
             index.Skipped, files, index.Volume, ct);

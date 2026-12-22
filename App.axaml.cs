@@ -191,6 +191,8 @@ public partial class App : Application
             tracker, new AppSettings(), () => [], () => true, () => { });
         var viewModel = new MetadataBackupViewModel(backups, null, coordinator.RestoreAsync, false)
         {
+            CombinedRestore = coordinator.RestoreCombinedAsync,
+            DefaultRestoreAreas = MetadataRestoreAreas.Library | MetadataRestoreAreas.Settings,
             StatusText = Strings.ResourceManager.GetString("MetadataBackup.SettingsRecovery", Strings.Culture)
                 ?? "Retromind could not load its settings. Restore the library and settings from a metadata backup, then restart."
         };

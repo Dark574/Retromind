@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Back up GOG, itch.io and local archive metadata together with the library and settings. The redesigned Metadata backups dialog shows complete and partial backups, lets you select recovery areas and review conflicts, and preserves the last usable archive backup when a medium is disconnected.
 - Optionally remove a clearly superseded itch.io archive package after its verified replacement is saved. The independent setting preserves manually added packages, uncertain versions and sources still needed by an installation.
 - Download confirmed itch.io archive updates directly from the Game archive using the existing Download Manager. Installed games show whether an update is already available for offline installation or still needs a download.
 - Check all archived itch.io games or a selected product for updates, independently of installed games. See the affected package variants, filter available updates, cancel a check, and retain applicable results after restarting. Successfully archived updates clear their corresponding offer.

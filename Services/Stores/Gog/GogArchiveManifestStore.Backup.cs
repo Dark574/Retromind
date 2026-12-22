@@ -44,9 +44,14 @@ internal sealed partial class GogArchiveManifestStore
                 return new(MetadataArchiveBackupStatus.Failed);
 
             var observations = new Dictionary<string, GogArchiveDirectoryObservation>(StringComparer.Ordinal);
-            if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) is not { } expectedManifest)
+            var expectedManifest = archive.Directory.ObserveFile(GogArchiveManifest.FileName);
+            var emptyRoot = expectedManifest == null ? archive.Directory.ObserveDirectory() : (LinuxFileSystemHelper.FileStamp?)null;
+            if (expectedManifest == null && archive.Directory.EnumerateNames().Any(name => name is not
+                (GogArchiveVolume.MarkerName or GogArchiveManifest.LeaseName)))
                 return new(MetadataArchiveBackupStatus.Partial);
-            var bytes = ReadStableMetadata(archive.Directory, GogArchiveManifest.FileName, MaxManifestBytes, expectedManifest);
+            var bytes = expectedManifest is { } recordedManifest
+                ? ReadStableMetadata(archive.Directory, GogArchiveManifest.FileName, MaxManifestBytes, recordedManifest)
+                : JsonSerializer.SerializeToUtf8Bytes(new GogArchiveManifest(GogArchiveManifest.CurrentSchema, archive.Id, []), JsonOptions);
             if (DecodeManifest(bytes, archive.Id, archive).Document is not { } manifest || manifest.Assignments.Length > BackupFileLimit)
                 return new(MetadataArchiveBackupStatus.Partial);
 
@@ -93,7 +98,8 @@ internal sealed partial class GogArchiveManifestStore
             }
             archive.Verify();
             if (archive.Directory.ObserveFile(GogArchiveManifest.FileName) != expectedManifest ||
-                archive.Directory.ObserveFile(markerName) != markerStamp || !SameSuppressions(archive, suppressionStamp))
+                archive.Directory.ObserveFile(markerName) != markerStamp || !SameSuppressions(archive, suppressionStamp) ||
+                emptyRoot != null && archive.Directory.ObserveDirectory() != emptyRoot)
                 throw new IOException("The archive manifest or volume marker changed during backup.");
 
             var status = skipped == 0 ? MetadataArchiveBackupStatus.Complete : MetadataArchiveBackupStatus.Partial;
@@ -169,7 +175,7 @@ internal sealed partial class GogArchiveManifestStore
                                     !SameBinding(assignment, receipt.Assignment) ||
                                     !IncludesInstaller(assignments.Values, assignment, receipt.SourceDirectory,
                                         receipt.Files.Select(part => part.RelativePath)))
-                                    return false; // An earlier, no longer registered assignment.
+                                    return null; // An earlier, no longer registered assignment.
                                 if (receipt.SourceDirectory != path && !(CanHaveRemovedGenerationDirectory(receipt) &&
                                     archive.FindDirectory(receipt.SourceDirectory) == null))
                                     AddSource(receipt.SourceDirectory, assignment);
@@ -180,12 +186,14 @@ internal sealed partial class GogArchiveManifestStore
                                         localPackages.Add(key, packages = []);
                                     packages.Add(receipt);
                                 }
-                                return true;
+                                if (receipt.Replacement != null || receipt.Cleanup != null || receipt.ImportCleanupConsent != null)
+                                    return JsonSerializer.SerializeToUtf8Bytes(WithoutCleanupAuthority(receipt) with { SourceIdentity = null }, JsonOptions);
+                                return data;
                             });
                         }
                         else if (TryReadPackageKey(name, MarkerPrefix) is { } key && scope.Any(item => item.ProductId == key.Product))
                         {
-                            if (CaptureFile(name, 0, _ => true))
+                            if (CaptureFile(name, 0, data => data))
                                 keys.Add(key);
                         }
                         else if (TryLegacyRevision(name) is { } revision)
@@ -200,18 +208,18 @@ internal sealed partial class GogArchiveManifestStore
                         {
                             var receipt = DecodeLegacy(data, revision);
                             if (registered != null)
-                                return registered.Count == 1 && MatchesLocalPackage(registered[0], receipt);
+                                return registered.Count == 1 && MatchesLocalPackage(registered[0], receipt) ? data : null;
                             var matches = keys.Count(key => LegacyMatches(key, TryReadFolderKey(path), receipt));
                             if (matches > 1)
                                 throw new InvalidDataException("Ambiguous historical archive receipt.");
-                            return matches == 1;
+                            return matches == 1 ? data : null;
                         });
                     }
                     if (observations.TryGetValue(path, out var prior) && prior.Stamp != stamp)
                         throw new IOException("An archive directory changed during backup discovery.");
                     observations[path] = new(stamp, observed);
 
-                    bool CaptureFile(string name, int maximum, Func<byte[], bool> include)
+                    bool CaptureFile(string name, int maximum, Func<byte[], byte[]?> include)
                     {
                         GogArchiveBackupFile file;
                         try
@@ -219,8 +227,10 @@ internal sealed partial class GogArchiveManifestStore
                             var expected = directory.ObserveFile(name) ?? throw new IOException("Archive metadata disappeared.");
                             observed.Add(new(name, expected));
                             var data = ReadStableMetadata(directory, name, maximum, expected);
-                            if (!include(data))
-                                return false;
+                            var selected = include(data);
+                            if (selected == null) return false;
+                            if (selected.Length > maximum) throw new InvalidDataException("The archived receipt is too large.");
+                            data = selected;
                             file = new(FromDirectory(path, name), data);
                         }
                         catch (Exception ex) when (IsFileError(ex) || ex is JsonException or InvalidDataException)

@@ -68,6 +68,22 @@ public sealed class DesktopMetadataBackupCoordinatorTests
     }
 
     [Fact]
+    public async Task F27_SettingsOnlyRestoreLeavesLibraryAndLiveArchiveConnectionsIntact()
+    {
+        using var state = new BackupState();
+        state.Settings.BackupBeforeRestore = false;
+        await state.SaveCurrentMetadataAsync();
+        var backup = await state.CreateRestoreSourceAsync();
+        var review = await state.Backups.PreviewRestoreAsync(backup.FilePath, MetadataRestoreAreas.Settings, state.Settings.Downloads);
+        Assert.True(review.IsReady);
+        await UiThreadHelper.InvokeAsync(() => state.Coordinator.RestoreCombinedAsync(review, []));
+        Assert.Equal("Current library", Assert.Single(await state.Library.LoadAsync()).Name);
+        Assert.Equal(234, (await state.SettingsService.LoadAsync()).ItemWidth);
+        Assert.True(state.Coordinator.RequiresRestart);
+        Assert.False(state.Backups.HasInterruptedRestore);
+    }
+
+    [Fact]
     public async Task BackupRejectsAnInFlightRunnerMutation()
     {
         using var state = new BackupState();

@@ -145,7 +145,9 @@ public class MediaDataService
         }
     }
 
-    internal static void ValidateSerializedLibrary(string json)
+    internal static void ValidateSerializedLibrary(string json) => _ = ReadValidatedLibrary(json);
+
+    internal static ObservableCollection<MediaNode> ReadValidatedLibrary(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
             throw new JsonException("The serialized library is empty.");
@@ -154,6 +156,7 @@ public class MediaDataService
             ?? throw new JsonException("The serialized library contains null instead of a media tree.");
 
         ValidateLibraryStructure(roots);
+        return roots;
     }
 
     /// <summary>

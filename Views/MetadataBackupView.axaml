@@ -4,145 +4,124 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Retromind.ViewModels"
         mc:Ignorable="d"
-        d:DesignWidth="820"
-        d:DesignHeight="520"
+        d:DesignWidth="900" d:DesignHeight="680"
         x:Class="Retromind.Views.MetadataBackupView"
         x:DataType="vm:MetadataBackupViewModel"
-        Title="{Binding Title}"
-        Width="820"
-        Height="640"
-        MinWidth="680"
-        MinHeight="420"
-        WindowStartupLocation="CenterOwner"
-        CanResize="True"
-        CanMaximize="False">
+        Title="{Binding Title}" Width="900" Height="680" MinWidth="660" MinHeight="480"
+        WindowStartupLocation="CenterOwner" CanResize="True" CanMaximize="False">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="16" RowSpacing="10">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="4">
+            <TextBlock Text="{Binding Title}" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="{Binding CreateText}" Command="{Binding CreateBackupCommand}"
+                    IsVisible="{Binding !IsArchiveOnly}" Classes="accent" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Description}" TextWrapping="Wrap" Opacity="0.75" />
+        </Grid>
 
-    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="18">
-        <TextBlock Grid.Row="0"
-                   Text="{Binding Title}"
-                   FontSize="24"
-                   FontWeight="SemiBold" />
-
-        <TextBlock Grid.Row="1"
-                   Text="{Binding Description}"
-                   TextWrapping="Wrap"
-                   Opacity="0.7"
-                   Margin="0,5,0,14" />
-
-        <Border Grid.Row="2"
-                BorderBrush="Gray"
-                BorderThickness="1"
-                CornerRadius="6">
+        <Border Grid.Row="1" BorderBrush="Gray" BorderThickness="1" CornerRadius="6">
             <Grid RowDefinitions="Auto,*">
-                <Grid Grid.Row="0"
-                      ColumnDefinitions="155,150,*,80"
-                      ColumnSpacing="12"
-                      Background="#18000000"
-                      Margin="10,7">
-                    <TextBlock Grid.Column="0" Text="{Binding CreatedHeader}" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="1" Text="{Binding ReasonHeader}" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="2" Text="{Binding VersionHeader}" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="3" Text="{Binding SizeHeader}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                <Grid ColumnDefinitions="145,*,90" ColumnSpacing="10" Margin="10,8">
+                    <TextBlock Text="{Binding CreatedHeader}" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="1" Text="{Binding StatusHeader}" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="2" Text="{Binding SizeHeader}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                 </Grid>
-
                 <Grid Grid.Row="1">
-                    <ListBox ItemsSource="{Binding Backups}"
-                             SelectedItem="{Binding SelectedBackup}"
-                             Background="Transparent">
+                    <ListBox x:Name="BackupList" ItemsSource="{Binding Backups}" SelectedItem="{Binding SelectedBackup}" IsEnabled="{Binding !IsBusy}" Background="Transparent">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:MetadataBackupRow">
-                                <Grid ColumnDefinitions="155,150,*,80"
-                                      ColumnSpacing="12"
-                                      Margin="5,2"
-                                      ToolTip.Tip="{Binding DetailText}">
-                                    <TextBlock Grid.Column="0" Text="{Binding CreatedText}" />
-                                    <TextBlock Grid.Column="1" Text="{Binding ReasonText}" />
-                                    <TextBlock Grid.Column="2" Text="{Binding VersionText}" />
-                                    <TextBlock Grid.Column="3" Text="{Binding SizeText}" HorizontalAlignment="Right" />
+                                <Grid ColumnDefinitions="145,*,90" ColumnSpacing="10" Margin="5,3" ToolTip.Tip="{Binding DetailText}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding CreatedText}" />
+                                        <TextBlock Text="{Binding ReasonText}" Opacity="0.75" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{Binding SizeText}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-
-                    <TextBlock Text="{Binding EmptyText}"
-                               IsVisible="{Binding !HasBackups}"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               Opacity="0.65" />
+                    <TextBlock Text="{Binding EmptyText}" IsVisible="{Binding !HasBackups}" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Opacity="0.65" />
                 </Grid>
             </Grid>
         </Border>
 
-        <StackPanel Grid.Row="3" Spacing="5" Margin="0,10,0,0">
-            <TextBlock Text="{Binding SelectedArchiveStatus}" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding LastArchiveBackup}" TextWrapping="Wrap" Opacity="0.75" />
-            <StackPanel IsVisible="{Binding HasArchiveReview}" Spacing="6">
-                <TextBlock Text="{Binding ArchiveReviewText}" TextWrapping="Wrap" />
-                <ListBox ItemsSource="{Binding ArchiveRows}" MaxHeight="175" IsVisible="{Binding HasArchiveRows}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:MetadataBackupViewModel+ArchiveRestoreRow">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="2,0">
-                                <CheckBox IsChecked="{Binding Chosen, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
-                                          AutomationProperties.Name="{Binding Label}" />
-                                <TextBlock Grid.Column="1" Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="{Binding Status}" MaxWidth="165" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <ScrollViewer Grid.Row="2" MaxHeight="228" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasAreaOptions}">
+                <TextBlock Text="{Binding RestoreModeLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="{Binding AllAreasText}" Command="{Binding SelectAllAreasCommand}" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Areas}" IsVisible="{Binding HasAreaOptions}" IsEnabled="{Binding !IsBusy}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="14" LineSpacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MetadataBackupViewModel+RestoreAreaOption">
+                        <StackPanel>
+                            <CheckBox Content="{Binding Label}" IsChecked="{Binding Chosen, Mode=TwoWay}" IsEnabled="{Binding Available}" />
+                            <TextBlock Text="{Binding Status}" FontSize="11" Opacity="0.75" Margin="24,0,0,0" MaxWidth="160" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding SelectedArchiveStatus}" IsVisible="{Binding IsArchiveOnly}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding LastArchiveBackup}" IsVisible="{Binding IsArchiveOnly}" TextWrapping="Wrap" Opacity="0.75" />
+            <TextBlock Text="{Binding CombinedSummary}" IsVisible="{Binding HasCombinedPreview}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ArchiveReviewText}" IsVisible="{Binding HasArchiveReview}" TextWrapping="Wrap" />
+            <Expander Header="{Binding DetailsText}" IsVisible="{Binding HasCombinedPreview}" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="4">
+                    <Button Content="{Binding SelectMissingText}" Command="{Binding SelectMissingArchiveEntriesCommand}"
+                            IsVisible="{Binding HasOrdinaryArchiveEntries}" />
+                    <ListBox ItemsSource="{Binding ArchiveRows}" MaxHeight="130" IsVisible="{Binding HasArchiveRows}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:MetadataBackupViewModel+ArchiveRestoreRow">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                                    <CheckBox IsChecked="{Binding Chosen, Mode=TwoWay}" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{Binding Label}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Status}" MaxWidth="165" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <ListBox ItemsSource="{Binding ProviderRows}" MaxHeight="115" IsVisible="{Binding HasProviderRows}">
+                        <ListBox.ItemTemplate><DataTemplate x:DataType="vm:MetadataBackupViewModel+ProviderReviewRow">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Status}" MaxWidth="165" TextWrapping="Wrap" />
                             </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </StackPanel>
-            <TextBlock Text="{Binding StatusText}" IsVisible="{Binding HasStatusText}" TextWrapping="Wrap" />
-        </StackPanel>
-
-        <Grid Grid.Row="4"
-              RowDefinitions="Auto,Auto,Auto"
-              RowSpacing="8"
-              Margin="0,14,0,0">
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding !IsArchiveOnly}">
-                <Button Grid.Column="0"
-                        Content="{Binding CreateText}"
-                        Command="{Binding CreateBackupCommand}"
-                        Classes="accent" />
-                <Button Grid.Column="2"
-                        Content="{Binding DeleteText}"
-                        Command="{Binding DeleteBackupCommand}" />
-            </Grid>
-
-            <Grid Grid.Row="1"
-                  ColumnDefinitions="Auto,220,Auto,*,Auto"
-                  ColumnSpacing="8">
-                <TextBlock Grid.Column="0"
-                           Text="{Binding RestoreModeLabel}"
-                          IsVisible="{Binding !IsArchiveOnly}"
-                           VerticalAlignment="Center" />
-                <ComboBox Grid.Column="1"
-                          ItemsSource="{Binding RestoreModes}"
-                          IsVisible="{Binding !IsArchiveOnly}"
-                          SelectedItem="{Binding SelectedRestoreMode}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:MetadataRestoreModeOption">
-                            <TextBlock Text="{Binding Label}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
+                        </DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+            </Expander>
+            <ListBox ItemsSource="{Binding ArchiveRows}" MaxHeight="175" IsVisible="{Binding IsArchiveOnly}">
+                <ListBox.ItemTemplate><DataTemplate x:DataType="vm:MetadataBackupViewModel+ArchiveRestoreRow">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <CheckBox IsChecked="{Binding Chosen, Mode=TwoWay}" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{Binding Label}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding Status}" MaxWidth="165" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </Grid>
+                </DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsLegacyMode}">
+                <TextBlock Text="{Binding RestoreModeLabel}" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding RestoreModes}" SelectedItem="{Binding SelectedRestoreMode}">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:MetadataRestoreModeOption"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                 </ComboBox>
-                <Button Grid.Column="2"
-                        Content="{Binding RestoreText}"
-                        IsVisible="{Binding !IsArchiveOnly}"
-                        Command="{Binding RestoreBackupCommand}" />
-                <Button Grid.Column="4"
-                        Content="{Binding CloseText}"
-                        Command="{Binding CloseCommand}"
-                        IsCancel="True" />
-            </Grid>
-            <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="5" IsVisible="{Binding CanRestoreArchiveInSession}">
-                <Button Content="{Binding ArchivePreviewText}" Command="{Binding PreviewArchiveCommand}" />
-                <Button Content="{Binding SelectMissingText}" Command="{Binding SelectMissingArchiveEntriesCommand}"
-                        IsVisible="{Binding HasOrdinaryArchiveEntries}" />
-                <Button Content="{Binding ApplyArchiveText}" Command="{Binding ApplyArchiveCommand}"
-                        IsVisible="{Binding HasSelectableArchiveEntries}" />
-                <Button Content="{Binding CancelArchiveText}" Command="{Binding CancelArchiveCommand}"
-                        IsVisible="{Binding IsBusy}" />
+            </StackPanel>
+            <ScrollViewer MaxHeight="90" IsVisible="{Binding HasStatusText}"><TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" /></ScrollViewer>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="3" />
+        </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <Button Content="{Binding DeleteText}" Command="{Binding DeleteBackupCommand}" IsVisible="{Binding !IsArchiveOnly}" />
+            <WrapPanel Grid.Column="1" ItemSpacing="8" LineSpacing="4" HorizontalAlignment="Right">
+                <Button Content="{Binding CombinedPreviewText}" Command="{Binding PreviewCombinedCommand}" IsVisible="{Binding IsCombinedMode}" />
+                <Button Content="{Binding RestoreText}" Command="{Binding RestoreBackupCommand}" IsVisible="{Binding !IsArchiveOnly}" />
+                <Button Content="{Binding CombinedPreviewText}" Command="{Binding PreviewArchiveCommand}" IsVisible="{Binding IsArchiveOnly}" />
+                <Button Content="{Binding SelectMissingText}" Command="{Binding SelectMissingArchiveEntriesCommand}" IsVisible="{Binding IsArchiveOnly}" />
+                <Button Content="{Binding ApplyArchiveText}" Command="{Binding ApplyArchiveCommand}" IsVisible="{Binding IsArchiveOnly}" />
+                <Button Content="{Binding CancelArchiveText}" Command="{Binding CancelArchiveCommand}" IsVisible="{Binding IsBusy}" />
             </WrapPanel>
+            <Button Grid.Column="2" Content="{Binding CloseText}" Command="{Binding CloseCommand}" IsCancel="True" />
         </Grid>
     </Grid>
 </Window>

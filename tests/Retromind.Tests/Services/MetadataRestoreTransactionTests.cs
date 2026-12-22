@@ -8,6 +8,37 @@ namespace Retromind.Tests.Services;
 public sealed class MetadataRestoreTransactionTests
 {
     [Theory]
+    [InlineData("Preparing", false)]
+    [InlineData("JournalPublished", true)]
+    [InlineData("LibraryPublished", true)]
+    [InlineData("BothPublished", true)]
+    [InlineData("Cleanup", true)]
+    public async Task F27_ActualProcessExitDuringProfilePairRestoreRecoversOnStartup(string boundary, bool applied)
+    {
+        using var root = new TemporaryDirectory();
+        root.CreateFile(MediaDataService.FileName, "[{\"Name\":\"A\"}]");
+        root.CreateFile(SettingsService.FileName, "{\"ItemWidth\":111}");
+        var start = new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        { WorkingDirectory=root.RootPath, UseShellExecute=false, RedirectStandardOutput=true, RedirectStandardError=true };
+        foreach(var argument in new[]{typeof(MetadataRestoreTransactionTests).Assembly.Location,"--metadata-pair-restore-probe",root.RootPath,boundary})
+            start.ArgumentList.Add(argument);
+        var (code, stdout, stderr) = await CometProbeProgram.RunProcessAsync(start, TimeSpan.FromSeconds(30));
+        Assert.True(code==77,stdout+stderr);
+        new MetadataRestoreTransaction(root.RootPath).Recover();
+        Assert.Equal(applied ? "[{\"Name\":\"B\"}]" : "[{\"Name\":\"A\"}]", File.ReadAllText(root.GetPath(MediaDataService.FileName)));
+        Assert.Equal(applied ? "{\"ItemWidth\":222}" : "{\"ItemWidth\":111}", File.ReadAllText(root.GetPath(SettingsService.FileName)));
+        Assert.False(Directory.Exists(root.GetPath(MetadataRestoreTransaction.PendingDirectoryName)));
+        Assert.False(Directory.Exists(root.GetPath(MetadataRestoreTransaction.PreparationDirectoryName)));
+    }
+
+    internal static async Task<int> RunPairRestoreProbeAsync(string root, string boundary)
+    {
+        var restore=new MetadataRestoreTransaction(root,phase=>{if(phase.ToString()==boundary)Environment.Exit(77);});
+        await restore.RestoreAsync("[{\"Name\":\"B\"}]","{\"ItemWidth\":222}");
+        return 2;
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
     [InlineData(false, true)]

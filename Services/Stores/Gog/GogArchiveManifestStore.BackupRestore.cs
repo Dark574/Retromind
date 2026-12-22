@@ -170,17 +170,22 @@ internal sealed partial class GogArchiveManifestStore
             {
                 // Compare exact bytes. A damaged or unrecognized file is still protected as existing content.
                 var restored = RestoredMetadata(file, binding);
-                if (existing.Size != file.Bytes.Length && existing.Size != restored.Length)
+                var mayContainHistoricalAuthority = binding.Receipt is { Origin: GogArchiveReceiptOrigin.Restored };
+                if (existing.Size != file.Bytes.Length && existing.Size != restored.Length && !mayContainHistoricalAuthority)
                     return GogArchiveRestoreState.Conflict;
-                var current = ReadStableMetadata(directory, binding.Name, Math.Max(file.Bytes.Length, restored.Length), existing);
+                var current = ReadStableMetadata(directory, binding.Name, mayContainHistoricalAuthority ? MaxReceiptBytes : Math.Max(file.Bytes.Length, restored.Length), existing);
                 var matchesRestored = current.AsSpan().SequenceEqual(restored);
                 // A live receipt that carries authority from before the restore can compare equal to the backup,
                 // but only the exact, authority-stripped restore representation can be re-confirmed here.
                 if (matchesRestored && binding.Receipt != null &&
                     binding.Assignments.All(assignment => assignmentRows[assignment.ProductId].State == GogArchiveRestoreState.Identical))
                     confirm = existing;
-                return matchesRestored || current.AsSpan().SequenceEqual(file.Bytes)
-                    ? GogArchiveRestoreState.Identical : GogArchiveRestoreState.Conflict;
+                if (matchesRestored || current.AsSpan().SequenceEqual(file.Bytes)) return GogArchiveRestoreState.Identical;
+                if (mayContainHistoricalAuthority && DecodePackage(current, archive.Id, binding.Directory, binding.Name).Receipt is { } live &&
+                    (live.Replacement != null || live.Cleanup != null || live.ImportCleanupConsent != null) &&
+                    JsonSerializer.SerializeToUtf8Bytes(WithoutCleanupAuthority(live) with { SourceIdentity = null }, JsonOptions).AsSpan().SequenceEqual(file.Bytes))
+                    return GogArchiveRestoreState.Identical;
+                return GogArchiveRestoreState.Conflict;
             }
             // A backup may predate a completed retirement. Restoring a missing
             // receipt for an entirely absent payload would recreate a phantom generation.

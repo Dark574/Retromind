@@ -11,7 +11,8 @@ ScreenScraper access, while an optional personal ScreenScraper account is config
 OpenLibrary does not require credentials, and the Google Books API key is optional.
 
 Scraper API keys, passwords, and client secrets are stored in the current computer's system keyring. After a
-successful migration they are no longer written to `app_settings.json` or new metadata backups. Scraper profiles,
+successful migration they are no longer written to `app_settings.json`. Newly created metadata backups exclude
+scraper credentials even when an encrypted legacy copy remains in the current settings. Scraper profiles,
 usernames, client IDs, and preferences remain portable. After moving a portable Retromind library to another
 computer, enter its scraper secrets again. Existing encrypted settings values are migrated automatically only
 after Retromind has written and verified them in the keyring; if the keyring is unavailable, the legacy copy is

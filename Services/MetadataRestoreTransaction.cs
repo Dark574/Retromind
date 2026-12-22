@@ -12,7 +12,7 @@ namespace Retromind.Services;
 /// A full metadata restore owns both primary files once its prepared directory is renamed
 /// into place. The caller must own the application lock and drain both persistence gates.
 /// </summary>
-internal sealed class MetadataRestoreTransaction(string dataRoot, Action<MetadataRestorePhase>? checkpoint = null)
+internal sealed partial class MetadataRestoreTransaction(string dataRoot, Action<MetadataRestorePhase>? checkpoint = null)
 {
     internal const string PendingDirectoryName = ".retromind-restore";
     internal const string PreparationDirectoryName = ".retromind-restore-preparing";

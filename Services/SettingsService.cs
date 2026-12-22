@@ -342,7 +342,7 @@ public class SettingsService
         await SaveJsonCoreAsync(ProtectRestoredArchiveRetention(json), ensureSaveAllowed: null).ConfigureAwait(false);
     }
 
-    private static string ProtectRestoredArchiveRetention(string json)
+    internal static string ProtectRestoredArchiveRetention(string json)
     {
         if (JsonNode.Parse(json) is not JsonObject root || root[nameof(AppSettings.Downloads)] is not JsonObject downloads)
             return json;

@@ -38,6 +38,10 @@ public sealed record MetadataBackupInfo(
     string? ValidationError = null)
 {
     public MetadataArchiveBackupInfo Archive { get; init; } = new(MetadataArchiveBackupStatus.Legacy);
+    public MetadataArchiveBackupInfo ItchArchive { get; init; } = new(MetadataArchiveBackupStatus.Legacy);
+    public MetadataArchiveBackupInfo LocalArchive { get; init; } = new(MetadataArchiveBackupStatus.Legacy);
+    public bool IsComplete => IsValid && new[] { Archive, ItchArchive, LocalArchive }.All(area =>
+        area.Status is MetadataArchiveBackupStatus.Complete or MetadataArchiveBackupStatus.NotConfigured);
 }
 
 public sealed record MetadataBackupContent(string LibraryJson, string SettingsJson);
@@ -48,7 +52,7 @@ public sealed record MetadataBackupContent(string LibraryJson, string SettingsJs
 /// </summary>
 public sealed partial class MetadataBackupService
 {
-    private const int BackupFormatVersion = 2;
+    private const int BackupFormatVersion = 3;
     private const int AutomaticBackupRetention = 10;
     internal const long MaximumJsonEntryBytes = 512L * 1024 * 1024;
     private const long MaximumManifestBytes = 64L * 1024;
@@ -90,6 +94,7 @@ public sealed partial class MetadataBackupService
     }
 
     public string BackupDirectory => Path.Combine(_dataRoot, "Backups");
+    internal bool HasInterruptedRestore => new MetadataRestoreTransaction(_dataRoot).HasInterruptedAreas;
 
     public async Task<MetadataBackupInfo> CreateBackupAsync(
         MetadataBackupContent content,
@@ -109,7 +114,8 @@ public sealed partial class MetadataBackupService
         ValidateJson(content.LibraryJson, LibraryEntryName);
         ValidateJson(content.SettingsJson, SettingsEntryName);
         // The archive lease is released before acquiring the backup IO gate or opening the ZIP destination.
-        var archiveCapture = await CaptureArchiveAsync(content.SettingsJson, cancellationToken).ConfigureAwait(false);
+        var (archiveCapture, itch, local) = await CaptureAllArchivesAsync(content.SettingsJson, cancellationToken).ConfigureAwait(false);
+        content = content with { SettingsJson = SanitizeBackupSettings(content.SettingsJson) };
 
         await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         string? temporaryName = null;
@@ -130,9 +136,9 @@ public sealed partial class MetadataBackupService
                              out var opened))
             {
                 temporaryEntry = opened;
-                await WriteBackupContentArchiveAsync(stream, content, reason, createdUtc, archiveCapture, cancellationToken).ConfigureAwait(false);
+                await WriteBackupContentArchiveAsync(stream, content, reason, createdUtc, archiveCapture, itch, local, cancellationToken).ConfigureAwait(false);
                 _checkpoint?.Invoke(MetadataBackupCheckpoint.BeforeFileSync, finalPath);
-                if (archiveCapture.Data != null)
+                if (archiveCapture.Data != null || itch.Payload != null || local.Payload != null)
                 {
                     stream.Flush();
                     LinuxFileSystemHelper.Synchronize(stream.SafeFileHandle, "the metadata backup");
@@ -281,7 +287,7 @@ public sealed partial class MetadataBackupService
 
         VerifyBackupLease(directory, anchored, lease);
         var automaticBackups = new List<(MetadataBackupInfo Backup, LinuxFileSystemHelper.EntryIdentity Entry)>();
-        var completeBackups = new List<MetadataBackupInfo>();
+        var usableArchives = new List<(MetadataBackupInfo Backup, int Area, MetadataArchiveBackupInfo Info)>();
         foreach (var path in Directory.EnumerateFiles(
                      BackupDirectory,
                      ArchivePrefix + "*.zip",
@@ -297,8 +303,9 @@ public sealed partial class MetadataBackupService
                 var backup = string.Equals(path, createdBackup.FilePath, StringComparison.Ordinal)
                     ? createdBackup
                     : await ReadBackupInfoCoreAsync(anchored, path, entry, cancellationToken).ConfigureAwait(false);
-                if (backup.Archive.Status == MetadataArchiveBackupStatus.Complete)
-                    completeBackups.Add(backup);
+                foreach (var (area, info) in new[] { (0, backup.Archive), (1, backup.ItchArchive), (2, backup.LocalArchive) })
+                    if (info.CapturedUtc != null && info.Status is (MetadataArchiveBackupStatus.Complete or MetadataArchiveBackupStatus.Partial))
+                        usableArchives.Add((backup, area, info));
                 if (backup.Reason is MetadataBackupReason.BeforeBulkEdit or
                     MetadataBackupReason.BeforeBulkScrape or
                     MetadataBackupReason.OnStartup)
@@ -310,9 +317,10 @@ public sealed partial class MetadataBackupService
             }
         }
 
-        var retainedArchives = completeBackups.GroupBy(backup => backup.Archive.ArchiveId, StringComparer.Ordinal)
-            .Select(group => group.OrderByDescending(backup => backup.Archive.CapturedUtc)
-                .ThenByDescending(backup => backup.FileName, StringComparer.Ordinal).First().FilePath)
+        var retainedArchives = usableArchives.GroupBy(row => (row.Area, row.Info.ArchiveId))
+            .Select(group => group.OrderByDescending(row => row.Info.Status == MetadataArchiveBackupStatus.Complete)
+                .ThenByDescending(row => row.Info.CapturedUtc)
+                .ThenByDescending(row => row.Backup.FileName, StringComparer.Ordinal).First().Backup.FilePath)
             .ToHashSet(StringComparer.Ordinal);
         foreach (var (obsolete, entry) in automaticBackups
                      .OrderByDescending(backup => backup.Backup.CreatedUtc)
@@ -352,7 +360,7 @@ public sealed partial class MetadataBackupService
             manifest.Reason,
             manifest.RetromindVersion,
             file.Length,
-            IsValid: true) { Archive = validated.ArchiveInfo };
+            IsValid: true) { Archive = validated.ArchiveInfo, ItchArchive = validated.Itch.Info, LocalArchive = validated.Local.Info };
     }
 
     private static Task<ValidatedBackup> ReadBackupCoreAsync(
@@ -399,11 +407,15 @@ public sealed partial class MetadataBackupService
             ? new MetadataBackupContent(libraryJson!, settingsJson!)
             : null;
         var archiveData = await ReadArchiveSectionAsync(archive, manifest, cancellationToken).ConfigureAwait(false);
+        var itch = await ReadProviderSectionAsync(archive, manifest, ItchSectionName, manifest.ItchStatus,
+            manifest.ItchSha256, materializeArchive, cancellationToken).ConfigureAwait(false);
+        var local = await ReadProviderSectionAsync(archive, manifest, LocalSectionName, manifest.LocalStatus,
+            manifest.LocalSha256, materializeArchive, cancellationToken).ConfigureAwait(false);
         if (directory.ObserveFile(name) != stamp || directory.ObserveOpenedFile(stream) != stamp)
             throw new IOException("The selected backup changed while it was read.");
         return new ValidatedBackup(manifest, content, archiveData?.Info ?? new(manifest.FormatVersion == 1
                 ? MetadataArchiveBackupStatus.Legacy : manifest.ArchiveStatus),
-            materializeArchive ? archiveData : null);
+            materializeArchive ? archiveData : null, itch, local);
     }
 
     private static async Task<MetadataBackupManifest> ReadAndValidateManifestAsync(
@@ -419,7 +431,7 @@ public sealed partial class MetadataBackupService
         var manifest = JsonSerializer.Deserialize<MetadataBackupManifest>(manifestBytes, ManifestJsonOptions)
                        ?? throw new InvalidDataException("The backup manifest is empty.");
 
-        if (manifest.FormatVersion is not (1 or BackupFormatVersion))
+        if (manifest.FormatVersion is not (1 or 2 or BackupFormatVersion))
         {
             throw new InvalidDataException(
                 $"Unsupported metadata backup format {manifest.FormatVersion.ToString(CultureInfo.InvariantCulture)}.");
@@ -437,6 +449,7 @@ public sealed partial class MetadataBackupService
             throw new InvalidDataException("The backup manifest is incomplete.");
         }
 
+        ValidateArchiveEntryNames(archive, manifest);
         GetValidatedEntry(archive, LibraryEntryName, MaximumJsonEntryBytes);
         GetValidatedEntry(archive, SettingsEntryName, MaximumJsonEntryBytes);
         return manifest;
@@ -535,7 +548,7 @@ public sealed partial class MetadataBackupService
         MetadataBackupContent content,
         MetadataBackupReason reason,
         DateTimeOffset createdUtc,
-        GogArchiveBackupCapture archiveCapture,
+        GogArchiveBackupCapture archiveCapture, ProviderArchiveCapture itch, ProviderArchiveCapture local,
         CancellationToken cancellationToken)
     {
         var libraryBytes = Encoding.UTF8.GetBytes(content.LibraryJson);
@@ -553,7 +566,9 @@ public sealed partial class MetadataBackupService
             LibrarySha256 = ComputeSha256(libraryBytes),
             SettingsSha256 = ComputeSha256(settingsBytes),
             ArchiveStatus = archiveCapture.Status,
-            ArchiveIndexSha256 = indexBytes == null ? null : ComputeSha256(indexBytes)
+            ArchiveIndexSha256 = indexBytes == null ? null : ComputeSha256(indexBytes),
+            ItchStatus = itch.Info.Status, ItchSha256 = itch.Payload == null ? null : ComputeSha256(itch.Payload),
+            LocalStatus = local.Info.Status, LocalSha256 = local.Payload == null ? null : ComputeSha256(local.Payload)
         };
 
         await WriteArchiveAsync(
@@ -561,7 +576,7 @@ public sealed partial class MetadataBackupService
                 libraryBytes,
                 settingsBytes,
                 JsonSerializer.SerializeToUtf8Bytes(manifest, ManifestJsonOptions),
-                archiveCapture.Data, indexBytes,
+                archiveCapture.Data, indexBytes, itch.Payload, local.Payload,
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -577,7 +592,7 @@ public sealed partial class MetadataBackupService
         byte[] libraryBytes,
         byte[] settingsBytes,
         byte[] manifestBytes,
-        GogArchiveBackupData? data, byte[]? indexBytes,
+        GogArchiveBackupData? data, byte[]? indexBytes, byte[]? itch, byte[]? local,
         CancellationToken cancellationToken)
     {
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
@@ -591,6 +606,8 @@ public sealed partial class MetadataBackupService
             foreach (var file in data.Files)
                 await WriteEntryAsync(archive, ArchiveFilePrefix + file.Path, file.Bytes, cancellationToken).ConfigureAwait(false);
         }
+        if (itch != null) await WriteEntryAsync(archive, ItchSectionName, itch, cancellationToken).ConfigureAwait(false);
+        if (local != null) await WriteEntryAsync(archive, LocalSectionName, local, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task WriteEntryAsync(
@@ -738,11 +755,16 @@ public sealed partial class MetadataBackupService
         public string SettingsSha256 { get; init; } = string.Empty;
         public MetadataArchiveBackupStatus ArchiveStatus { get; init; }
         public string? ArchiveIndexSha256 { get; init; }
+        public MetadataArchiveBackupStatus? ItchStatus { get; init; }
+        public string? ItchSha256 { get; init; }
+        public MetadataArchiveBackupStatus? LocalStatus { get; init; }
+        public string? LocalSha256 { get; init; }
     }
 
     private sealed record ValidatedBackup(
         MetadataBackupManifest Manifest,
-        MetadataBackupContent? Content, MetadataArchiveBackupInfo ArchiveInfo, GogArchiveBackupData? ArchiveData);
+        MetadataBackupContent? Content, MetadataArchiveBackupInfo ArchiveInfo, GogArchiveBackupData? ArchiveData,
+        ProviderArchiveCapture Itch, ProviderArchiveCapture Local);
 }
 
-internal enum MetadataBackupCheckpoint { BeforeFileSync, BeforePublish, BeforeDirectorySync }
+internal enum MetadataBackupCheckpoint { BeforeFileSync, BeforePublish, BeforeDirectorySync, BeforeArchiveManifestPublish, AfterArchiveManifestPublish }

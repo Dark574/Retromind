@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
@@ -20,6 +21,7 @@ public sealed record MetadataBackupRow(
     string? DetailText)
 {
     public bool IsValid => Backup.IsValid;
+    public string Summary => MetadataBackupViewModel.DescribeBackup(Backup);
 }
 
 public enum MetadataRestoreMode
@@ -34,6 +36,7 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
 {
     private readonly MetadataBackupService _backupService;
     private readonly Func<MetadataBackupReason, Task<MetadataBackupInfo>>? _createCurrentBackup;
+    internal Func<MetadataBackupReason, CancellationToken, Task<MetadataBackupInfo>>? CreateCancellableBackup { get; set; }
     private readonly Func<MetadataBackupInfo, MetadataRestoreMode, Task>? _restoreBackup;
     private readonly bool _createsSafetyBackupBeforeRestore;
     private readonly string? _archiveOnlyId;
@@ -44,6 +47,7 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(SelectedBackupDetail))]
     [NotifyPropertyChangedFor(nameof(SelectedArchiveStatus))]
     [NotifyCanExecuteChangedFor(nameof(PreviewArchiveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PreviewCombinedCommand))]
     private MetadataBackupRow? _selectedBackup;
 
     [ObservableProperty]
@@ -54,6 +58,8 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(PreviewArchiveCommand))]
     [NotifyCanExecuteChangedFor(nameof(ApplyArchiveCommand))]
     [NotifyCanExecuteChangedFor(nameof(SelectMissingArchiveEntriesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PreviewCombinedCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SelectAllAreasCommand))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -80,9 +86,9 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
     public string EmptyText => IsArchiveOnly ? T("GogArchive.Recovery.NoMatchingBackup", "No backup for this archive is available.") :
         T("MetadataBackup.Empty", "No metadata backups exist yet.");
     public string CreateText => T("MetadataBackup.Create", "Create backup now");
-    public string RestoreText => T("MetadataBackup.Restore", "Restore");
-    public string RestoreModeLabel => T("MetadataBackup.RestoreMode", "Restore");
-    public string DeleteText => T("MetadataBackup.Delete", "Delete");
+    public string RestoreText => T("MetadataBackup.RestoreAction", "Restore …");
+    public string RestoreModeLabel => T("MetadataBackup.Scope", "Scope");
+    public string DeleteText => T("MetadataBackup.DeleteAction", "Delete backup …");
     public string CloseText => T("Button_Close", "Close");
     public bool HasStatusText => !string.IsNullOrWhiteSpace(StatusText);
     public bool HasBackups => Backups.Count > 0;
@@ -125,7 +131,7 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
         CreateBackupCommand = new AsyncRelayCommand(CreateBackupAsync, () => !IsArchiveOnly && !IsBusy && _createCurrentBackup != null);
         RestoreBackupCommand = new AsyncRelayCommand(
             RestoreSelectedBackupAsync,
-            () => !IsBusy && _restoreBackup != null && SelectedBackup?.IsValid == true);
+            () => !IsBusy && _restoreBackup != null && SelectedBackup?.IsValid == true && (!IsCombinedMode || CanRestoreCombined));
         DeleteBackupCommand = new AsyncRelayCommand(
             DeleteSelectedBackupAsync,
             () => !IsArchiveOnly && !IsBusy && SelectedBackup != null && _createCurrentBackup != null);
@@ -133,29 +139,47 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
         PreviewArchiveCommand = new AsyncRelayCommand(PreviewArchiveAsync, CanPreviewArchive);
         ApplyArchiveCommand = new AsyncRelayCommand(ApplyArchiveAsync, CanApplyArchive);
         SelectMissingArchiveEntriesCommand = new RelayCommand(SelectMissingArchiveEntries, CanSelectArchiveEntries);
-        CancelArchiveCommand = new RelayCommand(CancelArchive, () => PreviewArchiveCommand.CanBeCanceled || ApplyArchiveCommand.CanBeCanceled);
+        CancelArchiveCommand = new RelayCommand(CancelArchive, () => PreviewArchiveCommand.CanBeCanceled || ApplyArchiveCommand.CanBeCanceled || PreviewCombinedCommand?.CanBeCanceled == true || CreateBackupCommand.CanBeCanceled);
         PreviewArchiveCommand.PropertyChanged += (_, _) => CancelArchiveCommand.NotifyCanExecuteChanged();
         ApplyArchiveCommand.PropertyChanged += (_, _) => CancelArchiveCommand.NotifyCanExecuteChanged();
+        PreviewCombinedCommand = new AsyncRelayCommand(PreviewCombinedAsync, () => !IsBusy && IsCombinedMode &&
+            SelectedBackup?.IsValid == true && SelectedAreas != MetadataRestoreAreas.None);
+        PreviewCombinedCommand.PropertyChanged += (_, _) => CancelArchiveCommand.NotifyCanExecuteChanged();
+        CreateBackupCommand.PropertyChanged += (_, _) => CancelArchiveCommand.NotifyCanExecuteChanged();
+        SelectAllAreasCommand = new RelayCommand(SelectAllAreas, () => !IsBusy && Areas.Any(area => area.Available));
         Backups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasBackups));
     }
 
     public async Task LoadAsync()
     {
         await RunBusyAsync(() => ReloadCoreAsync(SelectedBackup?.Backup.FilePath), clearStatus: false);
+        if (IsCombinedMode && _backupService.HasInterruptedRestore)
+            StatusText = T("MetadataBackup.InterruptedAreas", "A previous metadata restore was interrupted. Open metadata backups and review the current archive state before continuing.");
         if (IsArchiveOnly && PreviewArchiveCommand.CanExecute(null))
             await PreviewArchiveCommand.ExecuteAsync(null);
     }
 
-    private async Task CreateBackupAsync()
+    private async Task CreateBackupAsync(CancellationToken ct)
     {
         if (_createCurrentBackup == null)
             return;
 
         await RunBusyAsync(async () =>
         {
-            var created = await _createCurrentBackup(MetadataBackupReason.Manual);
+            MetadataBackupInfo created;
+            try
+            {
+                created = CreateCancellableBackup != null ? await CreateCancellableBackup(MetadataBackupReason.Manual, ct) :
+                    await _createCurrentBackup(MetadataBackupReason.Manual);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                await ReloadCoreAsync(SelectedBackup?.Backup.FilePath);
+                StatusText = T("MetadataBackup.CreationCancelled", "Backup creation was cancelled."); return;
+            }
             await ReloadCoreAsync(created.FilePath);
-            StatusText = T("MetadataBackup.CreatedSuccess", "The metadata backup was created successfully.");
+            StatusText = created.IsComplete ? T("MetadataBackup.CreatedSuccess", "The metadata backup was created successfully.") :
+                T("MetadataBackup.PartialCreated", "The backup was created. Review the areas that could not be saved.");
         });
     }
 
@@ -165,6 +189,11 @@ public sealed partial class MetadataBackupViewModel : ViewModelBase
         if (selected?.IsValid != true || _restoreBackup == null)
             return;
 
+        if (IsCombinedMode)
+        {
+            await RestoreCombinedAsync();
+            return;
+        }
         var format = SelectedRestoreMode.Value == MetadataRestoreMode.LibraryOnly
             ? T(
                 "MetadataBackup.RestoreLibraryConfirmFormat",

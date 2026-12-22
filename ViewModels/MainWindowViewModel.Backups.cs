@@ -30,6 +30,24 @@ public partial class MainWindowViewModel
         }
     }
 
+    private async Task RestoreCombinedMetadataAsync(MetadataRestoreReview review, System.Collections.Generic.IReadOnlyCollection<string> gogChoices)
+    {
+        if (HasStoreActivity) throw new InvalidOperationException(Resources.DownloadStrings.ExitBusy);
+        _closingDownloads = true;
+        OpenGameArchiveCommand.NotifyCanExecuteChanged();
+        await _downloads.StopAsync();
+        try
+        {
+            await _metadataBackups.RestoreCombinedAsync(review, gogChoices);
+            _audioService.StopMusic();
+        }
+        catch
+        {
+            ResumeDownloadsAfterCancelledClose();
+            throw;
+        }
+    }
+
     private async Task<bool> OpenMetadataBackupsAsync(Window owner)
     {
         var viewModel = new MetadataBackupViewModel(
@@ -37,7 +55,11 @@ public partial class MainWindowViewModel
             _metadataBackups.CreateBackupAsync,
             RestoreMetadataBackupAsync,
             _metadataBackups.ShouldCreateAutomaticBackup(MetadataBackupReason.BeforeRestore),
-            () => _settingsService.HasLoadFailure ? null : _currentSettings.Downloads);
+            () => _settingsService.HasLoadFailure ? null : _currentSettings.Downloads)
+        {
+            CombinedRestore = RestoreCombinedMetadataAsync,
+            CreateCancellableBackup = _metadataBackups.CreateBackupAsync
+        };
         var dialog = new MetadataBackupView { DataContext = viewModel };
         return await dialog.ShowDialog<bool>(owner);
     }
@@ -48,6 +70,8 @@ public partial class MainWindowViewModel
             return;
 
         _startupMetadataBackupAttempted = true;
+        if (new MetadataRestoreTransaction(Retromind.Helpers.AppPaths.DataRoot).HasInterruptedAreas && CurrentWindow is { } reviewOwner)
+            await ShowInfoDialog(reviewOwner, T("MetadataBackup.InterruptedAreas", "A previous metadata restore was interrupted. Open metadata backups and review the current archive state before continuing."));
         if (!_metadataBackups.ShouldCreateAutomaticBackup(MetadataBackupReason.OnStartup))
             return;
 

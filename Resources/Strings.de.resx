@@ -1526,7 +1526,7 @@ Möglicherweise wurde das Programm nicht korrekt gestartet.</value>
     <data name="MetadataBackup.RetentionHint" xml:space="preserve"><value>Die zehn neuesten gültigen automatischen Start-, Massenänderungs- und Massen-Scraping-Backups bleiben erhalten. Ungültige Archive zählen nicht zu diesem Limit. Manuelle, Vor-Wiederherstellungs- und ungültige Backups bleiben erhalten, bis du sie löschst.</value></data>
     <data name="MetadataBackup.Manage" xml:space="preserve"><value>Backups verwalten...</value></data>
     <data name="MetadataBackup.Title" xml:space="preserve"><value>Metadaten-Backups</value></data>
-    <data name="MetadataBackup.Description" xml:space="preserve"><value>Backups enthalten Bibliothek, Einstellungen und verfügbare GOG-Archivmetadaten. Installer- und Mediendateien sind ausgenommen.</value></data>
+    <data name="MetadataBackup.Description" xml:space="preserve"><value>Backups enthalten Bibliothek, Einstellungen und verfügbare Archivmetadaten von GOG, itch.io und Lokal. Installer, installierte Spiele und Mediendateien bleiben außen vor.</value></data>
     <data name="MetadataBackup.Created" xml:space="preserve"><value>Erstellt</value></data>
     <data name="MetadataBackup.Reason" xml:space="preserve"><value>Grund</value></data>
     <data name="MetadataBackup.Version" xml:space="preserve"><value>Version</value></data>
@@ -5870,4 +5870,47 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   <data name="GameArchive.ItchCleanup.Pending" xml:space="preserve"><value>Dieses Paket wartet auf die sichere Entfernung.</value></data>
   <data name="GameArchive.ItchCleanup.Unclear" xml:space="preserve"><value>Diese Versionen bleiben erhalten, weil die Versionsreihenfolge nicht eindeutig nachgewiesen werden kann.</value></data>
   <data name="GameArchive.ItchCleanup.Title" xml:space="preserve"><value>itch.io-Archivpakete</value></data>
+
+  <data name="MetadataBackup.RestoreAction" xml:space="preserve"><value>Wiederherstellen …</value></data>
+  <data name="MetadataBackup.Scope" xml:space="preserve"><value>Umfang</value></data>
+  <data name="MetadataBackup.DeleteAction" xml:space="preserve"><value>Backup löschen …</value></data>
+  <data name="MetadataBackup.Preview" xml:space="preserve"><value>Vorschau …</value></data>
+  <data name="MetadataBackup.AllAreas" xml:space="preserve"><value>Alle verfügbaren Bereiche</value></data>
+  <data name="MetadataBackup.Details" xml:space="preserve"><value>Details</value></data>
+  <data name="MetadataBackup.Status" xml:space="preserve"><value>Status / Bereiche</value></data>
+  <data name="MetadataBackup.Area.Library" xml:space="preserve"><value>Bibliothek</value></data>
+  <data name="MetadataBackup.Area.Settings" xml:space="preserve"><value>Einstellungen</value></data>
+  <data name="MetadataBackup.Area.Local" xml:space="preserve"><value>Lokal</value></data>
+  <data name="MetadataBackup.Complete" xml:space="preserve"><value>Vollständig</value></data>
+  <data name="MetadataBackup.OlderFormat" xml:space="preserve"><value>Älteres Format</value></data>
+  <data name="MetadataBackup.Partial" xml:space="preserve"><value>Teilweise</value></data>
+  <data name="MetadataBackup.PartialCreated" xml:space="preserve"><value>Backup erstellt. Prüfe, welche Bereiche nicht gesichert werden konnten.</value></data>
+  <data name="MetadataBackup.LibraryItems" xml:space="preserve"><value>Bibliothek · {0} Einträge</value></data>
+  <data name="MetadataBackup.SettingsRestoreNotice" xml:space="preserve"><value>Einstellungen · Archivverbindungen bleiben erhalten. Automatische Bereinigungszustimmungen werden widerrufen.</value></data>
+  <data name="MetadataBackup.GogCounts" xml:space="preserve"><value>{0} wiederherstellbar · {1} unverändert · {2} geschützt oder in Konflikt</value></data>
+  <data name="MetadataBackup.ItchRestoreNotice" xml:space="preserve"><value>Bei der Wiederherstellung der itch.io-Metadaten wird die aktuelle Zustimmung zur automatischen Bereinigung widerrufen.</value></data>
+  <data name="MetadataBackup.SelectAvailable" xml:space="preserve"><value>Passe die Auswahl auf die derzeit wiederherstellbaren Bereiche an.</value></data>
+  <data name="MetadataBackup.RestoreScopeConfirm" xml:space="preserve"><value>Die ausgewählten Bereiche aus dem Backup vom {0} wiederherstellen?</value></data>
+  <data name="MetadataBackup.RestoreMetadataOnly" xml:space="preserve"><value>Es werden Metadaten wiederhergestellt. Installer und installierte Spiele bleiben erhalten. Fehlende und widersprüchliche Dateien bleiben geschützt.</value></data>
+  <data name="MetadataBackup.RestoreApprovals" xml:space="preserve"><value>Betroffene Zustimmungen zur automatischen Bereinigung werden widerrufen.</value></data>
+  <data name="MetadataBackup.ProviderRestore.Identical" xml:space="preserve"><value>Unverändert</value></data>
+  <data name="MetadataBackup.ProviderRestore.Recoverable" xml:space="preserve"><value>Wiederherstellbar</value></data>
+  <data name="MetadataBackup.ProviderRestore.MissingFile" xml:space="preserve"><value>Datei fehlt</value></data>
+  <data name="MetadataBackup.ProviderRestore.Conflict" xml:space="preserve"><value>Konflikt</value></data>
+  <data name="MetadataBackup.ProviderRestore.Protected" xml:space="preserve"><value>Geschützt</value></data>
+  <data name="MetadataBackup.RebuildManifest" xml:space="preserve"><value>Fehlendes oder beschädigtes Manifest aus bestätigten Registrierungen rekonstruieren. Ein beschädigtes Original wird aufbewahrt.</value></data>
+  <data name="MetadataBackup.AreaStatus.Legacy" xml:space="preserve"><value>Nicht enthalten</value></data>
+  <data name="MetadataBackup.AreaStatus.NotConfigured" xml:space="preserve"><value>Nicht eingerichtet</value></data>
+  <data name="MetadataBackup.AreaStatus.Complete" xml:space="preserve"><value>Gesichert</value></data>
+  <data name="MetadataBackup.AreaStatus.VolumeMissing" xml:space="preserve"><value>Medium nicht verfügbar</value></data>
+  <data name="MetadataBackup.AreaStatus.Unconfirmed" xml:space="preserve"><value>Medium unbestätigt</value></data>
+  <data name="MetadataBackup.AreaStatus.VolumeDifferent" xml:space="preserve"><value>Anderes Medium</value></data>
+  <data name="MetadataBackup.AreaStatus.Partial" xml:space="preserve"><value>Teilweise gesichert</value></data>
+  <data name="MetadataBackup.AreaStatus.Failed" xml:space="preserve"><value>Fehlerhaft</value></data>
+  <data name="MetadataBackup.AreaStatus.Empty" xml:space="preserve"><value>Leer · gesichert</value></data>
+  <data name="MetadataBackup.PreviewDate" xml:space="preserve"><value>Backup vom {0}</value></data>
+  <data name="MetadataBackup.Ready" xml:space="preserve"><value>Bereit</value></data>
+  <data name="MetadataBackup.PackageCount" xml:space="preserve"><value>{0} Pakete</value></data>
+  <data name="MetadataBackup.InterruptedAreas" xml:space="preserve"><value>Eine frühere Metadatenwiederherstellung wurde unterbrochen. Prüfe den aktuellen Archivbestand in der Wiederherstellungsvorschau, bevor du fortfährst.</value></data>
+  <data name="MetadataBackup.CreationCancelled" xml:space="preserve"><value>Die Backup-Erstellung wurde abgebrochen.</value></data>
 </root>

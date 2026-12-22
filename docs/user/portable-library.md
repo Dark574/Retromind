@@ -20,26 +20,33 @@ See the [sample settings file](https://github.com/Dark574/Retromind/blob/main/ap
 
 ## Metadata backups
 
-Retromind can create versioned ZIP backups under `Backups/` next to the AppImage. Each archive contains
-`retromind_tree.json`, `app_settings.json`, and a checksum-protected manifest. Open
-**Settings -> Misc -> Metadata backups** to create, restore, or delete backups.
+Retromind creates versioned ZIP backups under `Backups/` next to the AppImage. Open
+**Settings → Misc → Metadata backups** and choose **Create backup now**. Each archive contains the library,
+settings and available GOG, itch.io and local archive metadata, including package registrations, versions,
+checksums and game associations. The list identifies complete, partial and older-format backups. A disconnected
+archive medium can result in a partial backup while the connected areas are saved. An empty configured archive
+is recorded separately from an unavailable one.
 
 Automatic backups can be enabled globally and configured separately for application startup, accepted bulk
-metadata edits, bulk scraping, and backup restore. Startup backups are disabled by default; the other three
+metadata edits, bulk scraping and backup restore. Startup backups are disabled by default; the other three
 triggers are enabled by default. Manual backups remain available when automatic backups are disabled. The ten
-newest valid startup, bulk-edit, and bulk-scrape backups are retained together. Damaged archives are marked
-invalid and neither count toward this limit nor get deleted automatically. Manual backups and pre-restore safety
-backups are never removed automatically. After a restore, Retromind closes so the preceding in-memory state
-cannot overwrite the restored files.
+newest valid startup, bulk-edit and bulk-scrape backups are retained together, plus the latest complete backup
+for each archive identity (or the latest usable partial backup if there is no complete backup). Damaged backups
+remain visible. Manual backups and pre-restore safety backups are retained until explicitly deleted.
 
-Restore defaults to **Library only**, which keeps the target system's emulator profiles, runner paths,
-scraper configuration, UI preferences, and parental-control password. **Library and settings** restores the
-complete archived application configuration as well. Item protection flags belong to the library and are
-therefore restored in either mode.
+Select a backup and choose the desired recovery scope. **Preview …** shows which metadata can be restored,
+which entries are unchanged or protected, and which archives or files are unavailable. You can select one or
+several of Library, Settings, GOG, itch.io and Local. Older backups remain readable; archive areas absent from
+an earlier format cannot be selected. A fresh preview is required if the reviewed state changes. Restore adds
+recoverable archive metadata while preserving newer conflicting registrations. Automatic removal approvals
+cannot be restored from an old backup. Retromind revokes the affected approvals before restoring metadata and
+retains existing confirmed archive connections. Missing installers remain missing; installed games are preserved.
+After a successful restore, Retromind closes so the preceding in-memory state cannot overwrite the restored files.
 
-Metadata backups intentionally exclude `Library/`, games, artwork, videos, music, manuals, themes, portable
-`Home/` data, external save files, and credentials stored in the host secret service. They are quick rollback
-points, not a replacement for copying the complete portable Retromind directory to another drive.
+Metadata backups exclude installer files, installed games, `Library/` assets, media, themes, portable `Home/`
+data, external saves, credentials, transfer queues and executable deletion decisions. Keep a separate copy of
+actual games and their archive volumes for content recovery. On another computer confirm the archive medium
+and enter the provider credentials again.
 
 ## AppImage portable HOME and XDG
 

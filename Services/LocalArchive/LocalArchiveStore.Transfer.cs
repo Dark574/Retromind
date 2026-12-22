@@ -20,7 +20,7 @@ namespace Retromind.Services.LocalArchive;
 
 internal sealed partial class LocalArchiveStore
 {
-    private const string TransferJournalName = "transfer.json";
+    internal const string TransferJournalName = "transfer.json";
     private const int MaxTransferJournalBytes = 8 * 1024 * 1024;
     private static readonly JsonSerializerOptions TransferJson = new(Json)
     {

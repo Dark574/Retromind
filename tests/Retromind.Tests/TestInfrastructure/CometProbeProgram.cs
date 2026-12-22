@@ -46,6 +46,10 @@ internal static class CometProbeProgram
                     using (new EnvironmentVariableScope(("APPIMAGE", Path.Combine(args[1], "Retromind.AppImage"))))
                         return GogArchiveVolume.Confirm(new Retromind.Models.DownloadSettings { GogArchiveDirectory = args[2] })
                             .GogArchiveIdentity != null ? 0 : 1;
+                case "--metadata-pair-restore-probe":
+                    return await Services.MetadataRestoreTransactionTests.RunPairRestoreProbeAsync(args[1], args[2]);
+                case "--provider-metadata-restore-probe":
+                    return await Services.MetadataProviderBackupTests.RunRestoreProbeAsync(args[1], args[2], args[3]);
                 case "--gog-archive-metadata-backup-probe":
                 case "--gog-archive-metadata-restore-probe":
                     return await GogArchiveBackupFailureTests.RunProbeAsync(args);
