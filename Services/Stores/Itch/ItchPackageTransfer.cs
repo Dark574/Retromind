@@ -240,6 +240,15 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
     {
         var path = Path.Combine(workspace.Path, "package");
         var identityPath = Path.Combine(workspace.Path, "partial.json");
+        void VerifyCheckedOffer(PartialIdentity? identity, long? length)
+        {
+            if (plan.Archive?.SourceValidator is { } pinned)
+            {
+                if (identity != pinned) throw new ItchException(ItchFailure.ArchiveChanged);
+            }
+            else if (plan.Archive?.Update?.Offer is { Build: null, Metadata.CatalogLength: { } size } && length != size)
+                throw new ItchException(ItchFailure.ArchiveChanged);
+        }
         try
         {
             var address = ArtifactAddress(plan.UploadId ?? throw new ItchException(ItchFailure.DownloadDenied), plan.BuildId, downloadKey);
@@ -249,6 +258,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
             var expected = GetFullLength(initial);
 
             var observed = GetIdentity(initial, expected, external);
+            VerifyCheckedOffer(observed, expected);
             var prior = ReadRecord<PartialIdentity>(workspace, identityPath);
             var priorFile = StoreDirectoryDeletionHelper.ReadRegularChild(workspace, path, singleLink: true);
             using var file = LinuxFileSystemHelper.OpenRegularFile(path,
@@ -291,6 +301,7 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
                                 replacement = await OpenAsync(address, credential, null, null, ct, external).ConfigureAwait(false);
                                 expected = GetFullLength(replacement);
                                 observed = GetIdentity(replacement, expected, external);
+                                VerifyCheckedOffer(observed, expected);
                             }
                         }
                     }

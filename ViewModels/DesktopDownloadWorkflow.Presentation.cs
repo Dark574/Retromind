@@ -181,7 +181,8 @@ internal sealed partial class DesktopDownloadWorkflow
             InstallOfflineAdditional is { } additional ? (store, key) => additional(dialog, store, key) : null);
         ApplyLocalCheck(model, showLocalCheck);
         model.ConfigureArchiveUpdates(StartArchiveUpdates, () => _archiveUpdateCancellation?.Cancel());
-        model.ConfigureItchUpdates(itch?.UpdateProvider, StartItchArchiveUpdates, () => _itchArchiveUpdateCancellation?.Cancel());
+        model.ItchArchiveChanged = OnItchArchiveChanged;
+        model.ConfigureItchUpdates(itch?.UpdateProvider, StartItchArchiveUpdates, () => _itchArchiveUpdateCancellation?.Cancel(), StartItchArchiveUpdates, StartDetectedItchUpdate);
         model.SetArchiveUpdateProgress(_archiveUpdateCancellation != null || _itchArchiveUpdateCancellation != null,
             _archiveUpdateCancellation != null || _itchArchiveUpdateText.Length == 0 ? _archiveUpdateText : _itchArchiveUpdateText,
             itch: _itchArchiveUpdateCancellation != null);
@@ -335,9 +336,13 @@ internal sealed partial class DesktopDownloadWorkflow
             fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
             fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
             fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
+            fields.Remove(CustomFieldKeyHelper.StoreItchArchivedUpdate);
+            fields.Remove(CustomFieldKeyHelper.StoreItchOfferedBuild);
+            fields.Remove(CustomFieldKeyHelper.StoreItchUpdateContext);
             item.CustomFields = fields;
             workspace.MarkLibraryDirtyAndSaveSoon();
             workspace.RefreshActions();
+            OnItchArchiveChanged(ItchUpdateTarget.Capture(item)?.Installation.StoreGameId);
             return;
         }
 

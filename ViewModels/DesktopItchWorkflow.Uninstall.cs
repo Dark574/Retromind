@@ -299,6 +299,9 @@ internal sealed partial class DesktopItchWorkflow
         fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
+        fields.Remove(CustomFieldKeyHelper.StoreItchArchivedUpdate);
+        fields.Remove(CustomFieldKeyHelper.StoreItchOfferedBuild);
+        fields.Remove(CustomFieldKeyHelper.StoreItchUpdateContext);
         item.CustomFields = fields;
     }
 

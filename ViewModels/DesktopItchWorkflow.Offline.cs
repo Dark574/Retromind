@@ -29,7 +29,9 @@ internal sealed partial class DesktopItchWorkflow
     private static string ArchiveEntryText(ItchArchiveStore.Entry entry)
     {
         var receipt = entry.Receipt;
-        var version = GameArchiveStrings.FormatItchVersion(entry.ManualVersion, entry.ProviderVersion, entry.DisplayBuild);
+        var version = receipt.Origin == ItchArchiveOrigin.Wharf
+            ? GameArchiveStrings.FormatItchOfferVersion(entry.ManualVersion ?? entry.ProviderVersion, entry.DisplayBuild)
+            : GameArchiveStrings.FormatItchVersion(entry.ManualVersion, entry.ProviderVersion, entry.DisplayBuild);
         var available = entry.Available
             ? T("Itch.Archive.Available", "Available locally")
             : T("Itch.Archive.Unavailable", "Missing or changed");
@@ -38,7 +40,8 @@ internal sealed partial class DesktopItchWorkflow
     }
 
     private async Task<(bool Proceed, ItchArchiveStore.Entry? Entry)> ChooseArchivedSourceAsync(Window owner, string product,
-        Func<ItchArchiveStore.Entry, bool>? compatible = null, bool allowOnline = true, bool allowLocalReplacement = false)
+        Func<ItchArchiveStore.Entry, bool>? compatible = null, bool allowOnline = true, bool allowLocalReplacement = false,
+        Func<IReadOnlyList<ItchArchiveStore.Entry>, ItchArchiveStore.Entry?>? preferred = null)
     {
         var settings = Workspace.Settings.Downloads;
         if (settings.ItchArchiveIdentity == null)
@@ -65,8 +68,10 @@ internal sealed partial class DesktopItchWorkflow
             choices.Add(new(null, T("Itch.Archive.UseOnline", "Look up packages on itch.io")));
         else if (allowLocalReplacement)
             choices.Add(new(null, T("Itch.Install.LocalPackage", "Install local package…")));
+        var recommended = preferred?.Invoke(entries);
         var selected = await ItchChoiceDialog.ChooseAsync(owner, T("Itch.Install.ChoosePackage", "Select an itch.io package"),
-            choices, T("Itch.Archive.Continue", "Continue"), choices.FirstOrDefault(choice => choice.Available));
+            choices, T("Itch.Archive.Continue", "Continue"), choices.FirstOrDefault(choice => choice.Available && recommended != null && choice.Value == recommended) ??
+            choices.FirstOrDefault(choice => choice.Available));
         return (selected != null, selected?.Value);
     }
 

@@ -270,6 +270,10 @@ public partial class GogArchiveInventoryView : Window
                 new MenuItem { Header = GameArchiveStrings.InstallItch, Command = model.InstallItchArchive },
                 new MenuItem { Header = GameArchiveStrings.SearchItchProductUpdates, Command = model.CheckItchProductUpdates, CommandParameter = product,
                     IsVisible = product.Key.Source == GameArchiveSource.Itch },
+                new MenuItem { Header = GameArchiveStrings.DownloadItchProductUpdates, Command = model.DownloadItchProductUpdates, CommandParameter = product,
+                    IsVisible = product.Key.Source == GameArchiveSource.Itch },
+                new MenuItem { Header = GameArchiveStrings.DownloadDetectedItchUpdate, Command = model.DownloadDetectedItchUpdate, CommandParameter = product,
+                    IsVisible = product.Key.Source == GameArchiveSource.Itch },
                 new MenuItem { Header = GogArchiveStrings.OpenArchiveFolder, Command = model.OpenItchArchiveFolder }
             }
         };

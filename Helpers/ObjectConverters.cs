@@ -144,6 +144,14 @@ public static class ObjectConverters
                    item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreUpdateAvailable) == "true";
         });
 
+    public static readonly IValueConverter StoreUpdateBadgeTooltip =
+        new FuncValueConverter<MediaItem?, string>(item =>
+            item != null && ItchUpdateTarget.Capture(item) != null && item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchArchivedUpdate) == "true"
+                ? Strings.ResourceManager.GetString("Itch.Update.ArchivedAvailable", Strings.Culture) ?? "Update in archive, ready to install"
+                : item != null && ItchUpdateTarget.Capture(item) != null
+                    ? Strings.ResourceManager.GetString("Itch.Update.DownloadRequired", Strings.Culture) ?? "Update available, download required"
+                    : Strings.ResourceManager.GetString("Store.Update.BadgeTooltip", Strings.Culture) ?? "Game update available");
+
     public static readonly IMultiValueConverter GogInstallationReadyBadgeVisible =
         new FuncMultiValueConverter<object?, bool>(values =>
         {

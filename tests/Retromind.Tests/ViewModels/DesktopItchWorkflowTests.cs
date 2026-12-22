@@ -418,6 +418,94 @@ public sealed class DesktopItchWorkflowTests
         Assert.NotNull(StoreInstallationReceipt.Read(jobTitle));
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public async Task F25_RealArchiveQueuePublishesOnceAndReusesSourceForLibraryInstallation(bool identical, bool alreadyRunning, bool pauseArchive)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("test.AppImage")), ("APPDIR", null));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var (store, downloadSettings, target) = ItchArchiveStoreTests.Configure(root);
+        var first = await ItchArchiveStoreTests.F24Publish(root, store, downloadSettings, target, "first", "old", 90, 5);
+        var path = identical ? Path.Combine(first.Directory.Path, Path.GetFileName(first.Receipt.PackagePath)) :
+            ItchArchiveStoreTests.CreateZip(root.CreateDirectory("source"), "new", "game.zip");
+        var bytes = File.ReadAllBytes(path);
+        var transfers = 0;
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var http = new HttpClient(new F25DownloadHandler(async ct =>
+        {
+            Interlocked.Increment(ref transfers);
+            requested.TrySetResult();
+            if (alreadyRunning) await release.Task.WaitAsync(ct);
+            return new(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+        }));
+        var upload = ItchArchiveStoreTests.F24Wharf(17, 10, 6);
+        var provider = ItchArchiveStoreTests.F24Provider(root, http, (_, _) =>
+            Task.FromResult(ItchArchiveStoreTests.F24Uploads(upload)));
+        var checks = new List<ItchArchiveCheck>();
+        long account = 0;
+        Guid session = default;
+        await store.CheckUpdatesAsync(downloadSettings, provider, "2", batch => checks.AddRange(batch.Checks), timeout.Token,
+            (id, current) => (account, session) = (id, current), prepareDownload: true);
+        var plan = Assert.Single(store.UpdatePlans(downloadSettings, target, provider.ArchiveAccountContext!, account, session, "2", checks, timeout.Token));
+        var node = new MediaNode("Library");
+        var workspace = CreateWorkspace(new() { Downloads = downloadSettings }, node);
+        var manager = new DownloadManagerService(root.GetPath("State", "downloads.json"), new RecordingErrorService(),
+            TimeProvider.System, itchDataRoot: root.RootPath);
+        var workflow = new DesktopItchWorkflow(workspace, provider, null, manager, new RecordingErrorService());
+        var item = DesktopItchWorkflow.CreateItem(new StoreGameRecord(StoreProviderIds.Itch, "2", "Test game", "Linux", null));
+        node.Items.Add(item);
+        var destination = Path.Combine(root.CreateDirectory("games"), "Game");
+        var installation = ItchDownloadPlan.Create(root.RootPath, new(account, session, ItchUpload.Parse(upload), "linux"), null, destination);
+        manager.Start(downloadSettings, (execution, ct) => execution.Job.Itch!.Archive?.Only == true
+            ? workflow.ExecuteArchiveAsync(execution, ct) : workflow.ExecuteInstallAsync(item, execution, ct));
+        try
+        {
+            if (!alreadyRunning) manager.ToggleQueuePause();
+            Assert.True(manager.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Installation,
+                platform: "linux", storeGameId: "2", itch: installation));
+            if (alreadyRunning) await requested.Task.WaitAsync(timeout.Token);
+            Assert.Equal(1, manager.EnqueueItchArchives([("2", "linux", plan)]));
+            Assert.Equal(0, manager.EnqueueItchArchives([("2", "linux", plan)]));
+            var archiveJob = manager.Snapshot().Single(row => row.Job.Kind == DownloadKind.OfflineInstaller).Job;
+            if (pauseArchive) Assert.True(manager.Change(archiveJob.Id, DownloadAction.Pause));
+            if (alreadyRunning) release.TrySetResult();
+            else
+            {
+                Assert.Equal(DownloadKind.OfflineInstaller, manager.Snapshot()[0].Job.Kind);
+                manager.ToggleQueuePause();
+            }
+            if (pauseArchive)
+            {
+                while (manager.Snapshot().Single(row => row.Job.ItemId == item.Id).Job.State != DownloadState.Completed)
+                    await Task.Delay(20, timeout.Token);
+                Assert.Equal(DownloadState.Paused, manager.Snapshot().Single(row => row.Job.Id == archiveJob.Id).Job.State);
+                Assert.Equal(ItchArchiveUpdateStatus.Current, store.CheckOrder(downloadSettings, plan.Archive!, timeout.Token).Status);
+                Assert.True(manager.Change(archiveJob.Id, DownloadAction.Resume));
+            }
+            while (manager.Snapshot().Any(row => row.Job.State is not (DownloadState.Completed or DownloadState.Failed)))
+                await Task.Delay(20, timeout.Token);
+            Assert.All(manager.Snapshot(), row => Assert.Equal(DownloadState.Completed, row.Job.State));
+            Assert.Equal(1, transfers);
+            Assert.Equal(identical ? 1 : 2, store.List(downloadSettings).Length);
+            Assert.Equal(ItchArchiveUpdateStatus.Current, store.CheckOrder(downloadSettings, plan.Archive!, timeout.Token).Status);
+            Assert.Equal(10, ItchUpdateTarget.Capture(item)!.ReadReceipt(root.RootPath)!.Build);
+            Assert.Single(node.Items);
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+    }
+
+    private sealed class F25DownloadHandler(Func<CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(cancellationToken);
+    }
+
     [Fact]
     public void ImportTargetResolvesTheDisplayedCategoryById()
     {

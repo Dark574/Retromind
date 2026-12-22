@@ -198,6 +198,30 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         if (manifest.Packages.Any(entry => entry.Generation == job.Id))
             throw new ItchException(ItchFailure.ArchiveChanged);
         var product = job.StoreGameId!;
+        if (order.SourceValidator is { } validator && validator != package.ArchiveEvidence?.Validator)
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        if (order.Update is { } check)
+        {
+            if (package.ArchiveEvidence is not { } actual || check.Offer is not { } offered ||
+                !ItchProvider.SameRevision(offered.Metadata, actual.Offer, offered.Build, job.Platform!) ||
+                offered.Validator != null && offered.Validator != actual.Validator)
+                throw new ItchException(ItchFailure.ArchiveChanged);
+            var variants = manifest.Packages.Where(candidate => candidate.ProductKey == product &&
+                candidate.UploadId == plan.UploadId && candidate.Platform == job.Platform && candidate.Origin == check.Variant.Origin)
+                .Select(candidate => new Entry(order.Target, candidate,
+                    ObserveAvailability(root, candidate, manifest.FileBindings?.GetValueOrDefault(candidate.Generation)) == Availability.Available)
+                    { Snapshot = manifest }).Where(entry => ItchArchiveVariant.From(entry) == check.Variant).ToArray();
+            var decision = ItchArchiveUpdate.Evaluate(check.Variant, variants, check);
+            if (decision.Status == ItchArchiveUpdateStatus.Current)
+            {
+                var covered = variants.FirstOrDefault(entry => entry.Available && entry.Receipt.Sha256 == package.Sha256 &&
+                    entry.Receipt.Length == package.Length && ItchArchiveUpdate.Compare(entry, offered).Status == ItchArchiveUpdateStatus.Current);
+                if (covered == null) throw new ItchException(ItchFailure.ArchiveChanged);
+                var (publication, _) = await VerifyPublishedSourceAsync(root, manifest, covered.Receipt, ct).ConfigureAwait(false);
+                return publication with { ManualVersion = VersionFor(manifest, covered.Receipt) };
+            }
+            if (!decision.CanDownload) throw new ItchException(ItchFailure.ArchiveChanged);
+        }
         var format = ItchPackageExtractor.Validate(input.Stream, ct);
         input.Stream.Position = 0;
         input.Verify();

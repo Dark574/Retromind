@@ -25,9 +25,9 @@ public sealed class ItchUpdateCheckTests
         """;
 
     [Theory]
-    [InlineData(44, (int)ItchUpdateState.Available)]
+    [InlineData(44, (int)ItchUpdateState.Unverified)]
     [InlineData(45, (int)ItchUpdateState.Current)]
-    [InlineData(46, (int)ItchUpdateState.DifferentBuild)]
+    [InlineData(46, (int)ItchUpdateState.Unverified)]
     public void WharfComparesOnlyTheInstalledUploadPlatformAndChannel(long installed, int expected)
     {
         var upload = Parse(Wharf);
@@ -51,8 +51,8 @@ public sealed class ItchUpdateCheckTests
         var receipt = old with { InstalledUpload = ItchInstalledUpload.Capture(upload, 4096, first) };
         Assert.Equal(ItchUpdateState.Unverified, ItchUpdateResult.Compare(old, upload).State);
         Assert.Equal(ItchUpdateState.Current, ItchUpdateResult.Compare(receipt, upload, first).State);
-        Assert.Equal(ItchUpdateState.Available, ItchUpdateResult.Compare(receipt, upload, first with { Validator = "etag-next" }).State);
-        Assert.Equal(ItchUpdateState.Available, ItchUpdateResult.Compare(receipt, upload, first with { Length = 5000 }).State);
+        Assert.Equal(ItchUpdateState.MetadataChanged, ItchUpdateResult.Compare(receipt, upload, first with { Validator = "etag-next" }).State);
+        Assert.Equal(ItchUpdateState.MetadataChanged, ItchUpdateResult.Compare(receipt, upload, first with { Length = 5000 }).State);
         Assert.Equal(ItchUpdateState.Unverified, ItchUpdateResult.Compare(receipt, upload, first with { Resource = "different-object" }).State);
         Assert.Equal(ItchUpdateState.MetadataChanged, ItchUpdateResult.Compare(receipt, upload with { Size = 5000 }).State);
         Assert.Equal(ItchUpdateState.MetadataChanged, ItchUpdateResult.Compare(receipt,
@@ -100,7 +100,7 @@ public sealed class ItchUpdateCheckTests
         Assert.Equal(1, stopped);
         Assert.Equal(new long[] { 101, 102, 103, 104 }, calls);
         Assert.Equal([(2, 8, null), (2, 8, 101L), (5, 8, 102L), (6, 8, 103L), (7, 8, 104L), (8, 8, null)], progress);
-        Assert.Equal(new[] { ItchUpdateState.Current, ItchUpdateState.Available, ItchUpdateState.UploadUnavailable,
+        Assert.Equal(new[] { ItchUpdateState.Current, ItchUpdateState.Unverified, ItchUpdateState.UploadUnavailable,
             ItchUpdateState.ManualPackage, ItchUpdateState.ExternalPackage, ItchUpdateState.UploadUnavailable,
             ItchUpdateState.AccessDenied, ItchUpdateState.Failed }, targets.Select(target => result[target].State));
         Assert.Equal(Revision, targets[1].ReadReceipt(root.RootPath)?.Sha256);
@@ -133,7 +133,7 @@ public sealed class ItchUpdateCheckTests
     }
 
     [Theory]
-    [InlineData("changed", (int)ItchUpdateState.Available)]
+    [InlineData("changed", (int)ItchUpdateState.MetadataChanged)]
     [InlineData("weak", (int)ItchUpdateState.Unverified)]
     [InlineData("full-response", (int)ItchUpdateState.Unverified)]
     [InlineData("bad-range", (int)ItchUpdateState.Unverified)]

@@ -46,7 +46,8 @@ internal sealed partial class DesktopItchWorkflow
             var accountRevision = provider?.AccountRevision;
             if (archived == null)
             {
-                var source = await ChooseArchivedSourceAsync(owner, target.Installation.StoreGameId, entry => CanReplaceFromArchive(previous, entry.Receipt, entry.Association.GameId), GameId(item) != null, allowLocalReplacement: true);
+                var source = await ChooseArchivedSourceAsync(owner, target.Installation.StoreGameId, entry => CanReplaceFromArchive(previous, entry.Receipt, entry.Association.GameId), GameId(item) != null, allowLocalReplacement: true,
+                    preferred: entries => ItchUpdateResult.PreferredArchivedUpdate(previous, entries));
                 if (!source.Proceed)
                     return false;
                 archived = source.Entry;
@@ -151,15 +152,19 @@ internal sealed partial class DesktopItchWorkflow
             await ShowInfoDialog(owner, T("Itch.Install.QueueUnavailable", "The installation could not be queued. Check the Download Manager for an existing order."));
             return false;
 
+            bool IsProvenNewer(ItchPackageSelection choice) => archived != null
+                ? ItchUpdateResult.IsArchivedUpdate(previous, archived)
+                : ItchUpdateResult.Compare(previous, choice.Upload).State == ItchUpdateState.Available;
+
             bool NeedsDowngradeConfirmation(ItchPackageSelection choice) => previous.Build is { } installed
-                ? choice.Upload.BuildId < installed : choice.Upload.Id != previous.Upload;
+                ? choice.Upload.BuildId != installed && !IsProvenNewer(choice) : choice.Upload.Id != previous.Upload;
 
             ItchDownloadPlan BuildPlan(ItchPackageSelection choice, bool confirmedOlder, ItchLocalPackageSource? source,
                 bool externalDownload)
             {
                 directory.Verify();
                 var replacement = new ItchReplacement(previous.Job, previous.Sha256, directory.Entry.Inode,
-                    previous.Upload, previous.Build, previous.InstalledUpload?.Channel, confirmedOlder);
+                    previous.Upload, previous.Build, previous.InstalledUpload?.Channel, confirmedOlder, ConfirmedNewer: IsProvenNewer(choice));
                 return ItchDownloadPlan.Create(dataRoot, choice, null, path, replacement: replacement,
                     storedReplacementPath: target.StoredPath) with
                     { LocalSource = source, ExternalDownload = externalDownload, ArchivedSource = archived?.Source };
@@ -287,6 +292,9 @@ internal sealed partial class DesktopItchWorkflow
         fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
         fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
+        fields.Remove(CustomFieldKeyHelper.StoreItchArchivedUpdate);
+        fields.Remove(CustomFieldKeyHelper.StoreItchOfferedBuild);
+        fields.Remove(CustomFieldKeyHelper.StoreItchUpdateContext);
         item.CustomFields = fields;
     }
 }

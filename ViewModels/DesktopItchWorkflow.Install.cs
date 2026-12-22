@@ -636,6 +636,39 @@ internal sealed partial class DesktopItchWorkflow
             var metadata = proof != null && proof.Sha256 == expected.Sha256 && proof.Length == expected.Length ? proof : expected;
             return (await OpenArchivedInputAsync(recovered, metadata), metadata with { DisplayVersion = recovered.ManualVersion, ArchiveGeneration = recovered.Receipt.Generation });
         }
+        if (operation.Plan.TechnicalSourceKey(operation.ProductKey, execution.Job.Platform!) != null &&
+            execution.Settings.ItchArchiveIdentity != null)
+        {
+            var store = archive ?? new ItchArchiveStore(AppPaths.DataRoot);
+            ItchArchiveStore.Entry[] candidates;
+            try
+            {
+                candidates = await Task.Run(() => store.FindSourceCandidates(execution.Settings, operation.ProductKey,
+                    execution.Job.Platform!, operation.Plan, ct), ct);
+            }
+            catch (ItchException) when (archive == null) { candidates = []; }
+            if (operation.Plan.BuildId == null && candidates.Length != 0 && operation.Plan.Archive?.SourceValidator == null)
+            {
+                // A classic upload can be replaced without a new upload ID.
+                // Reuse a provider package only with a fresh scoped validator.
+                var identity = provider == null ? null : await provider.ReadDownloadValidatorAsync(
+                    operation.GameId!.Value, operation.Plan, execution.Job.Platform!, ct);
+                candidates = candidates.Where(entry => identity != null &&
+                    (entry.Observation?.Evidence ?? entry.Receipt.Evidence).Validator == identity).ToArray();
+            }
+            if (candidates.FirstOrDefault() is { } available)
+            {
+                var (reusedInput, package) = await Task.Run(() => store.OpenSource(available.Source, available.ProductKey,
+                    available.Receipt.UploadId, available.Receipt.BuildId, available.Receipt.Platform, execution.Settings), ct);
+                try
+                {
+                    if (execution.Job.Itch?.Archive?.Only != true)
+                        await Task.Run(() => reusedInput.HashAsync(package, execution.Progress, ct), ct);
+                    return (reusedInput, package);
+                }
+                catch { reusedInput.Dispose(); throw; }
+            }
+        }
         var local = operation.Plan.LocalSource != null;
         ItchLocalPackage? downloaded = null;
         if (!local)
@@ -671,7 +704,39 @@ internal sealed partial class DesktopItchWorkflow
             if (!local && !await provider!.IsDownloadSessionCurrentAsync(operation.Plan, ct))
                 throw new ItchException(ItchFailure.AccountChanged);
             if (archive == null)
+            {
+                if (!local && downloads.PendingItchArchive(execution.Job, package) is { } order)
+                {
+                    var store = new ItchArchiveStore(AppPaths.DataRoot);
+                    try
+                    {
+                        if (order.Itch!.Archive!.Update == null ||
+                            await Task.Run(() => store.CheckOrder(execution.Settings, order.Itch.Archive, ct), ct) is { CanDownload: true })
+                        {
+                            var publication = await Task.Run(async () =>
+                            {
+                                using var sharedInput = ItchPackageFile.Open(work, "package", manual: true);
+                                input.Verify();
+                                if (input.Stamp != sharedInput.Stamp) throw new ItchException(ItchFailure.InvalidPackage);
+                                return await store.PublishAsync(order, sharedInput, package, execution.Settings, ct,
+                                    beforePublish: () =>
+                                    {
+                                        if (downloads.PendingItchArchive(execution.Job, package)?.Id != order.Id)
+                                            throw new ItchException(ItchFailure.ArchiveChanged);
+                                    });
+                            }, ct);
+                            package = package with { DisplayVersion = publication.ManualVersion, ArchiveGeneration = publication.Receipt.Generation };
+                            ArchiveChanged?.Invoke(publication.Receipt.ProductKey);
+                        }
+                    }
+                    catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException)
+                    {
+                        // The independent archive order remains queued if its medium or scope changed.
+                        input.Verify();
+                    }
+                }
                 return (input, package);
+            }
             var published = await Task.Run(() => archive.PublishAsync(execution.Job, input, package, execution.Settings, ct), ct);
             package = package with { DisplayVersion = published.ManualVersion, ArchiveGeneration = published.Receipt.Generation };
             await Task.Run(() => ItchPackageTransfer.WriteRecord(work, Path.Combine(work.Path, "package.json"), package, ItchPackageTransfer.MaxPackageRecordBytes), ct);

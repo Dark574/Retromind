@@ -45,8 +45,50 @@ internal sealed partial class ItchArchiveStore
         }
     }
 
+    internal ItchDownloadPlan[] UpdatePlans(DownloadSettings settings, ItchArchiveTarget target, string context,
+        long account, Guid session, string? product, IEnumerable<ItchArchiveCheck> checks, CancellationToken ct)
+    {
+        if (Current(settings) != target) throw new ItchException(ItchFailure.ArchiveChanged);
+        var saved = ReadUpdateChecks(settings, context);
+        var groups = ListProduct(settings, product, ct, includeAssociated: true).ToLookup(ItchArchiveVariant.From);
+        var plans = new List<ItchDownloadPlan>();
+        foreach (var check in checks.DistinctBy(check => check.Variant))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (check.Failure != null || check.Offer == null ||
+                !saved.TryGetValue(check.Variant, out var latest) || latest.StartedAt != check.StartedAt ||
+                latest.Failure != null || latest.SucceededAt != check.SucceededAt)
+                continue;
+            var entries = groups[check.Variant].ToArray();
+            if (!ItchArchiveUpdate.Evaluate(check.Variant, entries, latest).CanDownload) continue;
+            plans.Add(new(account, session, latest.Variant.Upload, latest.Offer!.Build, Guid.Empty, 0, 0, 0, null,
+                SharedStagingOnly: true, Archive: new(target, entries[0].Receipt.Title, latest.Offer.Metadata, Only: true, Update: latest)));
+        }
+        return plans.ToArray();
+    }
+
+    internal Entry[] FindSourceCandidates(DownloadSettings settings, string product, string platform, ItchDownloadPlan plan, CancellationToken ct)
+    {
+        if (plan.TechnicalSourceKey(product, platform) == null || settings.ItchArchiveIdentity == null) return [];
+        var offered = new ItchArchiveOnlineOffer(plan.BuildId, plan.SourceOffer!, plan.Archive?.SourceValidator);
+        return ListProduct(settings, product, ct).Where(entry => entry.Available && !entry.RemovalPending &&
+            entry.Receipt.UploadId == plan.UploadId && entry.Receipt.Platform == platform &&
+            entry.Receipt.Origin == (plan.BuildId == null ? ItchArchiveOrigin.Classic : ItchArchiveOrigin.Wharf) &&
+            entry.Receipt.Evidence.Offer.Channel == offered.Metadata.Channel &&
+            ItchArchiveUpdate.Compare(entry, offered).Status == ItchArchiveUpdateStatus.Current).ToArray();
+    }
+
+    internal ItchArchiveUpdate CheckOrder(DownloadSettings settings, ItchArchiveOrder order, CancellationToken ct)
+    {
+        Open(order.Target, settings);
+        var check = order.Update!;
+        var entries = ListProduct(settings, check.Variant.Product, ct, includeAssociated: true)
+            .Where(entry => ItchArchiveVariant.From(entry) == check.Variant).ToArray();
+        return ItchArchiveUpdate.Evaluate(check.Variant, entries, check);
+    }
+
     internal async Task CheckUpdatesAsync(DownloadSettings settings, ItchProvider provider, string? product,
-        Action<UpdateBatch> report, CancellationToken ct)
+        Action<UpdateBatch> report, CancellationToken ct, Action<long, Guid>? account = null, bool prepareDownload = false)
     {
         var entries = await Task.Run(() => ListProduct(settings, product, ct, includeAssociated: true), ct).ConfigureAwait(false);
         var target = entries.FirstOrDefault()?.Target ?? Current(settings);
@@ -78,7 +120,7 @@ internal sealed partial class ItchArchiveStore
                 if (done == count || pending.Count >= 512 || interval.ElapsedMilliseconds >= 5000 ||
                     pending.Count >= 32 && interval.ElapsedMilliseconds >= 500)
                     TryFlush();
-            }, run.Token).ConfigureAwait(false);
+            }, run.Token, account, prepareDownload).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (writeFailure != null) { }
         finally

@@ -11,6 +11,13 @@ public static class GameArchiveStrings
         !string.IsNullOrWhiteSpace(manual) ? manual : !string.IsNullOrWhiteSpace(original) ? original :
         build is > 0 ? string.Format(CultureInfo.CurrentCulture, Get("Build", "Build {0}"), build) : Get("Unknown", "Unknown");
 
+    internal static string FormatItchOfferVersion(string? version, long? build)
+    {
+        var label = FormatItchVersion(null, version, build);
+        return build > 0 && !string.IsNullOrWhiteSpace(version)
+            ? label + " · " + string.Format(CultureInfo.CurrentCulture, Get("Build", "Build {0}"), build) : label;
+    }
+
     public static string Title => Get("Title", "Game archive");
     public static string Settings => Get("Configuration.Settings", "Game archive settings");
     public static string ConfigurationIntro => Get("Configuration.Intro", "Keep installers in the game archive for later offline installation.");
@@ -23,6 +30,9 @@ public static class GameArchiveStrings
     public static string Add => Get("Add", "Add…");
     public static string SearchItchProductUpdates => Get("ItchUpdates.SearchProduct", "Check for itch.io updates");
     public static string CheckItchUpdates => Get("ItchUpdates.Menu", "itch.io (check only)");
+    public static string DownloadItchUpdates => Get("ItchUpdates.DownloadMenu", "itch.io (check and download)");
+    public static string DownloadItchProductUpdates => Get("ItchUpdates.DownloadProduct", "Check and download archive updates");
+    public static string DownloadDetectedItchUpdate => Get("ItchUpdates.DownloadDetected", "Download detected archive update…");
     public static string CheckGogUpdates => Get("ItchUpdates.GogMenu", "GOG (check and download)");
     public static string Check => Get("Check", "Check local archive");
     public static string Source => Get("Source", "Source");

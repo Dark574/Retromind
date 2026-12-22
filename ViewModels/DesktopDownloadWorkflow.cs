@@ -44,6 +44,7 @@ internal sealed partial class DesktopDownloadWorkflow(
     {
         var items = EnumerateItems(roots).ToArray();
         IndexGogOfferItems(items);
+        IndexItchInstallations(items);
         var uniqueItems = items.GroupBy(item => item.Id, StringComparer.Ordinal)
             .Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
         var installations = uniqueItems.Select(StoreInstallationReceipt.Read)
@@ -116,6 +117,10 @@ internal sealed partial class DesktopDownloadWorkflow(
         OnArchiveQueueChanged();
         epic.InstallationApplied += manager.RecordAppliedInstallation;
         StartChecks();
+        if (itch != null) itch.ArchiveChanged += OnItchArchiveChanged;
+        if (itch?.UpdateProvider is { } provider) provider.AccountChanged += OnItchAccountChanged;
+        IndexItchInstallations(AllItems());
+        OnItchArchiveChanged(null);
     }
 
     private void OnArchivePublishedForCleanup(GogArchiveDestination _) => manager.RequestArchiveCleanup();
@@ -141,6 +146,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         }
         if (_running)
         {
+            OnItchArchiveChanged(null);
             TransferKnownUpdatesAndStartGogChecks(requestImmediateSweep: previousMode == AutomaticUpdateMode.Disabled);
             if (_checkWake.CurrentCount == 0)
                 _checkWake.Release();
@@ -185,6 +191,8 @@ internal sealed partial class DesktopDownloadWorkflow(
     private async Task StopCoreAsync()
     {
         _running = false;
+        if (itch != null) itch.ArchiveChanged -= OnItchArchiveChanged;
+        if (itch?.UpdateProvider is { } provider) provider.AccountChanged -= OnItchAccountChanged;
         if (gogArchive != null)
         {
             gogArchive.OfferObserved -= OnGogOfferObserved;
@@ -205,7 +213,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         var stopJobs = manager.StopAsync();
         var stopGog = gog.StopBackgroundChecksAsync();
         _checkCancellation?.Cancel();
-        await Task.WhenAll(stopJobs, stopGog, _checks, _archiveUpdateTask, _itchArchiveUpdateTask, _offerUpdates, _archiveInstallOffers);
+        await Task.WhenAll(stopJobs, stopGog, _checks, _archiveUpdateTask, _itchArchiveUpdateTask, _offerUpdates, _archiveInstallOffers, _itchLocalRefresh);
         gogDownloads.StagingReceiptReplacing = null;
         gogDownloads.StagingArchiveConfirmed = null;
         _checkCancellation?.Dispose();

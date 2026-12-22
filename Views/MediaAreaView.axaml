@@ -411,7 +411,7 @@
                                     </Border>
 
                                     <ContentControl Theme="{StaticResource StoreUpdateBadge}"
-                                                    ToolTip.Tip="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).StoreUpdateAvailableBadgeTooltip}"
+                                                    ToolTip.Tip="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeTooltip}}"
                                                     IsVisible="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeVisible}}" />
                                     <ContentControl Theme="{StaticResource GogInstallationReadyBadge}"
                                                     ToolTip.Tip="{x:Static p:DownloadStrings.InstallationReadyBadge}"
@@ -428,7 +428,7 @@
 
                             <Grid IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}">
                                 <ContentControl Theme="{StaticResource StoreUpdateBadge}"
-                                                ToolTip.Tip="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).StoreUpdateAvailableBadgeTooltip}"
+                                                ToolTip.Tip="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeTooltip}}"
                                                 IsVisible="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeVisible}}" />
                                 <ContentControl Theme="{StaticResource GogInstallationReadyBadge}"
                                                 ToolTip.Tip="{x:Static p:DownloadStrings.InstallationReadyBadge}"

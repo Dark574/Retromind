@@ -140,6 +140,21 @@ internal sealed partial class DesktopItchWorkflow
         if (selected == null || plan == null || snapshot.Value.Revision != provider.AccountRevision)
             return false;
         var platform = selected.Value.Platform;
+        if (plan.BuildId == null && !plan.ExternalDownload && plan.LocalSource == null)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            using (BeginBusyCursor(owner))
+            {
+                try
+                {
+                    var validator = await provider.ReadDownloadValidatorAsync(gameId, plan, platform, timeout.Token);
+                    if (validator != null) plan = plan with { Archive = plan.Archive! with { Validator = validator } };
+                }
+                catch (ItchException exception) when (exception.Failure is ItchFailure.Offline or ItchFailure.RateLimited) { }
+                catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+            }
+            if (snapshot.Value.Revision != provider.AccountRevision) return false;
+        }
         var key = FormattableString.Invariant($"itch_archive_{gameId}_{plan.UploadId}_{plan.BuildId ?? 0}_{platform}");
         if (downloads.Enqueue(key, DownloadStore.Itch, DownloadKind.OfflineInstaller, platform: platform, storeGameId: game.StoreGameId, itch: plan))
             return true;
@@ -154,6 +169,14 @@ internal sealed partial class DesktopItchWorkflow
         try
         {
             var volume = await Task.Run(() => new ItchArchiveStore(AppPaths.DataRoot).Open(job.Itch!.Archive!.Target, execution.Settings), ct);
+            if (job.Itch!.Archive!.Update != null)
+            {
+                var decision = await Task.Run(() => new ItchArchiveStore(AppPaths.DataRoot)
+                    .CheckOrder(execution.Settings, job.Itch.Archive, ct), ct);
+                if (decision.Status == ItchArchiveUpdateStatus.Current)
+                    return new(DownloadState.Completed);
+                if (!decision.CanDownload) throw new ItchException(ItchFailure.ArchiveChanged);
+            }
             var work = await Task.Run(() => operation.OpenWorkAsync(volume, ct), ct);
             var result = await PreparePackageAsync(operation, work, execution, ct);
             using var input = result.Input;

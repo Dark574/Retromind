@@ -2545,14 +2545,17 @@ The Download Manager's update search uses the same itch.io check as its backgrou
 GOG and itch.io interval applies to successful checks, including after a Retromind restart. The sweep
 is enabled by an active automatic-update mode. The per-game itch.io exclusion applies to manual searches
 and scheduled checks. Manual and externally hosted package receipts are identified locally and do not
-trigger provider requests. Confirmed itch.io changes use the existing game update badge and list. Selecting one
-opens the same package picker as the explicit update or reinstall action on the game.
+trigger provider requests. Confirmed newer releases use the existing game update badge and list. An archive
+publication also reevaluates installations of the affected product, including multiple installations with
+independent receipts. Selecting an update opens the existing package picker and preselects a provably newer
+available archive generation when possible.
 
 The installation receipt must match the item's game ID, receipt token, platform and installed package hash.
 Each sweep opens one Butler session and reads fresh upload metadata once per distinct Game ID. A Wharf
-comparison uses the exact Upload ID, platform and, where recorded, channel. A completed Build ID different
-from the installed ID indicates a changed channel build. An older Build ID is shown separately. Other
-uploads, including later historical uploads for the same game, never stand in for the installed upload.
+comparison uses the exact Upload ID, platform and, where recorded, channel and architecture. Installed and
+archived Wharf content use the same per-channel build-number and parent-build comparison. A possible
+rollback or unknown build order needs a conscious package selection. Other uploads, including later historical
+uploads for the same game, have no established chronological relationship to the installed upload.
 
 New hosted installations retain the original catalogue size, filename hash, optional upload timestamp and
 the hashed strong HTTP validator and resource identity, when available. The [pinned itch.io data model](https://github.com/itchio/go-itchio/blob/9da9e84dec25/types.go)
@@ -2560,8 +2563,9 @@ describes `updatedAt` as an upload metadata change that can include changes to t
 Only a strong ETag and total length on the same verified HTTP resource establish a current or changed
 package representation. The optional probe requests bytes 0–0 to read response headers and closes the body.
 A missing or weak validator, changed resource identity, absent baseline or ignored Range request leaves the
-version unverified. Changed catalogue metadata is reported separately. An ETag is scoped HTTP evidence and
-does not provide a provider SHA-256 or identify the bytes in an independent offline archive.
+version unverified. Changed catalogue metadata is reported separately. A changed classic representation
+can justify an archive download, while the software version order remains unknown. An ETag is scoped HTTP
+evidence and does not provide a provider SHA-256 or identify the bytes in an independent offline archive.
 
 The checker treats stale Butler data, missing permissions, temporary errors and removed uploads as separate
 outcomes. Existing classic receipts without the original provider comparison fields remain unverified. The
@@ -2703,7 +2707,20 @@ basis. Manual association revisions retire checks after a reassignment. Display 
 comparison. Successful publication of a new or byte-identical generation can therefore satisfy a previously
 observed offer immediately. The archive view presents the per-variant status and check time and updates
 the existing shared filters. The explicitly started check runs for the lifetime of the desktop workflow,
-supports cancellation and performs no automatic download, installation or removal.
+supports cancellation. The check-only action updates the observed offers. The explicit check-and-download
+action submits eligible confirmed archive updates to the existing persistent queue. Each order pins the
+account session, variant, offered revision, archive target and check basis. A failed subsequent check can
+preserve a visible observation while retiring its executable offer. Transfer rechecks authorization and
+revision, then publication checks the current archive basis under its write lease. The queue indexes active
+archive needs by technical source and target, including comparable classic validators. Matching library
+orders can consume the archived package, and an independently requested archive order can publish from
+an in-flight library transfer. No archive update initiates an installation or removal.
+
+An installed-game receipt retains the confirmed build evidence and package SHA-256 independently from
+provider observations. A newer compatible available archive source supplies the same update badge offline.
+The update text identifies a local installation offer or a provider download requirement. Matching confirmed
+bytes suppress redundant installation offers. Installation remains an explicit transaction using the existing
+offline source pin and replacement guard.
 
 Offline installation pins the archive volume, generation, stable source product and digest in the queued job. It uses a
 read-only file descriptor, verifies the digest, and repeats the archive and file identity checks before publication.

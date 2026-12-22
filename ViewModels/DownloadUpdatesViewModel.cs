@@ -100,11 +100,11 @@ public sealed partial class DownloadUpdatesViewModel : ViewModelBase
             var itchChecks = _result.ItchChecks ?? [];
             GameRows = _result.Games.Select(offer => new Row(offer.Title, offer.Store == DownloadStore.Gog ? "GOG" : "Epic Games",
                 Refresh, game: offer)).Concat(itchChecks.Where(check => check.Result.State != ItchUpdateState.Current)
-                .OrderBy(check => check.Result.State != ItchUpdateState.Available)
+                .OrderBy(check => check.Result.State is not (ItchUpdateState.Available or ItchUpdateState.ArchivedAvailable))
                 .ThenBy(check => check.Title, StringComparer.CurrentCultureIgnoreCase)
                 .Select(check => new Row(check.Title, ItchDetails(check.Result), Refresh, itch: check))).ToArray();
             Status = string.Format(GogArchiveStrings.Get("Updates.FoundGames", "{0} game updates"),
-                _result.Games.Count + itchChecks.Count(check => check.Result.State == ItchUpdateState.Available));
+                _result.Games.Count + itchChecks.Count(check => check.Result.State is ItchUpdateState.Available or ItchUpdateState.ArchivedAvailable));
             if (_result.GamesIncomplete)
                 Status += " · " + GogArchiveStrings.Get("Updates.GamesIncomplete", "Some installed games could not be checked.");
 

@@ -150,7 +150,7 @@ internal sealed partial class DesktopDownloadWorkflow
 
     internal void StartArchiveUpdates(string? productId)
     {
-        if (!_running || gogArchive == null || !_archiveUpdateTask.IsCompleted || !_itchArchiveUpdateTask.IsCompleted ||
+        if (!_running || gogArchive == null || _archiveUpdateCancellation != null || _itchArchiveUpdateCancellation != null ||
             workspace.Settings.Downloads is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
             return;
         var cancellation = new CancellationTokenSource();

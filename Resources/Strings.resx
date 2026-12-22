@@ -4073,8 +4073,10 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Library.Offline" xml:space="preserve"><value>Offline · showing previously loaded titles and access information.</value></data>
     <data name="Itch.Library.Partial" xml:space="preserve"><value>Some collections or bundles could not be read.</value></data>
     <data name="Itch.Update.Available" xml:space="preserve"><value>New provider package available</value></data>
-    <data name="Itch.Update.AvailableBuild" xml:space="preserve"><value>New build available ({0} → {1})</value></data>
-    <data name="Itch.Update.DifferentBuild" xml:space="preserve"><value>The channel now offers an older build ({0} → {1})</value></data>
+    <data name="Itch.Update.DownloadRequired" xml:space="preserve"><value>Update available, download required</value></data>
+    <data name="Itch.Update.ArchivedAvailable" xml:space="preserve"><value>Update in archive, ready to install</value></data>
+    <data name="Itch.Update.AvailableBuild" xml:space="preserve"><value>New build available, download required ({0} → {1})</value></data>
+    <data name="Itch.Update.DifferentBuild" xml:space="preserve"><value>Build order or developer version indicates a possible rollback ({0} → {1})</value></data>
     <data name="Itch.Update.MetadataChanged" xml:space="preserve"><value>Upload metadata changed · package version unconfirmed</value></data>
     <data name="Itch.Update.Unverified" xml:space="preserve"><value>Package version could not be verified</value></data>
     <data name="Itch.Update.ManualPackage" xml:space="preserve"><value>Manually supplied package · provider version unverified</value></data>
@@ -5808,6 +5810,10 @@ The files and existing assignments remain in place.</value>
   <data name="GameArchive.LatestObservation" xml:space="preserve"><value>Latest confirmed offer</value></data>
   <data name="GameArchive.VersionInvalid" xml:space="preserve"><value>Enter up to 200 characters without control characters.</value></data>
   <data name="GameArchive.InstalledVersionSaveFailed" xml:space="preserve"><value>Enter up to 200 characters without control characters. If the installation changed, reopen the editor.</value></data>
+  <data name="GameArchive.ItchUpdates.DownloadMenu" xml:space="preserve"><value>itch.io (check and download)</value></data>
+  <data name="GameArchive.ItchUpdates.DownloadProduct" xml:space="preserve"><value>Check and download archive updates</value></data>
+  <data name="GameArchive.ItchUpdates.DownloadDetected" xml:space="preserve"><value>Download detected archive update…</value></data>
+  <data name="GameArchive.ItchUpdates.Queued" xml:space="preserve"><value>{0:N0} archive downloads queued</value></data>
   <data name="GameArchive.ItchUpdates.Menu" xml:space="preserve"><value>itch.io (check only)</value></data>
   <data name="GameArchive.ItchUpdates.GogMenu" xml:space="preserve"><value>GOG (check and download)</value></data>
   <data name="GameArchive.ItchUpdates.Starting" xml:space="preserve"><value>Checking itch.io archive…</value></data>

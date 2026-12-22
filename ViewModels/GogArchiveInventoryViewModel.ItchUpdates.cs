@@ -12,6 +12,9 @@ public sealed partial class GogArchiveInventoryViewModel
     private ItchProvider? _itchUpdateProvider;
     private Action<string?>? _startItchUpdate;
     private Action? _cancelItchUpdate;
+    private Action<string?, bool>? _startItchDownload;
+    private Action<string?>? _downloadDetected;
+    internal Action<string?>? ItchArchiveChanged { get; set; }
     private string? _itchCheckContext;
     private Dictionary<ItchArchiveVariant, ItchArchiveCheck> _itchChecks = [];
     private Dictionary<ItchArchiveVariant, ItchArchivePackageRow[]> _itchVariants = [];
@@ -25,8 +28,25 @@ public sealed partial class GogArchiveInventoryViewModel
     public IRelayCommand CheckItchArchiveUpdates { get; private set; } = null!;
     public IRelayCommand<GameArchiveRow> CheckItchProductUpdates { get; private set; } = null!;
 
+    public IRelayCommand DownloadItchArchiveUpdates { get; private set; } = null!;
+    public IRelayCommand<GameArchiveRow> DownloadItchProductUpdates { get; private set; } = null!;
+    public IRelayCommand<GameArchiveRow> DownloadDetectedItchUpdate { get; private set; } = null!;
+
     private void InitializeItchUpdates()
     {
+        DownloadItchArchiveUpdates = new RelayCommand(() => _startItchDownload?.Invoke(null, true),
+            () => _startItchDownload != null && CanStartItchUpdates());
+        DownloadItchProductUpdates = new RelayCommand<GameArchiveRow>(row =>
+        {
+            if (row != null) _startItchDownload?.Invoke(row.Key.Id, true);
+        }, row => row is { Key.Source: GameArchiveSource.Itch, Historical: false } && _startItchDownload != null && CanStartItchUpdates());
+        DownloadDetectedItchUpdate = new RelayCommand<GameArchiveRow>(row =>
+        {
+            if (row != null) _downloadDetected?.Invoke(row.Key.Id);
+        }, row => row is { Key.Source: GameArchiveSource.Itch, Historical: false } && _downloadDetected != null &&
+            CanStartItchUpdates() && _itchProductGroups.GetValueOrDefault(row.Key)?.Any(package =>
+                _itchUpdates.GetValueOrDefault(ItchArchiveVariant.From(package.Entry)) is
+                    { Status: ItchArchiveUpdateStatus.UpdateAvailable, Reason: not ItchArchiveUpdateReason.NewBuildVersionConflict }) == true);
         CheckItchArchiveUpdates = new RelayCommand(() => _startItchUpdate?.Invoke(null), CanStartItchUpdates);
         CheckItchProductUpdates = new RelayCommand<GameArchiveRow>(row =>
         {
@@ -37,17 +57,22 @@ public sealed partial class GogArchiveInventoryViewModel
     private bool CanStartItchUpdates() => _startItchUpdate != null && !_disposed && _itchConnected &&
         !ArchiveUpdateRunning && !IsTargetLocked;
 
-    internal void ConfigureItchUpdates(ItchProvider? provider, Action<string?> start, Action cancel)
+    internal void ConfigureItchUpdates(ItchProvider? provider, Action<string?> start, Action cancel, Action<string?, bool>? download = null, Action<string?>? detected = null)
     {
         _itchUpdateProvider = provider;
         _startItchUpdate = provider == null ? null : start;
         _cancelItchUpdate = cancel;
+        _startItchDownload = provider == null ? null : download;
+        _downloadDetected = provider == null ? null : detected;
         OnPropertyChanged(nameof(HasItchUpdateAction));
         RefreshArchiveUpdateCommands();
     }
 
     private void RefreshItchUpdateCommands()
     {
+        DownloadItchArchiveUpdates?.NotifyCanExecuteChanged();
+        DownloadItchProductUpdates?.NotifyCanExecuteChanged();
+        DownloadDetectedItchUpdate?.NotifyCanExecuteChanged();
         CheckItchArchiveUpdates?.NotifyCanExecuteChanged();
         CheckItchProductUpdates?.NotifyCanExecuteChanged();
     }
@@ -133,6 +158,43 @@ public sealed partial class GogArchiveInventoryViewModel
         NotifyItchUpdateTotals();
     }
 
+    private void RefreshItchProductProjection(ItchArchivePackageRow[] replaced, ItchArchivePackageRow[] added)
+    {
+        foreach (var variant in replaced.Select(row => ItchArchiveVariant.From(row.Entry)).Distinct())
+        {
+            _itchVariants.Remove(variant);
+            if (!_itchUpdates.Remove(variant, out var previous)) continue;
+            if (previous.Status == ItchArchiveUpdateStatus.UpdateAvailable) _knownItchUpdates--;
+            if (previous.CheckedAt != null) _checkedItchVariants--;
+        }
+        foreach (var group in added.GroupBy(row => ItchArchiveVariant.From(row.Entry)))
+        {
+            var rows = group.ToArray();
+            _itchVariants[group.Key] = rows;
+            EvaluateVariant(group.Key, rows);
+        }
+        var keys = replaced.Concat(added).Select(row => row.Key.Product).ToHashSet();
+        var retired = replaced.ToHashSet();
+        foreach (var key in keys)
+        {
+            var rows = (_itchProductGroups.GetValueOrDefault(key) ?? []).Where(row => !retired.Contains(row))
+                .Concat(added.Where(row => row.Key.Product == key)).ToArray();
+            if (rows.Length == 0) _itchProductGroups.Remove(key);
+            else _itchProductGroups[key] = rows;
+        }
+
+        var selection = SelectedGameArchiveRow;
+        var index = selection == null ? 0 : Array.IndexOf(GameArchiveRows.ToArray(), selection);
+        var package = SelectedItchPackage?.Entry.Receipt.Generation;
+        var visible = GameArchiveRows.Where(row => !keys.Contains(row.Key)).ToList();
+        if (IncludesSource(GameArchiveSource.Itch))
+            foreach (var key in keys)
+                if (_itchProductGroups.TryGetValue(key, out var group) && BuildItchRow(key, group) is { } row)
+                    visible.Add(row);
+        ReplaceGameArchiveRows(visible, selection?.Key, package, index);
+        NotifyItchUpdateTotals();
+    }
+
     private void EvaluateVariant(ItchArchiveVariant variant, ItchArchivePackageRow[] rows)
     {
         var update = _itchConnected ? ItchArchiveUpdate.Evaluate(variant, rows.Select(row => row.Entry).ToArray(),
@@ -152,6 +214,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         OnPropertyChanged(nameof(ArchiveSummary));
         OnPropertyChanged(nameof(ArchiveTotals));
+        DownloadDetectedItchUpdate?.NotifyCanExecuteChanged();
     }
 
     private int KnownItchArchiveUpdates => _knownItchUpdates;

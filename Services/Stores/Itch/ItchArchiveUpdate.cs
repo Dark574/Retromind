@@ -88,7 +88,8 @@ internal sealed record ItchArchiveUpdate(ItchArchiveUpdateStatus Status, ItchArc
             // The currently offered package only needs one confirmed, usable generation.
             decision = results.FirstOrDefault(result => result.Status == ItchArchiveUpdateStatus.Current) ??
                 (results.Length == 0 ? Unknown(available.Length == 0 ? ItchArchiveUpdateReason.MissingPackage : ItchArchiveUpdateReason.VariantChanged) :
-                    results.All(result => result.Status == ItchArchiveUpdateStatus.UpdateAvailable) ? results[0] :
+                    results.All(result => result.Status == ItchArchiveUpdateStatus.UpdateAvailable) ?
+                        results.FirstOrDefault(result => result.Reason == ItchArchiveUpdateReason.NewBuildVersionConflict) ?? results[0] :
                     results.First(result => result.Status != ItchArchiveUpdateStatus.UpdateAvailable));
         }
 
@@ -98,6 +99,9 @@ internal sealed record ItchArchiveUpdate(ItchArchiveUpdateStatus Status, ItchArc
             return new(ItchArchiveUpdateStatus.Unchecked, ItchArchiveUpdateReason.ChangedArchive);
         return decision with { CheckedAt = check.SucceededAt, Failure = check.Failure, FailedAt = check.FailedAt, Offer = check.Offer, AlternativeUploads = check.AlternativeUploads, RetryAt = check.RetryAt };
     }
+
+    internal bool CanDownload => Status == ItchArchiveUpdateStatus.UpdateAvailable && Failure == null &&
+        Reason is ItchArchiveUpdateReason.NewBuild or ItchArchiveUpdateReason.ChangedSize or ItchArchiveUpdateReason.ChangedValidator;
 
     internal static string[] Basis(IEnumerable<ItchArchiveStore.Entry> entries) =>
         entries.Select(entry => StoreInstallationReceipt.Hash(JsonSerializer.Serialize(
@@ -111,7 +115,7 @@ internal sealed record ItchArchiveUpdate(ItchArchiveUpdateStatus Status, ItchArc
         if (!MatchesArchitecture(entry, offered)) return Unknown(ItchArchiveUpdateReason.VariantChanged);
         var receipt = entry.Receipt;
         var observation = entry.Observation;
-        var result = CompareConfirmed(receipt, observation?.Evidence ?? receipt.Evidence, observation?.BuildId ?? receipt.BuildId, offered);
+        var result = CompareConfirmed(receipt.Origin, receipt.Length, observation?.Evidence ?? receipt.Evidence, observation?.BuildId ?? receipt.BuildId, offered);
         if (observation == null || result.Status == ItchArchiveUpdateStatus.Current ||
             result.Reason == ItchArchiveUpdateReason.ConflictingBuild) return result;
         // The latest confirmed observation governs changed-offer decisions.
@@ -120,7 +124,7 @@ internal sealed record ItchArchiveUpdate(ItchArchiveUpdateStatus Status, ItchArc
         if (receipt.Origin == ItchArchiveOrigin.Wharf && receipt.BuildId == offered.Build ||
             receipt.Origin == ItchArchiveOrigin.Classic && receipt.Evidence.Validator is { } original && original == offered.Validator)
         {
-            var originalResult = CompareConfirmed(receipt, receipt.Evidence, receipt.BuildId, offered);
+            var originalResult = CompareConfirmed(receipt.Origin, receipt.Length, receipt.Evidence, receipt.BuildId, offered);
             if (originalResult.Status == ItchArchiveUpdateStatus.Current ||
                 originalResult.Reason == ItchArchiveUpdateReason.ConflictingBuild)
                 return originalResult;
@@ -128,10 +132,10 @@ internal sealed record ItchArchiveUpdate(ItchArchiveUpdateStatus Status, ItchArc
         return result;
     }
 
-    private static ItchArchiveUpdate CompareConfirmed(ItchArchiveReceipt receipt, ItchArchiveEvidence saved,
+    internal static ItchArchiveUpdate CompareConfirmed(ItchArchiveOrigin origin, long length, ItchArchiveEvidence saved,
         long? build, ItchArchiveOnlineOffer offered)
     {
-        if (receipt.Origin == ItchArchiveOrigin.Wharf)
+        if (origin == ItchArchiveOrigin.Wharf)
         {
             if (build is not { } prior || offered.Build is not { } latest)
                 return Unknown(ItchArchiveUpdateReason.UnavailableBuild);
@@ -158,7 +162,7 @@ internal sealed record ItchArchiveUpdate(ItchArchiveUpdateStatus Status, ItchArc
         var current = offered.Metadata;
         // Confirmed catalog sizes compare with catalog sizes. Old hosted
         // receipts without that field use the complete received file length.
-        var oldLength = old.CatalogLength ?? receipt.Length;
+        var oldLength = old.CatalogLength ?? length;
         var sizeChanged = oldLength > 0 && current.CatalogLength > 0 && oldLength != current.CatalogLength;
         if (saved.Validator is { } before && offered.Validator is { } after && before.Resource == after.Resource)
         {

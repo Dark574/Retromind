@@ -108,4 +108,33 @@ public sealed partial class GogArchiveCleanupTests
             Assert.Equal(ItchArchiveUpdateStatus.Unchecked, package.Update.Status);
         });
     }
+
+    [Fact]
+    public async Task F25_TargetedPublicationPreservesOtherRowsAndNotifiesChangedAvailability()
+    {
+        using var fixture = new Fixture();
+        using var gog = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        var (store, settings, _) = SetUpItch(fixture);
+        var target = store.Current(settings);
+        await F24Publish(fixture.Root, store, settings, target, "old", "old", 90, 5);
+        await F24Publish(fixture.Root, store, settings, target, "other", "other", 100, 1, product: "3");
+        using var model = new GogArchiveInventoryViewModel(gog.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(false), fixture.Store, itchArchiveStore: store);
+        await model.RefreshItchArchiveAsync();
+        var other = model.GameArchiveRows.Single(row => row.Key.Id == "3");
+        var notifications = new List<string?>();
+        model.ItchArchiveChanged = notifications.Add;
+        var published = await F24Publish(fixture.Root, store, settings, target, "new", "new", 10, 6);
+        await model.RefreshItchArchiveAsync("2");
+        Assert.Same(other, model.GameArchiveRows.Single(row => row.Key.Id == "3"));
+        Assert.Equal(2, model.GameArchiveRows.Single(row => row.Key.Id == "2").Packages.Count);
+        Assert.Empty(notifications);
+        File.Delete(Path.Combine(published.Directory.Path, Path.GetFileName(published.Receipt.PackagePath)));
+        await model.RefreshItchArchiveAsync("2");
+        Assert.Equal(["2"], notifications);
+        Assert.Same(other, model.GameArchiveRows.Single(row => row.Key.Id == "3"));
+        Assert.False(model.GameArchiveRows.Single(row => row.Key.Id == "2").Packages
+            .Single(package => package.Entry.Receipt.Generation == published.Receipt.Generation).Entry.Available);
+    }
+
 }

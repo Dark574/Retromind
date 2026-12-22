@@ -71,19 +71,22 @@ itch.io upload. See the [deferred filehost investigation](../research/itch-exter
 ## Check for updates or reinstall
 
 Use **Search for updates** in the Download Manager. Retromind checks the recorded upload on the same platform and
-release channel. Wharf checks compare build IDs. Classic downloads need a comparable strong HTTP validator on the same
-resource. Catalogue metadata changes are reported separately from confirmed package changes.
+release channel. Wharf checks use confirmed build numbers within the channel or a confirmed parent-build
+relationship. Classic checks can identify a changed representation with a comparable size or strong HTTP
+validator on the same resource. Classic representation changes leave the software version order unknown.
 
 Older classic receipts may lack enough evidence. Manually supplied packages and external downloads show an
 unverified provider version. Removed uploads, offline checks and missing access are reported separately.
-Retromind does not download the archive to check for an update. A confirmed change shows an update badge.
+Retromind does not download the archive to check for an update. A provably newer release shows an update
+badge and identifies whether the package is already in your archive or needs a download.
 To skip a game in manual and scheduled checks, select it before opening the Download Manager and enable
 **Disable update checks for this game**. When automatic updates are enabled, the shared
 **GOG and itch.io update check interval** also controls the itch.io sweep.
 
 Open **Update or reinstall** from the Store menu or the update results and explicitly choose a complete package.
 The picker offers compatible classic uploads, available authorized history for the installed Wharf upload, and
-local archives. Confirm a downgrade, a different classic upload or an unverified local version in the picker.
+local archives. A proven newer compatible archive package can be selected and installed offline. Confirm a
+possible rollback, a different classic upload or an unverified local version in the picker.
 Retromind preserves the game path, runner, prefix and launch options. If the saved executable or working directory
 would be missing, choose a compatible package or adjust those settings.
 
@@ -110,6 +113,13 @@ archive packages. When eligible, the same folder can be used again with the rema
 If removal was interrupted, choose the uninstall action again to continue the saved plan.
 
 ## Offline archive
+
+Use **Search for updates** in Game archive and choose **itch.io (check only)** or
+**itch.io (check and download)**. The latter queues eligible archive downloads for all archived games.
+The product context menu also supports checking and downloading individual updates. When several variants
+qualify, choose the package you want. Previously confirmed archive generations stay available. A successful
+archive download can make an update available for offline installation in the main library.
+
 
 **Upcoming in 0.2.6-alpha.** Open **Settings → Game archive** to confirm the shared archive root. Its fixed `itch.io` folder
 keeps itch.io packages. An existing independently configured archive stays available until migration.

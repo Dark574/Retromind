@@ -20,14 +20,16 @@ internal sealed partial class ItchArchiveStore
     {
         internal Availability Local { get; init; } = Available ? Availability.Available : Availability.Unassessable;
         internal RemovalCatalog? Catalog { get; init; }
-        internal bool RemovalPending => Catalog?.Manifest.Removal?.Selection.Key.Package == Receipt.Generation.ToString("N");
-        internal ItchArchiveAssociation Association => Catalog?.Manifest.Associations?.GetValueOrDefault(Receipt.Generation) ?? Receipt.OriginalAssociation;
+        internal ItchArchiveManifest? Snapshot { get; init; }
+        private ItchArchiveManifest? Manifest => Catalog?.Manifest ?? Snapshot;
+        internal bool RemovalPending => Manifest?.Removal?.Selection.Key.Package == Receipt.Generation.ToString("N");
+        internal ItchArchiveAssociation Association => Manifest?.Associations?.GetValueOrDefault(Receipt.Generation) ?? Receipt.OriginalAssociation;
         internal string ProductKey => Receipt.ProductKey;
         internal string DisplayProductKey => Association.GameId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ProductKey;
-        internal string? ManualVersion => VersionFor(Catalog?.Manifest, Receipt);
+        internal string? ManualVersion => VersionFor(Manifest, Receipt);
         internal string? ProviderVersion => Receipt.Evidence.Offer.Version ?? Association.Offer?.Version;
         internal string? DisplayVersion => ManualVersion ?? ProviderVersion;
-        internal ItchArchiveObservation? Observation => Catalog?.Manifest.Observations?.GetValueOrDefault(Receipt.Generation);
+        internal ItchArchiveObservation? Observation => Manifest?.Observations?.GetValueOrDefault(Receipt.Generation);
         internal long? DisplayBuild => Receipt.BuildId ?? Association.BuildId;
         internal ItchArchivedSource Source => new(Target, Receipt.Generation, Receipt.Sha256, Receipt.Origin, ProductKey,
             Receipt.Origin == ItchArchiveOrigin.Manual ? Association.GameId : null, ManualVersion, ProviderVersion);
@@ -97,7 +99,10 @@ internal sealed partial class ItchArchiveStore
                 if (!ReadManifest(root, source.Target.Id, initialize: false).Packages.Contains(receipt))
                     throw new ItchException(ItchFailure.ArchiveChanged);
             }, archiveLease: lease);
-            return (input, receipt.Package with { DisplayVersion = VersionFor(manifest, receipt), ArchiveGeneration = receipt.Generation });
+            var package = receipt.Package;
+            if (package.InstalledUpload != null && manifest.Observations?.GetValueOrDefault(receipt.Generation) is { } observation)
+                package = package with { InstalledUpload = ItchInstalledUpload.FromArchive(observation.Evidence, observation.BuildId) };
+            return (input, package with { DisplayVersion = VersionFor(manifest, receipt), ArchiveGeneration = receipt.Generation });
         }
         catch { lease.Dispose(); throw; }
     }

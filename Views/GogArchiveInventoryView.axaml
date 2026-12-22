@@ -181,6 +181,8 @@
                                               ToolTip.Tip="{x:Static p:GogArchiveStrings.ArchiveUpdateHint}" />
                                     <MenuItem Header="{x:Static p:GameArchiveStrings.CheckItchUpdates}" Command="{Binding CheckItchArchiveUpdates}"
                                               IsVisible="{Binding HasItchUpdateAction}" />
+                                    <MenuItem Header="{x:Static p:GameArchiveStrings.DownloadItchUpdates}" Command="{Binding DownloadItchArchiveUpdates}"
+                                              IsVisible="{Binding HasItchUpdateAction}" />
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>

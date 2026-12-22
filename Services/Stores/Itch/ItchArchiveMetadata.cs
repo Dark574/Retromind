@@ -50,11 +50,19 @@ internal sealed record ItchArchiveEvidence(ItchArchiveOffer Offer, ItchPackageTr
 internal sealed record ItchArchiveOrder(ItchArchiveTarget Target, string Title, ItchArchiveOffer Offer, bool Only,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Import = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveAssociation? Association = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ManualVersion = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ManualVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveCheck? Update = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchPackageTransfer.PartialIdentity? Validator = null)
 {
+    internal ItchPackageTransfer.PartialIdentity? SourceValidator => Update?.Offer?.Validator ?? Validator;
     internal bool IsValid => Target?.IsValid == true && Title != null && ItchArchiveMetadata.Label(Title) == Title && Offer?.IsValid == true &&
         (Association == null || Association.IsValid) && ItchArchiveMetadata.ValidVersion(ManualVersion) &&
-        (Import || Association == null && ManualVersion == null);
+        (Import || Association == null && ManualVersion == null) &&
+        (Validator == null || !Import && Update == null && Validator.Length is > 0 and <= ItchPackageTransfer.MaxPackageBytes &&
+            ItchPackageTransfer.IsValidHash(Validator.Resource) && ItchPackageTransfer.IsValidHash(Validator.Validator)) &&
+        (Update == null || Only && !Import && Update.IsValid && Update.Failure == null && Update.Offer?.Metadata == Offer &&
+            Update.Variant.Origin is ItchArchiveOrigin.Classic or ItchArchiveOrigin.Wharf &&
+            ItchArchiveMetadata.ProviderId(Update.Variant.Product) == Update.Variant.Game);
 }
 
 internal enum ItchArchiveOrigin { Classic, Wharf, External, Manual }
@@ -100,8 +108,7 @@ internal sealed record ItchArchiveReceipt(Guid Generation, long? GameId, string 
 
     internal ItchLocalPackage Package => new(Length, Sha256, null,
         Origin is ItchArchiveOrigin.Classic or ItchArchiveOrigin.Wharf
-            ? new(Evidence.Offer.Channel, Evidence.Offer.Filename == null ? null : Downloads.StoreInstallationReceipt.Hash(Evidence.Offer.Filename),
-                0, Evidence.Offer.UpdatedAt, Origin == ItchArchiveOrigin.Classic ? Evidence.Validator : null)
+            ? ItchInstalledUpload.FromArchive(Evidence)
             : null, Evidence);
 }
 

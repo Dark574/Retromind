@@ -329,6 +329,11 @@ public sealed partial class GogArchiveInventoryViewModel
             _itchTarget = target;
             gameId = null;
         }
+        ItchArchivePackageRow[]? replaced = null;
+        ItchArchivePackageRow[]? added = null;
+        var wasConnected = _itchConnected;
+        var hadPackages = _itchPackages.Count != 0;
+        var availabilityChanged = false;
         try
         {
             _itchLoading = true;
@@ -343,31 +348,53 @@ public sealed partial class GogArchiveInventoryViewModel
                 return;
             }
             var checkRevision = _itchChecksRevision;
+            var previousContext = _itchCheckContext;
             var result = await Task.Run(() =>
             {
                 var packages = store.ListProduct(settings, gameId, load.Token)
                     .Select(entry => new ItchArchivePackageRow(entry)).ToArray();
                 var context = _itchUpdateProvider?.ArchiveAccountContext;
-                return (packages, context, checks: store.ReadUpdateChecks(settings, context));
+                var checks = gameId == null || previousContext != context ? store.ReadUpdateChecks(settings, context) : null;
+                return (packages, context, checks);
             }, load.Token);
             var packages = result.packages;
             if (!Current()) return;
             var catalog = packages.FirstOrDefault()?.Entry.Catalog;
-            _itchPackages = gameId == null ? packages : _itchPackages.Where(package => package.Entry.ProductKey != gameId)
-                .Select(package => catalog == null ? package : new ItchArchivePackageRow(package.Entry with { Catalog = catalog }))
-                .Concat(packages).ToArray();
-            _itchStatus = SharedArchivePath != null ? packages.Length == 0 ? GameArchiveStrings.Get("Configuration.Empty", "No packages registered") :
+            var oldAvailability = _itchPackages.Where(package => gameId == null || package.Entry.ProductKey == gameId)
+                .ToDictionary(package => package.Entry.Receipt.Generation, package => package.Entry.Available);
+            availabilityChanged = packages.Any(package => oldAvailability.TryGetValue(package.Entry.Receipt.Generation, out var available)
+                ? available != package.Entry.Available : !package.Entry.Available);
+            if (!availabilityChanged && oldAvailability.Count > packages.Length)
+            {
+                var currentIds = packages.Select(package => package.Entry.Receipt.Generation).ToHashSet();
+                availabilityChanged = oldAvailability.Any(pair => pair.Value && !currentIds.Contains(pair.Key));
+            }
+            if (gameId == null) _itchPackages = packages;
+            else
+            {
+                replaced = _itchPackages.Where(package => package.Entry.ProductKey == gameId).ToArray();
+                added = packages;
+                var retained = _itchPackages.Where(package => package.Entry.ProductKey != gameId).ToArray();
+                if (catalog != null)
+                    foreach (var package in retained) package.UpdateCatalog(catalog);
+                _itchPackages = retained.Concat(packages).ToArray();
+            }
+            _itchStatus = SharedArchivePath != null ? _itchPackages.Count == 0 ? GameArchiveStrings.Get("Configuration.Empty", "No packages registered") :
                 GameArchiveStrings.Get("Configuration.AvailableShort", "Available") :
                 StoreInstallPathHelper.TryResolveStoredPath(target.Path, out var path) ? path : target.Path ?? "";
             _itchConnected = true;
-            if (checkRevision == _itchChecksRevision)
+            if (result.checks != null)
             {
-                _itchCheckContext = result.context;
-                _itchChecks = result.checks;
+                if (checkRevision == _itchChecksRevision)
+                {
+                    _itchCheckContext = result.context;
+                    _itchChecks = result.checks;
+                }
+                else if (_itchCheckContext == result.context)
+                    foreach (var check in result.checks.Values)
+                        _itchChecks.TryAdd(check.Variant, check);
+                if (previousContext != result.context) replaced = null;
             }
-            else if (_itchCheckContext == result.context)
-                foreach (var check in result.checks.Values)
-                    _itchChecks.TryAdd(check.Variant, check);
         }
         catch (OperationCanceledException) when (load.IsCancellationRequested) { }
         catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
@@ -389,9 +416,16 @@ public sealed partial class GogArchiveInventoryViewModel
                     OnPropertyChanged(nameof(SharedArchivePath));
                     OnPropertyChanged(nameof(ItchArchiveConnection));
                     OnPropertyChanged(nameof(ItchArchiveConnectionDetails));
-                    RefreshItchUpdateProjection();
-                    RebuildGameArchiveRows();
+                    if (_itchConnected && replaced != null && added != null)
+                        RefreshItchProductProjection(replaced, added);
+                    else
+                    {
+                        RefreshItchUpdateProjection();
+                        RebuildGameArchiveRows();
+                    }
                     RefreshItchCommands();
+                    if (availabilityChanged || !_itchConnected || !wasConnected && hadPackages)
+                        ItchArchiveChanged?.Invoke(gameId);
                 }
             }
         }

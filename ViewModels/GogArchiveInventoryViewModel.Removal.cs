@@ -263,6 +263,7 @@ public sealed partial class GogArchiveInventoryViewModel
                         new ItchArchivePackageRow(row.Entry with { Catalog = updated })).ToArray();
                     RefreshItchUpdateProjection();
                     RebuildGameArchiveRows(provider);
+                    ItchArchiveChanged?.Invoke(package.Entry.ProductKey);
                 }
                 else retry = true;
             }

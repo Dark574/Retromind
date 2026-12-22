@@ -92,6 +92,11 @@ internal sealed partial class ItchProvider
             return true;
         }, ct);
 
+    internal Task<ItchPackageTransfer.PartialIdentity?> ReadDownloadValidatorAsync(long gameId, ItchDownloadPlan plan,
+        string platform, CancellationToken ct) =>
+        WithDownloadCredentialAsync(gameId, plan, platform, (credential, key, _, token) =>
+            (packageTransfer ?? ItchPackageTransfer.Shared).ReadClassicValidatorAsync(plan.UploadId!.Value, key, credential, token), ct);
+
     internal Task<ItchLocalPackage> DownloadPackageAsync(long gameId, ItchDownloadPlan plan, string platform,
         StoreDirectoryDeletionHelper.DirectoryIdentity workspace, long bytesPerSecond, Action<DownloadProgress> progress,
         Action<string> reportRestart, CancellationToken ct) =>
@@ -130,12 +135,24 @@ internal sealed partial class ItchProvider
                     if (!access.Accessible)
                         throw new ItchException(ItchFailure.DownloadDenied);
                     downloadKey = access.Key;
-                    var uploads = await ReadUploadsAsync(butler, gameId, transferToken).ConfigureAwait(false);
+                    var uploads = plan.Archive?.Update != null
+                        ? ParseFreshUploads(await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, transferToken).ConfigureAwait(false), gameId)
+                        : await ReadUploadsAsync(butler, gameId, transferToken).ConfigureAwait(false);
                     selectedUpload = uploads.SingleOrDefault(upload => upload.Id == plan.UploadId &&
                         (platform == "linux" ? upload.Linux : upload.Windows))
                         ?? throw new ItchException(ItchFailure.DownloadDenied);
                 }
 
+                if (plan.Archive?.Update is { } update)
+                {
+                    if (!MatchesArchiveVariant(update.Variant, selectedUpload) ||
+                        selectedUpload.BuildId != update.Offer!.Build ||
+                        !SameRevision(update.Offer.Metadata, ItchArchiveOffer.From(selectedUpload), update.Offer.Build, platform))
+                        throw new ItchException(ItchFailure.ArchiveChanged);
+                }
+                else if (plan.Archive?.Validator != null && !SameRevision(plan.Archive.Offer,
+                    ItchArchiveOffer.From(selectedUpload), plan.BuildId, platform))
+                    throw new ItchException(ItchFailure.ArchiveChanged);
                 workspace.PrepareSession();
                 var credential = ItchDownloadCredential.Read(workspace.Database, plan.AccountId);
                 if (plan.Replacement?.Channel is { } channel && selectedUpload.ChannelName != channel)
@@ -146,7 +163,7 @@ internal sealed partial class ItchProvider
                         selectedUpload.Status is not (ItchUploadStatus.Ready or ItchUploadStatus.BuildUnavailable))
                         throw new ItchException(ItchFailure.DownloadDenied);
                     var approvedReplacement = plan.Replacement is { Build: { } previous } replacement &&
-                        replacement.Upload == selectedUpload.Id && (wanted >= previous || replacement.ConfirmedOlder);
+                        replacement.Upload == selectedUpload.Id && (wanted >= previous || replacement.ConfirmedOlder || replacement.ConfirmedNewer);
                     var pinnedArchive = plan.Archive is { } archive && archive.Offer.Channel == ItchArchiveOffer.From(selectedUpload).Channel;
                     if (!approvedReplacement && !pinnedArchive)
                         throw new ItchException(ItchFailure.DownloadDenied);
@@ -184,6 +201,13 @@ internal sealed partial class ItchProvider
             }
         }, ct);
     }
+
+    internal static bool SameRevision(ItchArchiveOffer checkedOffer, ItchArchiveOffer current, long? build, string platform) =>
+        checkedOffer.Channel == current.Channel && checkedOffer.MatchesArchitecture(current, platform) &&
+        (build != null ? checkedOffer.BuildNumber == current.BuildNumber && checkedOffer.ParentBuildId == current.ParentBuildId &&
+            checkedOffer.DeveloperVersion == current.DeveloperVersion :
+            checkedOffer.CatalogLength == current.CatalogLength && checkedOffer.UpdatedAt == current.UpdatedAt &&
+            checkedOffer.Filename == current.Filename);
 
     private static async Task<long> RequireOnlineAccountAsync(IItchButler butler, CancellationToken ct)
     {

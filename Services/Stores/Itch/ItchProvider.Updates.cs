@@ -91,6 +91,7 @@ internal sealed partial class ItchProvider
         var reply = await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, ct).ConfigureAwait(false);
         var uploads = ParseFreshUploads(reply, gameId).ToLookup(upload => upload.Id);
         var probes = new Dictionary<long, (ItchPackageTransfer.PartialIdentity? Identity, ItchFailure? Failure)>();
+        var historical = new Dictionary<(long Upload, long Build), long?>();
         (bool Accessible, bool Bundle, long? Key, Uri? Page)? access = null;
         string? credential = null;
         foreach (var (target, receipt) in entries)
@@ -100,6 +101,30 @@ internal sealed partial class ItchProvider
             var upload = candidates.FirstOrDefault();
             var ambiguous = candidates.Skip(1).Any();
             ItchUpdateResult result = ambiguous ? new(ItchUpdateState.Unverified) : ItchUpdateResult.Compare(receipt, upload);
+            if (!ambiguous && result.State == ItchUpdateState.Unverified && receipt.Build is { } original &&
+                upload is { BuildId: not null, BuildNumber: > 0, Status: ItchUploadStatus.Ready } &&
+                receipt.InstalledUpload?.Evidence?.BuildNumber == null)
+            {
+                var prior = receipt.InstalledUpload?.ObservedBuild ?? original;
+                var key = (receipt.Upload!.Value, prior);
+                if (!historical.TryGetValue(key, out var number) && historical.Count < 8)
+                {
+                    try
+                    {
+                        access ??= await ReadPackageAccessAsync(butler, gameId, accountId, ct, requireFresh: true).ConfigureAwait(false);
+                        if (!access.Value.Accessible) throw new ItchException(ItchFailure.DownloadDenied);
+                        credential ??= ItchDownloadCredential.Read(workspace.Database, accountId);
+                        var builds = await (packageTransfer ?? ItchPackageTransfer.Shared)
+                            .ReadBuildsAsync(key.Item1, prior, access.Value.Key, credential, ct).ConfigureAwait(false);
+                        number = builds.Select(upload.ForHistoricalBuild).OfType<ItchUpload>()
+                            .SingleOrDefault(build => build.BuildId == prior)?.BuildNumber;
+                    }
+                    catch (ItchException ex) when (IsGameFailure(ex.Failure)) { number = null; }
+                    historical.Add(key, number);
+                }
+                if (number > 0)
+                    result = ItchUpdateResult.Compare(receipt, upload, priorBuildNumbers: new() { [prior] = number.Value });
+            }
             if (!ambiguous && ItchUpdateResult.CanReadValidator(receipt, upload, result))
             {
                 if (!probes.TryGetValue(receipt.Upload!.Value, out var verdict))
@@ -122,6 +147,11 @@ internal sealed partial class ItchProvider
                 }
                 result = verdict.Failure is { } failure ? ItchUpdateResult.FromFailure(failure) :
                     ItchUpdateResult.Compare(receipt, upload, verdict.Identity);
+            }
+            if (result.State == ItchUpdateState.Available)
+            {
+                access ??= await ReadPackageAccessAsync(butler, gameId, accountId, ct, requireFresh: true).ConfigureAwait(false);
+                if (!access.Value.Accessible) result = ItchUpdateResult.FromFailure(ItchFailure.DownloadDenied);
             }
             results.Add(target, result);
         }

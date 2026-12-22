@@ -37,6 +37,9 @@ public static class CustomFieldKeyHelper
     public const string StoreUpdateAvailable = InternalStorePrefix + "UpdateAvailable";
     public const string StoreDlcUpdateAvailable = InternalStorePrefix + "DlcUpdateAvailable";
     public const string StoreUpdateLastCheckedUtc = InternalStorePrefix + "LastUpdateCheckUtc";
+    internal const string StoreItchOfferedBuild = InternalStorePrefix + "ItchOfferedBuild";
+    internal const string StoreItchUpdateContext = InternalStorePrefix + "ItchUpdateContext";
+    internal const string StoreItchArchivedUpdate = InternalStorePrefix + "ItchArchivedUpdate";
     public const string StoreUpdateLastStatus = InternalStorePrefix + "LastUpdateCheckStatus";
     public const string StoreUpdateRetryAfterUtc = InternalStorePrefix + "UpdateRetryAfterUtc";
     public const string StoreUninstallRemainingInstallPath = InternalStorePrefix + "UninstallRemainingInstallPath";

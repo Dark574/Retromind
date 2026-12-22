@@ -425,7 +425,8 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
             : Job.Itch?.Archive is { } archive
             ? (archive.Import ? T("Itch.Archive.ImportOrder", "Import archive package")
                 : archive.Only ? T("Itch.Archive.Order", "Archive package") : T("Itch.Archive.InstallOrder", "Install and archive")) +
-                (Job.Platform == "windows" ? " · Windows" : " · Linux")
+                (Job.Platform == "windows" ? " · Windows" : " · Linux") +
+                (archive.Update != null ? " · " + GameArchiveStrings.FormatItchOfferVersion(archive.Offer.Version, Job.Itch.BuildId) : "")
             : Job.Itch?.ArchivedSource != null ? T("Itch.Archive.InstallSource", "Install from archive")
             : Job.Itch?.LocalSource != null ? T("Itch.Install.ManualSource", "Manually supplied package")
             : Job.Itch?.ExternalDownload == true ? T("Itch.Install.External", "External download")

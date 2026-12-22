@@ -169,12 +169,11 @@ public sealed class ItchArchivePackageRow : ViewModelBase
     internal ItchArchiveStore.Entry Entry { get; private set; }
     internal void UpdateCatalog(ItchArchiveStore.RemovalCatalog catalog)
     {
-        var previous = Version;
-        var association = Entry.Association;
-        var observation = Entry.Observation;
+        var previous = Entry;
         Entry = Entry with { Catalog = catalog };
-        if (previous != Version) OnPropertyChanged(nameof(Version));
-        if (association != Entry.Association || observation != Entry.Observation) OnPropertyChanged(nameof(Details));
+        if (previous.ManualVersion != Entry.ManualVersion || previous.ProviderVersion != Entry.ProviderVersion ||
+            previous.DisplayBuild != Entry.DisplayBuild) OnPropertyChanged(nameof(Version));
+        if (previous.Association != Entry.Association || previous.Observation != Entry.Observation) OnPropertyChanged(nameof(Details));
     }
     internal GameArchiveSetKey Key { get; }
     public string Platform { get; }

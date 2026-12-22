@@ -37,7 +37,7 @@ internal sealed partial class ItchProvider
     private sealed record ArchiveVariantScope(ItchArchiveVariant Variant, ItchArchiveStore.Entry[] Entries, string[] Basis);
 
     internal async Task CheckArchivedUploadsAsync(IReadOnlyCollection<ItchArchiveStore.Entry> entries,
-        Action<string?, ItchArchiveCheck[], int, int> report, CancellationToken ct)
+        Action<string?, ItchArchiveCheck[], int, int> report, CancellationToken ct, Action<long, Guid>? account = null, bool prepareDownload = false)
     {
         var variants = entries.GroupBy(ItchArchiveVariant.From).Where(group => group.Key.CanCheck)
             .Select(group => new ArchiveVariantScope(group.Key, group.ToArray(), ItchArchiveUpdate.Basis(group))).ToArray();
@@ -60,6 +60,7 @@ internal sealed partial class ItchProvider
                 await using var butler = await StartAsync(workspace, connect.Token).ConfigureAwait(false);
                 var accountId = await RequireOnlineAccountAsync(butler, connect.Token).ConfigureAwait(false);
                 context = ItchHostState.ArchiveAccountContext(workspace.DownloadSession());
+                account?.Invoke(accountId, workspace.DownloadSession());
                 connect.CancelAfter(Timeout.InfiniteTimeSpan);
                 string? credential = null;
                 int consecutiveFailures = 0;
@@ -75,7 +76,7 @@ internal sealed partial class ItchProvider
                     try
                     {
                         await CheckArchivedGameAsync(butler, accountId, group.Key, group, started, results,
-                            () => credential ??= ItchDownloadCredential.Read(workspace.Database, accountId), game.Token).ConfigureAwait(false);
+                            () => credential ??= ItchDownloadCredential.Read(workspace.Database, accountId), game.Token, prepareDownload).ConfigureAwait(false);
                     }
                     catch (ItchException ex) when (IsGameFailure(ex.Failure))
                     {
@@ -130,7 +131,7 @@ internal sealed partial class ItchProvider
 
     private async Task CheckArchivedGameAsync(IItchButler butler, long accountId, long gameId,
         IEnumerable<ArchiveVariantScope> variants, DateTimeOffset started, List<ItchArchiveCheck> results,
-        Func<string> getCredential, CancellationToken ct)
+        Func<string> getCredential, CancellationToken ct, bool prepareDownload)
     {
         var reply = await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, ct).ConfigureAwait(false);
         var uploads = ParseFreshUploads(reply, gameId);
@@ -184,7 +185,13 @@ internal sealed partial class ItchProvider
             var numbers = key.Origin == ItchArchiveOrigin.Wharf && upload.BuildNumber > 0 &&
                 !scope.Entries.Any(entry => entry.Available && (entry.Observation?.BuildId ?? entry.Receipt.BuildId) == upload.BuildId)
                 ? await PriorBuildNumbers(scope, upload).ConfigureAwait(false) : null;
-            return Success(ItchArchiveUpdateReason.Unchecked, new(upload.BuildId, ItchArchiveOffer.From(upload), validator, numbers));
+            var check = Success(ItchArchiveUpdateReason.Unchecked, new(upload.BuildId, ItchArchiveOffer.From(upload), validator, numbers));
+            if (prepareDownload && ItchArchiveUpdate.Evaluate(key, scope.Entries, check).CanDownload)
+            {
+                if (!upload.CanTransfer) return Success(ItchArchiveUpdateReason.UnavailableBuild);
+                await RequireAccess().ConfigureAwait(false);
+            }
+            return check;
 
             ItchArchiveCheck Success(ItchArchiveUpdateReason reason, ItchArchiveOnlineOffer? offer = null, int alternatives = 0) =>
                 new(key, scope.Basis, started, DateTimeOffset.UtcNow, offer, reason, AlternativeUploads: alternatives);

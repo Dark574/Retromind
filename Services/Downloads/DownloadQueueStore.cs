@@ -85,6 +85,15 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         }
     }
 
+    internal static long RemainingBytes(QueueState state) =>
+        MaxQueueBytes - JsonSerializer.SerializeToUtf8Bytes(state).LongLength - ReservedBytes(state.Jobs);
+
+    private static long ReservedBytes(IReadOnlyList<DownloadJob> jobs) =>
+        jobs.Where(job => job.KeepsPreparedGogSources && job.GogPlan is { IsCheckpointed: true })
+            .Sum(job => ReservedFamilyBytes(job.GogPlan!)) +
+        jobs.Count(job => job.LocalArchive is { Additional: false, Phase: LocalArchiveInstallPhase.Ready or LocalArchiveInstallPhase.Started or
+            LocalArchiveInstallPhase.ChooseStart } && job.State != DownloadState.Cancelled) * 25_600L;
+
     internal void Save(IReadOnlyList<DownloadJob> jobs, bool isPaused = false,
         IReadOnlyList<DownloadJob>? pendingArchiveJobs = null,
         IReadOnlyList<DownloadJob>? pendingItchCleanup = null, IReadOnlyList<GogQueuedStagingRelease>? pendingGogStaging = null)
@@ -107,11 +116,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         var state = new QueueState(isPaused, jobs, pendingArchiveJobs,
             pendingItchCleanup, pendingGogStaging is { Count: > 0 } ? pendingGogStaging : null);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(state);
-        var reserved = jobs.Where(job => job.KeepsPreparedGogSources && job.GogPlan is { IsCheckpointed: true })
-            .Sum(job => ReservedFamilyBytes(job.GogPlan!)) +
-            jobs.Count(job => job.LocalArchive is { Additional: false, Phase: LocalArchiveInstallPhase.Ready or LocalArchiveInstallPhase.Started or
-                LocalArchiveInstallPhase.ChooseStart } && job.State != DownloadState.Cancelled) * 25_600L;
-        if (reserved > 0 && bytes.Length + reserved > MaxQueueBytes)
+        var reserved = ReservedBytes(jobs);
+        if (reserved > 0 && bytes.LongLength + reserved > MaxQueueBytes)
             throw new GogQueueCapacityException();
         if (bytes.Length > MaxQueueBytes)
             throw new InvalidDataException("The download queue exceeds its size limit.");
@@ -169,7 +175,8 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
               job.Kind == (job.Itch.Archive?.Only == true ? DownloadKind.OfflineInstaller :
                   job.Itch.Replacement == null ? DownloadKind.Installation : DownloadKind.Update) &&
               (job.Itch.Archive?.Only != true || !job.InstallRequested && job.PendingInstallation == null) &&
-              job.Itch.ValidProduct(job.StoreGameId)
+              job.Itch.ValidProduct(job.StoreGameId) &&
+              (job.Itch.Archive?.Update == null || job.Itch.Archive.Update.Variant.Platform == job.Platform)
             : job.Itch == null && (job.Kind != DownloadKind.Installation || job.GogPlan?.Local != null || job.LocalArchive != null)) &&
         (job.Kind != DownloadKind.OfflineInstaller || job.Store == DownloadStore.Gog || job.Itch?.Archive?.Only == true) &&
         (!(job.GogArchivePendingAfterInstall || job.GogStagingCleanupProtected) || job.Store == DownloadStore.Gog) &&

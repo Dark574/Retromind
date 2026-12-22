@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -782,6 +783,10 @@ public sealed partial class DownloadManagerService
     internal bool Enqueue(string itemId, DownloadStore store, DownloadKind kind, string revision = "",
         bool automatic = false, string? platform = null, string? storeGameId = null, ItchDownloadPlan? itch = null)
     {
+        if (store == DownloadStore.Itch && kind == DownloadKind.OfflineInstaller && !automatic &&
+            itch is { Archive.Only: true } && storeGameId != null && platform != null &&
+            itch.ArchiveSourceKey(storeGameId, platform) != null)
+            return EnqueueItchArchives([(storeGameId, platform, itch)]) == 1;
         DownloadSettings settings;
         lock (_gate) settings = _settings;
         var id = Guid.NewGuid();
@@ -828,6 +833,120 @@ public sealed partial class DownloadManagerService
 
             next.Add(job);
             return Save(next);
+        }
+    }
+
+    internal DownloadJob? PendingItchArchive(DownloadJob consumer, ItchLocalPackage package)
+    {
+        if (consumer.Itch?.TechnicalSourceKey(consumer.StoreGameId!, consumer.Platform!) is not { } key ||
+            package.ArchiveEvidence == null) return null;
+        // A paused archive order still expresses an archive request. Another
+        // explicitly requested install may already have the complete package.
+        // Leave the paused order's state alone; resuming it will find coverage.
+        lock (_gate)
+            return _jobs.FirstOrDefault(job => job.Itch is { Archive.Only: true } plan &&
+                job.State is DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.WaitingForSpace or DownloadState.Paused &&
+                plan.AccountId == consumer.Itch.AccountId && plan.Session == consumer.Itch.Session &&
+                job.StoreGameId == consumer.StoreGameId && job.Platform == consumer.Platform &&
+                plan.UploadId == consumer.Itch.UploadId && plan.BuildId == consumer.Itch.BuildId &&
+                plan.TechnicalSourceKey(job.StoreGameId!, job.Platform!) == key &&
+                ItchProvider.SameRevision(plan.SourceOffer!, package.ArchiveEvidence.Offer, plan.BuildId, job.Platform!) &&
+                (plan.Archive.SourceValidator == null || plan.Archive.SourceValidator == package.ArchiveEvidence.Validator));
+    }
+
+    internal int EnqueueItchArchives(IEnumerable<(string Product, string Platform, ItchDownloadPlan Plan)> plans)
+    {
+        lock (_gate)
+        {
+            if (!_loaded || _stopping || _persistenceFailed || _exclusiveInstallAccess) return 0;
+            var exact = new Dictionary<(string Key, long Account, Guid Session), HashSet<ItchPackageTransfer.PartialIdentity?>>();
+            var strong = new HashSet<(string Variant, long Account, Guid Session, ItchPackageTransfer.PartialIdentity Validator)>();
+            var consumers = new Dictionary<string, Guid>();
+            var activeJobs = _jobs.Where(job => !CanRemoveHistory(job)).ToArray();
+            var activeCount = activeJobs.Length;
+            var remainingBytes = DownloadQueueStore.RemainingBytes(new(_queuePaused, activeJobs, _pendingArchiveJobs,
+                _pendingItchCleanup, _pendingGogStaging.Count == 0 ? null : _pendingGogStaging));
+            var cleanupReserve = activeJobs.Where(job => job.Itch?.Archive?.Only == true)
+                .Select(job => JsonSerializer.SerializeToUtf8Bytes(job).LongLength).DefaultIfEmpty(0).Max();
+            foreach (var existing in activeJobs)
+            {
+                if (existing.Itch is not { } other) continue;
+                if (other.ArchiveSourceKey(existing.StoreGameId!, existing.Platform!) is { } key)
+                    Remember(other, existing.StoreGameId!, existing.Platform!, key);
+                else if (existing.State is DownloadState.Queued or DownloadState.WaitingForWindow or DownloadState.WaitingForSpace &&
+                    other.TechnicalSourceKey(existing.StoreGameId!, existing.Platform!) is { } source)
+                    consumers.TryAdd(source, existing.Id);
+            }
+
+            var target = new ItchArchiveTarget(_settings.EffectiveItchArchiveDirectory ?? "",
+                _settings.ItchArchiveIdentity ?? Guid.Empty, _settings.ItchArchiveInode, _settings.ItchArchiveFileSystem);
+            var added = new List<DownloadJob>();
+            var precede = new Dictionary<Guid, List<DownloadJob>>();
+            foreach (var (product, platform, plan) in plans)
+            {
+                if (activeCount >= DownloadQueueStore.Capacity) break;
+                if (plan.Archive is not { Only: true } archive || archive.Target != target ||
+                    plan.ArchiveSourceKey(product, platform) is not { } key) continue;
+                var validator = archive.SourceValidator;
+                var identity = (key, plan.AccountId, plan.Session);
+                if (exact.TryGetValue(identity, out var variants) &&
+                    (validator == null || variants.Contains(null) || variants.Contains(validator)) ||
+                    validator != null && strong.Contains((plan.ArchiveVariantKey(product, platform)!, plan.AccountId, plan.Session, validator)))
+                    continue;
+                var revision = validator == null ? key : StoreInstallationReceipt.Hash(key + validator.Resource + validator.Validator + validator.Length);
+                var job = new DownloadJob(Guid.NewGuid(), "itch_archive_" + revision, DownloadStore.Itch,
+                    DownloadKind.OfflineInstaller, revision, false, false, false, DownloadState.Queued,
+                    Platform: platform, StoreGameId: product, Itch: plan);
+                if (!DownloadQueueStore.IsValid(job)) continue;
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(job).LongLength + 1;
+                // Keep space for the terminal transition and its pending staging cleanup record.
+                var reserve = Math.Max(cleanupReserve, bytes);
+                if (remainingBytes - bytes < reserve + 512) continue;
+                cleanupReserve = reserve;
+                remainingBytes -= bytes;
+                Remember(plan, product, platform, key);
+                activeCount++;
+                added.Add(job);
+                if (consumers.TryGetValue(plan.TechnicalSourceKey(product, platform)!, out var consumer))
+                {
+                    if (!precede.TryGetValue(consumer, out var scheduled)) precede[consumer] = scheduled = [];
+                    scheduled.Add(job);
+                }
+            }
+            if (added.Count == 0) return 0;
+            var replacedHistory = added.Select(job => job.ItemId).ToHashSet();
+            var history = _jobs.Where(job => CanRemoveHistory(job) && !replacedHistory.Contains(job.ItemId))
+                .Select(job => (job.Id, Bytes: JsonSerializer.SerializeToUtf8Bytes(job).LongLength + 1)).ToArray();
+            var historyBytes = history.Sum(entry => entry.Bytes);
+            var historyToRemove = 0;
+            while (historyToRemove < history.Length &&
+                (activeCount + history.Length - historyToRemove > DownloadQueueStore.Capacity ||
+                 historyBytes > remainingBytes - cleanupReserve - 512))
+                historyBytes -= history[historyToRemove++].Bytes;
+            var next = new List<DownloadJob>();
+            foreach (var existing in _jobs)
+            {
+                if (CanRemoveHistory(existing))
+                {
+                    if (replacedHistory.Contains(existing.ItemId)) continue;
+                    if (historyToRemove > 0) { historyToRemove--; continue; }
+                }
+                if (precede.TryGetValue(existing.Id, out var scheduled)) next.AddRange(scheduled);
+                next.Add(existing);
+            }
+            var prioritized = precede.Values.SelectMany(jobs => jobs).Select(job => job.Id).ToHashSet();
+            next.AddRange(added.Where(job => !prioritized.Contains(job.Id)));
+            return Save(next) ? added.Count : 0;
+
+            void Remember(ItchDownloadPlan plan, string product, string platform, string key)
+            {
+                var identity = (key, plan.AccountId, plan.Session);
+                if (!exact.TryGetValue(identity, out var variants)) exact[identity] = variants = [];
+                var validator = plan.Archive!.SourceValidator;
+                variants.Add(validator);
+                if (validator != null)
+                    strong.Add((plan.ArchiveVariantKey(product, platform)!, plan.AccountId, plan.Session, validator));
+            }
         }
     }
 
