@@ -44,7 +44,8 @@ internal enum ItchFailure
 }
 
 // RPC errors, URLs and HTTP response bodies can contain credentials. Keep this boundary opaque.
-internal sealed class ItchException(ItchFailure failure) : Exception($"itch.io operation failed ({failure}).")
+internal sealed class ItchException(ItchFailure failure, DateTimeOffset? retryAt = null) : Exception($"itch.io operation failed ({failure}).")
 {
     internal ItchFailure Failure { get; } = failure;
+    internal DateTimeOffset? RetryAt { get; } = retryAt;
 }

@@ -2686,6 +2686,25 @@ collision suffixes and a durable job reservation. A descriptor-relative no-repla
 the entire generation. Committed paths remain stable. The manifest limits are 16,384 packages and 64 MiB
 of serialized UTF-8 metadata; writes enforce the byte limit before replacing the manifest.
 
+Explicit archive update checks use the same authenticated Butler operation and fresh upload list parsing as
+installed-game checks. They group archived variants by Game ID and keep the exact upload, channel and
+platform. Known architecture tags must also agree. A completed Wharf build is ordered by its per-channel build number or an established parent
+relationship. Legacy receipts without those fields can use bounded requests for the specific archived build.
+Classic checks compare the confirmed upload size, comparable strong HTTP representation evidence and
+filename/timestamp metadata. A metadata-only match does not establish a remote content digest.
+
+The optional per-volume `.retromind-itch-updates.json` holds the latest successful online observation and
+any later retrieval failure for each checked variant. Its account context is derived from the existing
+random private session marker. It has a separate short write lease and bounded, atomic batch writes.
+It is reconstructible and independent of the V6 content manifest. Every stored result is evaluated against
+the usable current generations and their confirmed observations. The latest confirmation governs changed-offer decisions; the original receipt can additionally prove an exact prior build or scoped representation. A changed comparison basis is retained
+only when the current content covers the checked offer or the remaining generations belong to the checked
+basis. Manual association revisions retire checks after a reassignment. Display labels have no role in
+comparison. Successful publication of a new or byte-identical generation can therefore satisfy a previously
+observed offer immediately. The archive view presents the per-variant status and check time and updates
+the existing shared filters. The explicitly started check runs for the lifetime of the desktop workflow,
+supports cancellation and performs no automatic download, installation or removal.
+
 Offline installation pins the archive volume, generation, stable source product and digest in the queued job. It uses a
 read-only file descriptor, verifies the digest, and repeats the archive and file identity checks before publication.
 The existing installer handles extraction, launch selection, and user file protection during a replacement.

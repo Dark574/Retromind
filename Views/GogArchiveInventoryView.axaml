@@ -174,8 +174,16 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
-                        <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}" Command="{Binding CheckGogArchiveUpdates}"
-                                ToolTip.Tip="{x:Static p:GogArchiveStrings.ArchiveUpdateHint}" />
+                        <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}">
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuItem Header="{x:Static p:GameArchiveStrings.CheckGogUpdates}" Command="{Binding CheckGogArchiveUpdates}"
+                                              ToolTip.Tip="{x:Static p:GogArchiveStrings.ArchiveUpdateHint}" />
+                                    <MenuItem Header="{x:Static p:GameArchiveStrings.CheckItchUpdates}" Command="{Binding CheckItchArchiveUpdates}"
+                                              IsVisible="{Binding HasItchUpdateAction}" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
                         <Button Content="{x:Static p:GameArchiveStrings.Check}" Command="{Binding CheckGameArchive}" />
                         <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding CancelLocalArchiveCheck}"
                                 IsVisible="{Binding RunLocalArchiveCheck.CanBeCanceled}" />
@@ -583,6 +591,8 @@
                                 <TextBlock Text="{Binding SelectedGameArchiveRow.Title}" FontSize="19" FontWeight="SemiBold"
                                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                            ToolTip.Tip="{Binding SelectedGameArchiveRow.Title}" />
+                                <TextBlock Text="{Binding SelectedGameArchiveRow.Updates}" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding SelectedGameArchiveRow.UpdateDetails}" TextWrapping="Wrap" />
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                                     <TextBlock Text="{x:Static p:GogArchiveStrings.ProductArchiveSize}" Opacity="0.8" />
                                     <TextBlock Grid.Column="1" Text="{Binding SelectedItchSize}" TextTrimming="CharacterEllipsis"
@@ -610,11 +620,13 @@
                                     </ListBox.Styles>
                                     <ListBox.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ItchArchivePackageRow">
-                                            <Grid ColumnDefinitions="0.8*,1.2*,*,*" ColumnSpacing="5" ToolTip.Tip="{Binding Name}">
+                                            <Grid ColumnDefinitions="0.8*,1.2*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="5" ToolTip.Tip="{Binding Name}">
                                                 <TextBlock Text="{Binding Platform}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Platform}" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Version}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Version}" />
                                                 <TextBlock Grid.Column="2" Text="{Binding Size}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Size}" />
                                                 <TextBlock Grid.Column="3" Text="{Binding Local}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Local}" />
+                                                <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Text="{Binding UpdateStatus}" TextTrimming="CharacterEllipsis"
+                                                           Opacity="0.8" ToolTip.Tip="{Binding UpdateDescription}" />
                                             </Grid>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>

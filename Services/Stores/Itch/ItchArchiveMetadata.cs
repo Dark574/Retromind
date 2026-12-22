@@ -17,13 +17,28 @@ internal sealed record ItchArchiveTarget(string Path, Guid Id, ulong Inode, stri
 }
 
 internal sealed record ItchArchiveOffer(string? Filename, string? DisplayName, string? Channel, string? Version,
-    DateTimeOffset? UpdatedAt)
+    DateTimeOffset? UpdatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CatalogLength = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? BuildNumber = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ParentBuildId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DeveloperVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LinuxArchitecture = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WindowsArchitecture = null)
 {
     internal static ItchArchiveOffer From(ItchUpload upload) => new(ItchArchiveMetadata.Label(upload.Filename),
         ItchArchiveMetadata.Label(upload.DisplayName), ItchArchiveMetadata.Label(upload.ChannelName),
-        ItchArchiveMetadata.Label(upload.Version), upload.UpdatedAt);
+        ItchArchiveMetadata.Label(upload.Version), upload.UpdatedAt,
+        upload.Size > 0 ? upload.Size : null, upload.BuildNumber, upload.ParentBuildId, ItchArchiveMetadata.Label(upload.DeveloperVersion),
+        upload.LinuxArchitecture, upload.WindowsArchitecture);
 
-    internal bool IsValid => new[] { Filename, DisplayName, Channel, Version }.All(ItchArchiveMetadata.ValidLabel);
+    internal bool IsValid => new[] { Filename, DisplayName, Channel, Version, DeveloperVersion }.All(ItchArchiveMetadata.ValidLabel) &&
+        CatalogLength is null or > 0 && BuildNumber is null or > 0 && ParentBuildId is null or > 0 &&
+        LinuxArchitecture is null or "all" or "386" or "amd64" && WindowsArchitecture is null or "all" or "386" or "amd64";
+
+    internal string? Architecture(string platform) => platform == "linux" ? LinuxArchitecture : WindowsArchitecture;
+
+    internal bool MatchesArchitecture(ItchArchiveOffer other, string platform) =>
+        Architecture(platform) is not { } prior || other.Architecture(platform) is not { } current || prior == current;
 }
 
 internal sealed record ItchArchiveEvidence(ItchArchiveOffer Offer, ItchPackageTransfer.PartialIdentity? Validator)
@@ -92,9 +107,10 @@ internal sealed record ItchArchiveReceipt(Guid Generation, long? GameId, string 
 
 // Only manual associations may change. The original receipt and source path remain immutable.
 internal sealed record ItchArchiveAssociation(long? GameId, long? UploadId = null, long? BuildId = null, ItchArchiveOffer? Offer = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? Revision = null)
 {
-    internal bool IsValid => GameId is null or > 0 && UploadId is null or > 0 && BuildId is null or > 0 &&
+    internal bool IsValid => (Revision == null || Revision != Guid.Empty) && GameId is null or > 0 && UploadId is null or > 0 && BuildId is null or > 0 &&
         (GameId != null || UploadId == null && BuildId == null && Offer == null && Title == null) &&
         ItchArchiveMetadata.ValidLabel(Title) &&
         (UploadId != null || BuildId == null && Offer == null) && (Offer == null || Offer.IsValid);

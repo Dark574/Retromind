@@ -89,13 +89,7 @@ internal sealed partial class ItchProvider
         Dictionary<ItchUpdateTarget, ItchUpdateResult> results, CancellationToken ct)
     {
         var reply = await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, ct).ConfigureAwait(false);
-        if (ItchJson.Field(reply, "stale").ValueKind == JsonValueKind.True)
-            throw new ItchException(ItchFailure.Offline);
-        // Butler serializes an empty upload slice as null.
-        if (ItchJson.Field(reply, "uploads").ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
-            throw new ItchException(ItchFailure.Catalog);
-
-        var uploads = ItchJson.Items(reply, "uploads").Select(ItchUpload.Parse).ToLookup(upload => upload.Id);
+        var uploads = ParseFreshUploads(reply, gameId).ToLookup(upload => upload.Id);
         var probes = new Dictionary<long, (ItchPackageTransfer.PartialIdentity? Identity, ItchFailure? Failure)>();
         (bool Accessible, bool Bundle, long? Key, Uri? Page)? access = null;
         string? credential = null;

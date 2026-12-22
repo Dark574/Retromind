@@ -250,6 +250,11 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
 {
     internal ItchLaunchHint[]? LaunchTargets { get; init; }
     internal string? Storage { get; init; }
+    internal string? DeveloperVersion { get; init; }
+    internal string? LinuxArchitecture { get; init; }
+    internal string? WindowsArchitecture { get; init; }
+    internal long? BuildNumber { get; init; }
+    internal long? ParentBuildId { get; init; }
     internal DateTimeOffset? CreatedAt { get; init; }
     internal DateTimeOffset? UpdatedAt { get; init; }
     internal Version? VersionOrder { get; init; }
@@ -280,6 +285,9 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
         return this with
         {
             BuildId = id,
+            DeveloperVersion = version,
+            BuildNumber = PositiveNumber(build, "version"),
+            ParentBuildId = PositiveNumber(build, "parentBuildId"),
             Size = ItchJson.Number(full, "size"),
             Version = version ?? (ItchJson.Number(build, "version") is > 0 and var buildNumber
                 ? buildNumber.ToString(CultureInfo.InvariantCulture) : null),
@@ -341,12 +349,20 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
         {
             LaunchTargets = ItchLaunchHint.Parse(item),
             Storage = storage,
+            DeveloperVersion = userVersion,
+            LinuxArchitecture = ReadArchitecture(platforms, "linux"),
+            WindowsArchitecture = ReadArchitecture(platforms, "windows"),
+            BuildNumber = PositiveNumber(build, "version"),
+            ParentBuildId = PositiveNumber(build, "parentBuildId"),
             VersionOrder = versionOrder,
             Prerelease = prerelease,
             CreatedAt = ReadDate(item, "createdAt"),
             UpdatedAt = ReadDate(item, "updatedAt")
         };
     }
+
+    private static long? PositiveNumber(JsonElement item, string field) =>
+        ItchJson.Number(item, field) is > 0 and var value ? value : null;
 
     private static (Version? Number, bool Prerelease) ParseVersion(string? userVersion, string filename)
     {
@@ -388,6 +404,9 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
         var host = ReadLabel(item, "host");
         return host != null && Uri.CheckHostName(host) == UriHostNameType.Dns ? host : null;
     }
+
+    private static string? ReadArchitecture(JsonElement item, string platform) =>
+        ItchJson.Text(item, platform) is ("all" or "386" or "amd64") and var architecture ? architecture : null;
 
     private static bool HasPlatform(JsonElement item, string platform) =>
         ItchJson.Field(item, platform).ValueKind == JsonValueKind.True || !string.IsNullOrEmpty(ItchJson.Text(item, platform));

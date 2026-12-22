@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Check all archived itch.io games or a selected product for updates, independently of installed games. See the affected package variants, filter available updates, cancel a check, and retain applicable results after restarting. Successfully archived updates clear their corresponding offer.
 - Edit or reset the display version of an archived itch.io package and an installed game independently, including older packages and offline installations. New packages use readable game and platform folders with the original package name where possible. Identical confirmed downloads reuse the existing archive generation, and larger collections support up to 16,384 packages.
 - Import local installers, patches and expansions with a simpler form, suggested package names and versions, and optional game assignments. Related additional packages are grouped automatically and can be copied or moved to a suggested archive folder.
 - Optionally associate local installers, patches and expansions with a game from GOG, itch.io, the local archive or your library. Find related local packages in the Game archive and choose a suitable existing installation when installing additional software.

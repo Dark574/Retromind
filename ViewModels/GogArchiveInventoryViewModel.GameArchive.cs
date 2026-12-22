@@ -198,11 +198,16 @@ public sealed partial class GogArchiveInventoryViewModel
                 var catalog = await Task.Run(() => store.SetVersion(settings, package.Entry, version));
                 if (_disposed || SettingsTarget(_settings()) != SettingsTarget(settings)) return;
                 // The metadata write changes the manifest stamp but does not touch any payload.
-                var groupingChanged = _itchPackages.Any(row => (row.Entry with { Catalog = catalog }).DisplayProductKey != row.Entry.DisplayProductKey);
-                if (groupingChanged)
+                var associationsChanged = _itchPackages.Any(row =>
                 {
-                    _itchPackages = _itchPackages.Select(row => new ItchArchivePackageRow(row.Entry with { Catalog = catalog })).ToArray();
-                    RebuildGameArchiveRows();
+                    var updated = row.Entry with { Catalog = catalog };
+                    return updated.Association != row.Entry.Association || updated.Observation != row.Entry.Observation;
+                });
+                if (associationsChanged || catalog.Manifest.Packages.Length != _itchPackages.Count ||
+                    !catalog.Manifest.Packages.Select(receipt => receipt.Generation).ToHashSet().SetEquals(
+                        _itchPackages.Select(row => row.Entry.Receipt.Generation)))
+                {
+                    await RefreshItchArchiveAsync();
                 }
                 else
                 {
@@ -316,6 +321,10 @@ public sealed partial class GogArchiveInventoryViewModel
         if (target != _itchTarget)
         {
             _itchPackages = [];
+            _itchChecks.Clear();
+            _itchUpdates.Clear();
+            _itchVariants.Clear();
+            _itchProductGroups.Clear();
             _itchConnected = false;
             _itchTarget = target;
             gameId = null;
@@ -333,8 +342,15 @@ public sealed partial class GogArchiveInventoryViewModel
                 _itchStatus = GameArchiveStrings.Get("NotConfigured", "Not configured");
                 return;
             }
-            var packages = await Task.Run(() => store.ListProduct(settings, gameId, load.Token)
-                .Select(entry => new ItchArchivePackageRow(entry)).ToArray(), load.Token);
+            var checkRevision = _itchChecksRevision;
+            var result = await Task.Run(() =>
+            {
+                var packages = store.ListProduct(settings, gameId, load.Token)
+                    .Select(entry => new ItchArchivePackageRow(entry)).ToArray();
+                var context = _itchUpdateProvider?.ArchiveAccountContext;
+                return (packages, context, checks: store.ReadUpdateChecks(settings, context));
+            }, load.Token);
+            var packages = result.packages;
             if (!Current()) return;
             var catalog = packages.FirstOrDefault()?.Entry.Catalog;
             _itchPackages = gameId == null ? packages : _itchPackages.Where(package => package.Entry.ProductKey != gameId)
@@ -344,6 +360,14 @@ public sealed partial class GogArchiveInventoryViewModel
                 GameArchiveStrings.Get("Configuration.AvailableShort", "Available") :
                 StoreInstallPathHelper.TryResolveStoredPath(target.Path, out var path) ? path : target.Path ?? "";
             _itchConnected = true;
+            if (checkRevision == _itchChecksRevision)
+            {
+                _itchCheckContext = result.context;
+                _itchChecks = result.checks;
+            }
+            else if (_itchCheckContext == result.context)
+                foreach (var check in result.checks.Values)
+                    _itchChecks.TryAdd(check.Variant, check);
         }
         catch (OperationCanceledException) when (load.IsCancellationRequested) { }
         catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
@@ -365,8 +389,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     OnPropertyChanged(nameof(SharedArchivePath));
                     OnPropertyChanged(nameof(ItchArchiveConnection));
                     OnPropertyChanged(nameof(ItchArchiveConnectionDetails));
-                    OnPropertyChanged(nameof(ArchiveSummary));
-                    OnPropertyChanged(nameof(ArchiveTotals));
+                    RefreshItchUpdateProjection();
                     RebuildGameArchiveRows();
                     RefreshItchCommands();
                 }
@@ -387,6 +410,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RefreshItchCommands()
     {
+        RefreshItchUpdateCommands();
         DownloadItchArchive?.NotifyCanExecuteChanged();
         ImportItchArchive?.NotifyCanExecuteChanged();
         InstallItchArchive?.NotifyCanExecuteChanged();
@@ -400,7 +424,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (ShowItchDetails) PrepareRemoval();
     }
 
-    private int ItchArchiveProducts => _itchPackages.Select(package => package.Key.Product).Distinct().Count();
+    private int ItchArchiveProducts => _itchProductGroups.Count;
     private int ItchLocalFindings => _itchConnected ? _itchPackages.Count(package => !package.Entry.Available) : 0;
 
     private GameArchiveLocalState UnavailableGogState => _overview?.Manifest.Status switch
@@ -441,40 +465,56 @@ public sealed partial class GogArchiveInventoryViewModel
                     row.Product.FamilyId, GameArchiveColumns, row, historical: true)));
         }
 
-        var itchLocal = LocalStatusFilter?.Key;
-        if (IncludesSource(GameArchiveSource.Itch) && CleanupFilter?.Key == null && LanguageFilter?.Key == null &&
-            StatusFilter?.Key is null or nameof(GogArchiveUpdateStatus.Unchecked))
-        {
-            foreach (var group in _itchPackages.GroupBy(package => package.Key.Product))
-            {
-                var title = group.First().Entry.Receipt.Title;
-                if (!title.Contains(TitleSearch.Trim(), StringComparison.CurrentCultureIgnoreCase) &&
-                    !group.Key.Id.Contains(TitleSearch.Trim(), StringComparison.Ordinal))
-                    continue;
-                var packages = group.Where(package => PlatformFilter?.Key == null || package.Platform == PlatformFilter.Key).ToArray();
-                var state = !_itchConnected ? GameArchiveLocalState.Unavailable :
-                    group.Any(package => package.Entry.Local == ItchArchiveStore.Availability.Unassessable) ? GameArchiveLocalState.Problem :
-                    group.Any(package => package.Entry.Local == ItchArchiveStore.Availability.Missing) ? GameArchiveLocalState.Incomplete : GameArchiveLocalState.Ok;
-                if (packages.Length == 0 || itchLocal != null && itchLocal != state.ToString())
-                    continue;
-                if (!_itchConnected)
-                    packages = packages.Select(package => new ItchArchivePackageRow(package.Entry, historical: true)).ToArray();
-                rows.Add(new(group.Key, title, title, group.Key.Id, GameArchiveColumns, packages: packages,
-                    historical: !_itchConnected, localState: state));
-            }
-        }
+        foreach (var (key, group) in _itchProductGroups)
+            if (BuildItchRow(key, group) is { } row) rows.Add(row);
 
         AddLocalGameRows(rows);
         RefreshGameLinkIndex();
+        ReplaceGameArchiveRows(rows, selection, selectedGeneration, priorIndex, packageId);
+    }
+
+    private GameArchiveRow? BuildItchRow(GameArchiveProductKey key, ItchArchivePackageRow[] group)
+    {
+        if (!IncludesSource(GameArchiveSource.Itch) || CleanupFilter?.Key != null || LanguageFilter?.Key != null) return null;
+        var title = group[0].Entry.Receipt.Title;
+        var search = TitleSearch.Trim();
+        if (!title.Contains(search, StringComparison.CurrentCultureIgnoreCase) && !key.Id.Contains(search, StringComparison.Ordinal))
+            return null;
+        var itchLocal = LocalStatusFilter?.Key;
+        var packages = group.GroupBy(package => ItchArchiveVariant.From(package.Entry))
+            .Where(variant => (PlatformFilter?.Key == null || variant.First().Platform == PlatformFilter.Key) &&
+                (StatusFilter?.Key == null || variant.First().Update.Status.ToString() == StatusFilter.Key ||
+                    StatusFilter.Key == nameof(GogArchiveUpdateStatus.MetadataError) && variant.First().Update.Failure != null) &&
+                (itchLocal == null || ItchLocalState(variant).ToString() == itchLocal))
+            .SelectMany(variant => variant).ToArray();
+        if (packages.Length == 0) return null;
+        var state = ItchLocalState(packages);
+        if (!_itchConnected)
+            packages = packages.Select(package => new ItchArchivePackageRow(package.Entry, historical: true)).ToArray();
+        return new(key, title, title, key.Id, GameArchiveColumns, packages: packages,
+            historical: !_itchConnected, localState: state);
+    }
+
+    private GameArchiveLocalState ItchLocalState(IEnumerable<ItchArchivePackageRow> packages) =>
+        !_itchConnected ? GameArchiveLocalState.Unavailable :
+            packages.Any(package => package.Entry.Local == ItchArchiveStore.Availability.Unassessable) ? GameArchiveLocalState.Problem :
+            packages.Any(package => package.Entry.Local == ItchArchiveStore.Availability.Missing) ? GameArchiveLocalState.Incomplete : GameArchiveLocalState.Ok;
+
+    private void ReplaceGameArchiveRows(List<GameArchiveRow> rows, GameArchiveProductKey? selection,
+        Guid? selectedGeneration, int priorIndex, Guid? packageId = null)
+    {
         var ordered = rows.OrderBy(row => row.Group, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(row => row.Key.Source).ThenBy(row => row.GroupId, StringComparer.Ordinal).ToArray();
+        _visibleItchProducts = ordered.Where(row => row.Key.Source == GameArchiveSource.Itch).ToDictionary(row => row.Key);
         _changingGameArchiveRows = true;
         try { GameArchiveRows = ordered; }
         finally { _changingGameArchiveRows = false; }
-        SelectedGameArchiveRow = ordered.FirstOrDefault(row => selectedGeneration != null &&
+        var next = ordered.FirstOrDefault(row => selectedGeneration != null &&
             row.Packages.Any(package => package.Entry.Receipt.Generation == selectedGeneration)) ??
             ordered.FirstOrDefault(row => row.Key == selection) ??
             NearestArchiveMatch(ordered, priorIndex, row => !row.Context);
+        if (ReferenceEquals(next, SelectedGameArchiveRow)) OnPropertyChanged(nameof(SelectedGameArchiveRow));
+        else SelectedGameArchiveRow = next;
         if (selectedGeneration != null && SelectedItchPackages.FirstOrDefault(package => package.Entry.Receipt.Generation == selectedGeneration) is { } selectedItch)
             SelectedItchPackage = selectedItch;
         if (packageId != null && SelectedLocalPackages.FirstOrDefault(package => package.Key.Package == packageId) is { } moved)

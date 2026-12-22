@@ -25,6 +25,38 @@ internal sealed class ItchHostState(string? stateHome, string portableRoot)
         return home == null || !Path.IsPathFullyQualified(home) ? null : Path.Combine(home, ".local", "state");
     }
 
+    // Reading the existing random session marker requires neither Butler nor
+    // the operation lease. The marker is absent before the first package use.
+    internal string? ArchiveAccountContext()
+    {
+        if (stateHome == null || !Path.IsPathFullyQualified(stateHome)) return null;
+        try
+        {
+            var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_portableRoot)));
+            var instance = Path.Combine(stateHome, "retromind", "itchio", id);
+            var session = Path.Combine(instance, "session");
+            if (IsUnder(_portableRoot, instance) || StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(session) ||
+                !Directory.Exists(session) || File.Exists(Path.Combine(instance, "logout-pending"))) return null;
+            RequirePrivate(instance, DirectoryMode);
+            RequirePrivate(session, DirectoryMode);
+            var directory = StoreDirectoryDeletionHelper.CaptureDirectory(session);
+            var path = Path.Combine(session, "download-session");
+            var entry = StoreDirectoryDeletionHelper.ReadRegularChild(directory, path, singleLink: true);
+            if (entry == null) return null;
+            RequirePrivate(path, FileModePrivate);
+            using var file = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
+            if (file.Length != 16) return null;
+            Span<byte> bytes = stackalloc byte[16];
+            file.ReadExactly(bytes);
+            return new Guid(bytes) == Guid.Empty ? null : Convert.ToHexString(SHA256.HashData(bytes));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ItchException or ArgumentException)
+        { return null; }
+    }
+
+    internal static string ArchiveAccountContext(Guid session) =>
+        Convert.ToHexString(SHA256.HashData(session.ToByteArray()));
+
     internal Workspace Open()
     {
         if (!OperatingSystem.IsLinux() || stateHome == null || !Path.IsPathFullyQualified(stateHome))

@@ -181,7 +181,10 @@ internal sealed partial class DesktopDownloadWorkflow
             InstallOfflineAdditional is { } additional ? (store, key) => additional(dialog, store, key) : null);
         ApplyLocalCheck(model, showLocalCheck);
         model.ConfigureArchiveUpdates(StartArchiveUpdates, () => _archiveUpdateCancellation?.Cancel());
-        model.SetArchiveUpdateProgress(_archiveUpdateCancellation != null, _archiveUpdateText);
+        model.ConfigureItchUpdates(itch?.UpdateProvider, StartItchArchiveUpdates, () => _itchArchiveUpdateCancellation?.Cancel());
+        model.SetArchiveUpdateProgress(_archiveUpdateCancellation != null || _itchArchiveUpdateCancellation != null,
+            _archiveUpdateCancellation != null || _itchArchiveUpdateText.Length == 0 ? _archiveUpdateText : _itchArchiveUpdateText,
+            itch: _itchArchiveUpdateCancellation != null);
         void RefreshLocalCheck() => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gameArchiveWindow, dialog))
@@ -201,6 +204,12 @@ internal sealed partial class DesktopDownloadWorkflow
                 _ = model.RefreshItchArchiveAsync(gameId);
         });
         if (itch != null) itch.ArchiveChanged += RefreshItch;
+        void ItchAccountChanged() => Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(_gameArchiveWindow, dialog))
+                model.InvalidateItchAccount();
+        });
+        if (itch?.UpdateProvider is { } itchProvider) itchProvider.AccountChanged += ItchAccountChanged;
         void RefreshPublished(GogArchiveDestination destination) => Dispatcher.UIThread.Post(() =>
         {
             if (ReferenceEquals(_gameArchiveWindow, dialog))
@@ -251,6 +260,7 @@ internal sealed partial class DesktopDownloadWorkflow
                 return;
             _gameArchiveWindow = null;
             if (itch != null) itch.ArchiveChanged -= RefreshItch;
+            if (itch?.UpdateProvider is { } accountProvider) accountProvider.AccountChanged -= ItchAccountChanged;
             gogDownloads.ArchivePublished -= RefreshPublished;
             _archiveHealth.ArchiveChecked -= RefreshLocalCheck;
             CleanupChanged -= RefreshCleanup;

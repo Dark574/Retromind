@@ -127,6 +127,7 @@ internal sealed partial class DesktopDownloadWorkflow(
     internal void SettingsChanged()
     {
         var settings = workspace.Settings.Downloads;
+        if (_itchCheckTarget != null && _itchCheckTarget != ItchTarget(settings)) _itchArchiveUpdateCancellation?.Cancel();
         var previousMode = _automaticUpdateMode;
         _automaticUpdateMode = settings?.AutomaticUpdates ?? AutomaticUpdateMode.Disabled;
         _archiveInstallAttempts.Clear();
@@ -200,10 +201,11 @@ internal sealed partial class DesktopDownloadWorkflow(
         CleanupChanged -= OnArchiveCleanupForInstallOffer;
         epic.InstallationApplied -= manager.RecordAppliedInstallation;
         _archiveUpdateCancellation?.Cancel();
+        _itchArchiveUpdateCancellation?.Cancel();
         var stopJobs = manager.StopAsync();
         var stopGog = gog.StopBackgroundChecksAsync();
         _checkCancellation?.Cancel();
-        await Task.WhenAll(stopJobs, stopGog, _checks, _archiveUpdateTask, _offerUpdates, _archiveInstallOffers);
+        await Task.WhenAll(stopJobs, stopGog, _checks, _archiveUpdateTask, _itchArchiveUpdateTask, _offerUpdates, _archiveInstallOffers);
         gogDownloads.StagingReceiptReplacing = null;
         gogDownloads.StagingArchiveConfirmed = null;
         _checkCancellation?.Dispose();

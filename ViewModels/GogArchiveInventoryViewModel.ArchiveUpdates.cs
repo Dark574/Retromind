@@ -11,7 +11,7 @@ public sealed partial class GogArchiveInventoryViewModel
 {
     private Action<string?>? _startArchiveUpdate;
     private Action? _cancelArchiveUpdate;
-    private bool _archiveUpdateRunning;
+    private bool _archiveUpdateRunning, _itchArchiveUpdateRunning;
     private string _archiveUpdateProgress = "";
     private bool _refreshingOffers;
     private bool _refreshOffersAgain;
@@ -24,12 +24,17 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void InitializeArchiveUpdates()
     {
+        InitializeItchUpdates();
         CheckGogArchiveUpdates = new RelayCommand(() => _startArchiveUpdate?.Invoke(null), CanStartArchiveUpdates);
         CheckGogProductUpdates = new RelayCommand<ArchiveTableRow>(row =>
         {
             if (row != null) _startArchiveUpdate?.Invoke(row.Product.Id);
         }, row => row is { Product.Registered: true } && CanStartArchiveUpdates());
-        CancelGogArchiveUpdates = new RelayCommand(() => _cancelArchiveUpdate?.Invoke(), () => ArchiveUpdateRunning);
+        CancelGogArchiveUpdates = new RelayCommand(() =>
+        {
+            if (_itchArchiveUpdateRunning) _cancelItchUpdate?.Invoke();
+            else _cancelArchiveUpdate?.Invoke();
+        }, () => ArchiveUpdateRunning);
     }
 
     private bool CanStartArchiveUpdates() => _startArchiveUpdate != null && !ArchiveUpdateRunning && CanCheckArchive();
@@ -43,13 +48,15 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RefreshArchiveUpdateCommands()
     {
+        RefreshItchUpdateCommands();
         CheckGogArchiveUpdates?.NotifyCanExecuteChanged();
         CheckGogProductUpdates?.NotifyCanExecuteChanged();
         CancelGogArchiveUpdates?.NotifyCanExecuteChanged();
     }
 
-    internal void SetArchiveUpdateProgress(bool running, string text)
+    internal void SetArchiveUpdateProgress(bool running, string text, bool itch = false)
     {
+        _itchArchiveUpdateRunning = itch && running;
         SetProperty(ref _archiveUpdateRunning, running, nameof(ArchiveUpdateRunning));
         SetProperty(ref _archiveUpdateProgress, text, nameof(ArchiveUpdateProgress));
         RefreshArchiveUpdateCommands();

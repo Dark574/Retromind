@@ -21,6 +21,9 @@ public static class GameArchiveStrings
     public static string ConfigurationImport => Get("Configuration.Import", "Copy packages into the relevant folder, then register them using Add in the game archive.");
     public static string Download => Get("Download", "Download…");
     public static string Add => Get("Add", "Add…");
+    public static string SearchItchProductUpdates => Get("ItchUpdates.SearchProduct", "Check for itch.io updates");
+    public static string CheckItchUpdates => Get("ItchUpdates.Menu", "itch.io (check only)");
+    public static string CheckGogUpdates => Get("ItchUpdates.GogMenu", "GOG (check and download)");
     public static string Check => Get("Check", "Check local archive");
     public static string Source => Get("Source", "Source");
     public static string Updates => Get("Updates", "Updates");

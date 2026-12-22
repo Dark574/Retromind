@@ -159,7 +159,9 @@ internal sealed partial class ItchArchiveStore
                     (entry.ProductKey == receipt.ProductKey || samePath && !productExists && receipt.GameId == null && entry.Title == receipt.Title);
             }
             return entry.Origin == receipt.Origin && entry.ProductKey == receipt.ProductKey && entry.GameId == receipt.GameId &&
-                entry.UploadId == receipt.UploadId && entry.Evidence.Offer.Channel == receipt.Evidence.Offer.Channel;
+                entry.UploadId == receipt.UploadId && entry.Evidence.Offer.Channel == receipt.Evidence.Offer.Channel &&
+                (manifest.Observations?.GetValueOrDefault(entry.Generation)?.Evidence.Offer ?? entry.Evidence.Offer)
+                    .MatchesArchitecture(receipt.Evidence.Offer, receipt.Platform);
         }
     }
 
@@ -188,13 +190,14 @@ internal sealed partial class ItchArchiveStore
         var manifest = ReadManifest(root, selected.Target.Id, initialize: false);
         if (!manifest.Packages.Contains(selected.Receipt) || AssociationFor(manifest, selected.Receipt) != selected.Association)
             throw new ItchException(ItchFailure.ArchiveChanged);
-        if (association == selected.Association) return;
+        if ((association with { Revision = null }) == (selected.Association with { Revision = null })) return;
         if (association.GameId != null && !confirmMerge && manifest.Packages.Any(package =>
             package.ProductKey != selected.ProductKey && AssociationFor(manifest, package).GameId == association.GameId))
             throw new ItchException(ItchFailure.ArchiveAssociationConflict);
         var bindings = manifest.Associations == null ? new Dictionary<Guid, ItchArchiveAssociation>() : new(manifest.Associations);
-        if (association == selected.Receipt.OriginalAssociation) bindings.Remove(selected.Receipt.Generation);
-        else bindings[selected.Receipt.Generation] = association;
+        // A confirmed change, including clearing or returning to an earlier
+        // assignment, retires the prior comparison basis.
+        bindings[selected.Receipt.Generation] = association with { Revision = Guid.NewGuid() };
         VerifyRoot(root, selected.Target, settings);
         WriteManifest(root, manifest with { Version = ManifestVersion, Associations = bindings.Count == 0 ? null : bindings });
     }

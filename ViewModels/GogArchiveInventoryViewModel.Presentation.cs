@@ -27,7 +27,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 local += " · " + CountLabel(unowned, "Findings", "{0:N0} local finding", "{0:N0} local findings");
             if (ItchLocalFindings is > 0 and var itchFindings)
                 local += " · itch.io " + CountLabel(itchFindings, "Findings", "{0:N0} local finding", "{0:N0} local findings");
-            return string.Join(" · ", products, "GOG " + updates, "GOG " + local);
+            return string.Join(" · ", new[] { products, "GOG " + updates, ItchArchiveProducts > 0 ? "itch.io " + ItchUpdateSummary : null, "GOG " + local }.Where(text => text != null));
         }
     }
 

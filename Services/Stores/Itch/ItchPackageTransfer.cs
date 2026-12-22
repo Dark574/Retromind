@@ -70,8 +70,9 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
                 {
                     HttpStatusCode.Unauthorized => ItchFailure.InvalidCredentials,
                     HttpStatusCode.Forbidden or HttpStatusCode.NotFound => ItchFailure.DownloadDenied,
+                    HttpStatusCode.TooManyRequests => ItchFailure.RateLimited,
                     _ => ItchFailure.Offline
-                });
+                }, RetryAt(response));
             await response.Content.LoadIntoBufferAsync(2 * 1024 * 1024, timeout.Token).ConfigureAwait(false);
             using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false));
             return buildId == null ? ItchJson.Items(result.RootElement, "builds").Select(build => build.Clone()).ToArray() :
@@ -351,6 +352,15 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
         }
     }
 
+    private static DateTimeOffset? RetryAt(HttpResponseMessage response)
+    {
+        if (response.StatusCode != HttpStatusCode.TooManyRequests || response.Headers.RetryAfter is not { } retry)
+            return null;
+        var now = DateTimeOffset.UtcNow;
+        return retry.Date ?? (retry.Delta is { } delay
+            ? delay > DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue : now + delay : null);
+    }
+
     private static ItchException ToTransferError(HttpRequestException exception)
     {
         for (var cause = exception.InnerException; cause != null; cause = cause.InnerException)
@@ -440,8 +450,9 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
                     HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests or
                         HttpStatusCode.UnavailableForLegalReasons when external && !isApi => ItchFailure.ExternalBrowserRequired,
                     HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Unauthorized => ItchFailure.DownloadDenied,
+                    HttpStatusCode.TooManyRequests => ItchFailure.RateLimited,
                     _ => ItchFailure.Offline
-                });
+                }, RetryAt(response));
             }
             catch (Exception ex) when (ex is JsonException or UriFormatException)
             {

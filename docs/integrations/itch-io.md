@@ -167,3 +167,11 @@ filename is retained where the recognized archive format and filesystem allow it
 a numeric suffix. Existing archive paths and files remain in place. A confirmed duplicate download for the
 same variant keeps its original generation and path. The archive accepts up to 16,384 packages within its
 64 MiB metadata limit.
+
+
+To check archived itch.io packages for updates, open the game archive and choose **Check for updates**
+→ **itch.io (check only)**. This checks all assigned archive variants, including hidden and uninstalled games.
+A product can also be checked through its context menu. The result is displayed per variant and survives
+reopening when the archive and account context still match. Use the existing update and platform filters
+to find available updates. A manually imported package without a confirmed upload remains usable offline.
+The check does not queue downloads or change the installed-game update indicator.

@@ -20,6 +20,8 @@ internal sealed partial class ItchProvider(ItchHostState state, ItchOAuth oauth,
     private readonly SemaphoreSlim _gate = new(1, 1);
     private long _accountRevision;
     internal long AccountRevision => Interlocked.Read(ref _accountRevision);
+    internal string? ArchiveAccountContext => state.ArchiveAccountContext();
+    internal event Action? AccountChanged;
 
     public string ProviderId => StoreProviderIds.Itch;
     public string DisplayName => "itch.io";
@@ -88,7 +90,9 @@ internal sealed partial class ItchProvider(ItchHostState state, ItchOAuth oauth,
                 token.ThrowIfCancellationRequested();
             }
             committed = true;
+            ClearArchiveRetry();
             Interlocked.Increment(ref _accountRevision);
+            AccountChanged?.Invoke();
             return profile;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -122,8 +126,10 @@ internal sealed partial class ItchProvider(ItchHostState state, ItchOAuth oauth,
             await RunAsync((workspace, token) =>
             {
                 token.ThrowIfCancellationRequested();
+                ClearArchiveRetry();
                 Interlocked.Increment(ref _accountRevision);
                 workspace.ClearSession();
+                AccountChanged?.Invoke();
                 return Task.FromResult(true);
             }, ct).ConfigureAwait(false);
         }

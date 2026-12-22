@@ -68,7 +68,7 @@ public sealed partial class GogArchiveInventoryViewModel
         (_overviewProducts.Any(row => row.Variants.Any(variant =>
                 variant.Status != GogArchiveUpdateStatus.Unchecked))
             ? Format("Manager.UpdatesKnown", "Known installer variant updates {0:N0}", KnownArchiveUpdates)
-            : GogArchiveStrings.Get("Manager.UpdatesUnknown", "Installer variant updates not checked"));
+            : GogArchiveStrings.Get("Manager.UpdatesUnknown", "Installer variant updates not checked")) + (ItchArchiveProducts > 0 ? " · itch.io " + ItchUpdateSummary : "");
     public string LocalTotals => LocalArchive != null || AffectedArchiveProducts != 0 || ArchiveProblemCount != 0
         ? Format(LocalArchive != null ? "Manager.FindingTotals" : "Manager.MetadataTotals",
             LocalArchive != null ? "Affected products {0:N0} · Unassigned sets or files {1:N0} · Archive-wide issues {2:N0}" :

@@ -199,13 +199,15 @@ internal sealed partial class ItchProvider
     }
 
     private static async Task<(bool Accessible, bool Bundle, long? Key, Uri? Page)> ReadPackageAccessAsync(
-        IItchButler butler, long gameId, long profileId, CancellationToken ct)
+        IItchButler butler, long gameId, long profileId, CancellationToken ct, bool requireFresh = false)
     {
         var ownership = await butler.CallAsync(ItchRpcMethod.Ownership, new { gameId, profileId }, ct).ConfigureAwait(false);
         var key = ItchJson.Number(ownership, "downloadKeyId");
         var bundle = key <= 0 && (ItchJson.Number(ownership, "bundleId") > 0 || ItchJson.Text(ownership, "source") == "bundle");
-        var game = ItchJson.Field(await butler.CallAsync(ItchRpcMethod.Game, new { gameId, fresh = true }, ct)
-            .ConfigureAwait(false), "game");
+        var reply = await butler.CallAsync(ItchRpcMethod.Game, new { gameId, fresh = true }, ct).ConfigureAwait(false);
+        if (requireFresh && ItchJson.Field(reply, "stale").ValueKind == System.Text.Json.JsonValueKind.True)
+            throw new ItchException(ItchFailure.Offline);
+        var game = ItchJson.Field(reply, "game");
         var page = Uri.TryCreate(ItchJson.Text(game, "url"), UriKind.Absolute, out var url) && url.Scheme == "https" &&
                    (url.Host == "itch.io" || url.Host.EndsWith(".itch.io", StringComparison.OrdinalIgnoreCase)) &&
                    string.IsNullOrEmpty(url.UserInfo) ? url : null;

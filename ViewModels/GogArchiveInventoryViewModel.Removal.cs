@@ -261,8 +261,7 @@ public sealed partial class GogArchiveInventoryViewModel
                     var ids = updated.Manifest.Packages.Select(receipt => receipt.Generation).ToHashSet();
                     _itchPackages = _itchPackages.Where(row => ids.Contains(row.Entry.Receipt.Generation)).Select(row =>
                         new ItchArchivePackageRow(row.Entry with { Catalog = updated })).ToArray();
-                    OnPropertyChanged(nameof(ArchiveSummary));
-                    OnPropertyChanged(nameof(ArchiveTotals));
+                    RefreshItchUpdateProjection();
                     RebuildGameArchiveRows(provider);
                 }
                 else retry = true;

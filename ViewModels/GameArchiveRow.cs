@@ -60,7 +60,7 @@ public sealed class GameArchiveRow : ViewModelBase
             Platform = Summarize(Packages.Select(package => package.Platform), out var platforms);
             PlatformDetails = platforms;
             RefreshItchVersions();
-            Updates = UpdateDetails = GameArchiveStrings.Get("Unchecked", "Unchecked");
+            RefreshItchUpdates();
             Local = LocalStatusText(localState);
             LocalAttention = localState is GameArchiveLocalState.Problem or GameArchiveLocalState.Incomplete or GameArchiveLocalState.Unavailable;
         }
@@ -108,13 +108,31 @@ public sealed class GameArchiveRow : ViewModelBase
     private string _version = "", _versionDetails = "", _localDetails = "";
     public string Version { get => _version; internal set => SetProperty(ref _version, value); }
     public string VersionDetails { get => _versionDetails; internal set => SetProperty(ref _versionDetails, value); }
-    public string Updates { get; internal init; } = "–";
-    public string UpdateDetails { get; internal init; } = "";
+    private string _updates = "–", _updateDetails = "";
+    private bool _updateAttention;
+    public string Updates { get => _updates; internal set => SetProperty(ref _updates, value); }
+    public string UpdateDetails { get => _updateDetails; internal set => SetProperty(ref _updateDetails, value); }
     public string Local { get; internal init; } = "";
     public string LocalDetails { get => _localDetails; internal set => SetProperty(ref _localDetails, value); }
-    public bool UpdateAttention { get; }
+    public bool UpdateAttention { get => _updateAttention; private set => SetProperty(ref _updateAttention, value); }
     public bool LocalAttention { get; }
     internal bool Context => GogGroup?.IsContext == true;
+
+    internal void RefreshItchUpdates()
+    {
+        var variants = Packages.GroupBy(package => ItchArchiveVariant.From(package.Entry))
+            .Select(group => group.First()).ToArray();
+        var statuses = variants.Select(package => package.Update.Status).ToArray();
+        var status = statuses.Contains(ItchArchiveUpdateStatus.UpdateAvailable) ? ItchArchiveUpdateStatus.UpdateAvailable :
+            statuses.Contains(ItchArchiveUpdateStatus.MetadataError) ? ItchArchiveUpdateStatus.MetadataError :
+            statuses.Contains(ItchArchiveUpdateStatus.NotComparable) ? ItchArchiveUpdateStatus.NotComparable :
+            statuses.Contains(ItchArchiveUpdateStatus.Unchecked) ? ItchArchiveUpdateStatus.Unchecked : ItchArchiveUpdateStatus.Current;
+        Updates = ItchArchivePackageRow.StatusText(status);
+        UpdateDetails = string.Join(Environment.NewLine, variants.Select(package =>
+            package.VariantName + " · " + package.UpdateStatus + " · " + package.UpdateDescription));
+        UpdateAttention = status != ItchArchiveUpdateStatus.Current && status != ItchArchiveUpdateStatus.Unchecked ||
+            variants.Any(package => package.Update.Failure != null);
+    }
 
     internal void RefreshItchVersions()
     {
@@ -164,6 +182,48 @@ public sealed class ItchArchivePackageRow : ViewModelBase
     public string Size { get; }
     public string Local { get; }
     public string Name => Path.GetFileName(Entry.Receipt.PackagePath);
+    internal string VariantName => Platform +
+        ((Entry.Observation?.Evidence.Offer ?? Entry.Association.Offer)?.Architecture(Entry.Receipt.Platform) is ("amd64" or "386") and var architecture
+            ? " (" + (architecture == "amd64" ? "64-bit" : "32-bit") + ")" : "") + " · " +
+        (Entry.Association.Offer?.Channel ?? Entry.Association.Offer?.DisplayName ?? Entry.Association.Offer?.Filename ?? Name);
+
+    internal ItchArchiveUpdate Update { get; private set; } = new(ItchArchiveUpdateStatus.Unchecked, ItchArchiveUpdateReason.Unchecked);
+    internal void SetUpdate(ItchArchiveUpdate update)
+    {
+        if (Update == update) return;
+        Update = update;
+        OnPropertyChanged(nameof(UpdateStatus));
+        OnPropertyChanged(nameof(UpdateDescription));
+        OnPropertyChanged(nameof(Details));
+    }
+
+    internal static string StatusText(ItchArchiveUpdateStatus status) => status switch
+    {
+        ItchArchiveUpdateStatus.Current => GogArchiveStrings.Get("Update.Current", "Current"),
+        ItchArchiveUpdateStatus.UpdateAvailable => GogArchiveStrings.Get("Update.UpdateAvailable", "Update available"),
+        ItchArchiveUpdateStatus.NotComparable => GogArchiveStrings.Get("Updates.FilterNotComparable", "Not comparable"),
+        ItchArchiveUpdateStatus.MetadataError => GogArchiveStrings.Get("Updates.FilterFailed", "Check failed"),
+        _ => GameArchiveStrings.Get("Unchecked", "Unchecked")
+    };
+
+    public string UpdateStatus => StatusText(Update.Status);
+    public string UpdateDescription
+    {
+        get
+        {
+            var reason = GameArchiveStrings.Get("ItchUpdates.Reason." + Update.Reason, Update.Reason.ToString());
+            var time = Update.CheckedAt is { } checkedAt ? string.Format(GameArchiveStrings.Get("ItchUpdates.CheckedAt", "Checked {0:g}"), checkedAt.ToLocalTime()) : null;
+            var failure = Update.Failure is { } failed ? GameArchiveStrings.Get("ItchUpdates.Failure." + failed,
+                GameArchiveStrings.Get("ItchUpdates.Failed", "The itch.io archive check could not be completed.")) : null;
+            return string.Join(" · ", new[] { reason,
+                Update.AlternativeUploads > 0 ? string.Format(GameArchiveStrings.Get("ItchUpdates.Alternatives",
+                    "{0:N0} other uploads for this platform are listed. Choose a suitable package explicitly."),
+                    Update.AlternativeUploads) : null, time, failure,
+                Update.FailedAt is { } failedAt ? failedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : null,
+                Update.RetryAt is { } retry ? string.Format(GameArchiveStrings.Get("ItchUpdates.RetryAfter", "Retry after {0:g}"), retry.ToLocalTime()) : null }
+                .Where(text => !string.IsNullOrEmpty(text)));
+        }
+    }
     public string Details
     {
         get
@@ -185,6 +245,13 @@ public sealed class ItchArchivePackageRow : ViewModelBase
                         ? " · " + GameArchiveStrings.Get("ItchAssigned", "Associated with itch.io") : ""),
                 receipt.Evidence.Validator == null ? GameArchiveStrings.Get("NoValidator", "No strong HTTP validator recorded.")
                     : GameArchiveStrings.Get("Validator", "Strong HTTP validator recorded."),
+                Update.Offer is { } current ? GameArchiveStrings.Get("ItchUpdates.Offered", "Observed offer") + " · " +
+                    string.Join(" · ", new[] { current.Metadata.Filename, current.Metadata.Version,
+                        current.Build is { } build ? "Build ID " + build : null,
+                        current.Metadata.BuildNumber is { } number ? "Build " + number : null,
+                        current.Metadata.CatalogLength is { } length ? GogInstallSpaceService.FormatByteSize(length) : null,
+                        current.Metadata.UpdatedAt?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) }
+                        .Where(text => !string.IsNullOrEmpty(text))) : null,
                 "SHA-256 · " + receipt.Sha256 }.Where(line => !string.IsNullOrEmpty(line)));
         }
     }

@@ -150,11 +150,12 @@ internal sealed partial class DesktopDownloadWorkflow
 
     internal void StartArchiveUpdates(string? productId)
     {
-        if (!_running || gogArchive == null || !_archiveUpdateTask.IsCompleted ||
+        if (!_running || gogArchive == null || !_archiveUpdateTask.IsCompleted || !_itchArchiveUpdateTask.IsCompleted ||
             workspace.Settings.Downloads is not { } settings || !GogArchiveTarget.Capture(settings).IsConfirmed)
             return;
         var cancellation = new CancellationTokenSource();
         _archiveUpdateCancellation = cancellation;
+        _itchArchiveUpdateText = "";
         _archiveUpdateText = GogArchiveStrings.Get("Updates.ArchiveStarting", "Searching for GOG updates…");
         _archiveUpdateTask = RunArchiveUpdatesAsync(settings, productId, cancellation);
         ShowArchiveUpdateProgress();
@@ -251,6 +252,8 @@ internal sealed partial class DesktopDownloadWorkflow
     private void ShowArchiveUpdateProgress()
     {
         if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel model)
-            model.SetArchiveUpdateProgress(_archiveUpdateCancellation != null, _archiveUpdateText);
+            model.SetArchiveUpdateProgress(_archiveUpdateCancellation != null || _itchArchiveUpdateCancellation != null,
+                _archiveUpdateCancellation != null || _itchArchiveUpdateText.Length == 0 ? _archiveUpdateText : _itchArchiveUpdateText,
+                itch: _itchArchiveUpdateCancellation != null);
     }
 }

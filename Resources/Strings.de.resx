@@ -2749,7 +2749,7 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
   <data name="GogArchive.Updates.Progress.EpicGames" xml:space="preserve"><value>Installierte Epic-Spiele werden geprüft …</value></data>
   <data name="GogArchive.Updates.Progress.ItchGames" xml:space="preserve"><value>itch.io-Updates werden geprüft …</value></data>
   <data name="GogArchive.Updates.Progress.Results" xml:space="preserve"><value>Ergebnisse werden aufbereitet …</value></data>
-  <data name="GogArchive.Updates.Progress.Games" xml:space="preserve"><value>{0:N0} von {1:N0} Spielen geprüft · {2:N0} %</value></data>
+  <data name="GogArchive.Updates.Progress.Games" xml:space="preserve"><value>{0:N0} von {1:N0} Spielen bearbeitet · {2:N0} %</value></data>
   <data name="GogArchive.Updates.Progress.Current" xml:space="preserve"><value>Aktuell: {0}</value></data>
   <data name="GogArchive.Updates.Progress.Requests" xml:space="preserve"><value>{0:N0} GOG-Anfragen</value></data>
   <data name="GogArchive.Updates.Progress.Elapsed" xml:space="preserve"><value>Laufzeit {0}</value></data>
@@ -5810,4 +5810,50 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   <data name="GameArchive.LatestObservation" xml:space="preserve"><value>Zuletzt bestätigtes Anbieterangebot</value></data>
   <data name="GameArchive.VersionInvalid" xml:space="preserve"><value>Gib bis zu 200 Zeichen ohne Steuerzeichen ein.</value></data>
   <data name="GameArchive.InstalledVersionSaveFailed" xml:space="preserve"><value>Gib bis zu 200 Zeichen ohne Steuerzeichen ein. Falls sich die Installation geändert hat, öffne den Editor erneut.</value></data>
+  <data name="GameArchive.ItchUpdates.Menu" xml:space="preserve"><value>itch.io (nur prüfen)</value></data>
+  <data name="GameArchive.ItchUpdates.GogMenu" xml:space="preserve"><value>GOG (prüfen und herunterladen)</value></data>
+  <data name="GameArchive.ItchUpdates.Starting" xml:space="preserve"><value>itch.io-Archiv wird geprüft…</value></data>
+  <data name="GameArchive.ItchUpdates.Completed" xml:space="preserve"><value>itch.io-Archivprüfung abgeschlossen.</value></data>
+  <data name="GameArchive.ItchUpdates.Cancelled" xml:space="preserve"><value>itch.io-Archivprüfung abgebrochen.</value></data>
+  <data name="GameArchive.ItchUpdates.Failed" xml:space="preserve"><value>Die itch.io-Archivprüfung konnte nicht abgeschlossen werden.</value></data>
+  <data name="GameArchive.ItchUpdates.Progress" xml:space="preserve"><value>itch.io: {0:N0} von {1:N0} Spielen bearbeitet</value></data>
+  <data name="GameArchive.ItchUpdates.CheckedAt" xml:space="preserve"><value>Geprüft am {0:g}</value></data>
+  <data name="GameArchive.ItchUpdates.Offered" xml:space="preserve"><value>Beobachtetes Angebot</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.Unchecked" xml:space="preserve"><value>Noch keine Prüfung.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.Unassigned" xml:space="preserve"><value>Diesem Paket wurde kein itch.io-Spiel zugeordnet.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.GameOnly" xml:space="preserve"><value>Für den Vergleich muss ein konkreter Upload zugeordnet werden.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.ManualContent" xml:space="preserve"><value>Das Paket wurde manuell zugeordnet. Sein Inhalt wurde von itch.io nicht bestätigt.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.External" xml:space="preserve"><value>Für die extern bereitgestellte Datei fehlt ein bestätigter Inhaltsnachweis.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.MissingPackage" xml:space="preserve"><value>Für diese Variante ist kein vollständiges bestätigtes Paket lokal verfügbar.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.SameBuild" xml:space="preserve"><value>Der angebotene Build ist bereits archiviert.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.NewBuild" xml:space="preserve"><value>Eine neuere Veröffentlichung in diesem Kanal ist verfügbar.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.OlderBuild" xml:space="preserve"><value>Der Kanal bietet eine frühere Veröffentlichung an.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.UnknownBuildOrder" xml:space="preserve"><value>Der Build weicht ab. Die Veröffentlichungsreihenfolge ist nicht eindeutig.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.ConflictingBuild" xml:space="preserve"><value>Die Buildinformationen sind widersprüchlich.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.SameValidator" xml:space="preserve"><value>Der ressourcengebundene HTTP-Validator und die Dateigröße stimmen überein.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.ChangedValidator" xml:space="preserve"><value>Die HTTP-Repräsentation derselben Ressource hat sich geändert.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.ChangedSize" xml:space="preserve"><value>Die angebotene Datei hat eine andere Größe.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.SameMetadata" xml:space="preserve"><value>Die vergleichbaren Anbieterinformationen sind unverändert.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.ChangedMetadata" xml:space="preserve"><value>Dateiname oder Zeitstempel haben sich geändert. Eine Inhaltsänderung ist nicht belegt.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.InsufficientMetadata" xml:space="preserve"><value>Es fehlen ausreichend vergleichbare Anbieterinformationen.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.UploadMissing" xml:space="preserve"><value>Dieser Upload wird für das Spiel nicht mehr aufgelistet. Prüfe bei Bedarf die Zuordnung.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.VariantChanged" xml:space="preserve"><value>Die angebotene Variante passt nicht mehr zur archivierten Variante.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.AmbiguousUpload" xml:space="preserve"><value>Die Uploadinformationen sind mehrdeutig.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.UnavailableBuild" xml:space="preserve"><value>Der angebotene Build ist unvollständig oder nicht eindeutig bestimmbar.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.Failed" xml:space="preserve"><value>Die letzte Prüfung ist fehlgeschlagen.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.ChangedArchive" xml:space="preserve"><value>Der Archivbestand hat sich seit der Prüfung geändert.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.SignedOut" xml:space="preserve"><value>Melde dich bei itch.io an, um das Angebot zu prüfen.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.InvalidCredentials" xml:space="preserve"><value>Die itch.io-Anmeldung ist nicht mehr gültig.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.AccountChanged" xml:space="preserve"><value>Das itch.io-Konto hat sich geändert.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.Offline" xml:space="preserve"><value>itch.io konnte nicht erreicht werden.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.RateLimited" xml:space="preserve"><value>itch.io hat die Anfragen begrenzt. Versuche es später erneut.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.Forbidden" xml:space="preserve"><value>Mit diesem Konto konnte das Angebot nicht abgerufen werden.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.DownloadDenied" xml:space="preserve"><value>Der Zugriff auf das Paket konnte nicht bestätigt werden.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.NotFound" xml:space="preserve"><value>Das Spiel oder der Upload konnte nicht abgerufen werden.</value></data>
+  <data name="GameArchive.ItchUpdates.Failure.Catalog" xml:space="preserve"><value>Die Anbieterantwort war unvollständig oder ungültig.</value></data>
+  <data name="GameArchive.ItchUpdates.Reason.NewBuildVersionConflict" xml:space="preserve"><value>Eine neuere Kanalveröffentlichung ist verfügbar. Die Entwickler-Versionsangabe deutet auf eine frühere Version hin.</value></data>
+  <data name="GameArchive.ItchUpdates.Failures" xml:space="preserve"><value>Fehlgeschlagene Variantenprüfungen {0:N0}</value></data>
+  <data name="GameArchive.ItchUpdates.Alternatives" xml:space="preserve"><value>{0:N0} andere Uploads für diese Plattform werden angeboten. Wähle ein geeignetes Paket bewusst aus.</value></data>
+  <data name="GameArchive.ItchUpdates.RetryAfter" xml:space="preserve"><value>Erneuter Versuch ab {0:g}</value></data>
+  <data name="GameArchive.ItchUpdates.SearchProduct" xml:space="preserve"><value>Nach itch.io-Updates suchen</value></data>
 </root>
