@@ -277,6 +277,10 @@ internal sealed partial class DesktopItchWorkflow
             fields[CustomFieldKeyHelper.StoreItchPackageOrigin] = receipt.PackageOrigin.ToString();
         if (receipt.DisplayVersion == null) fields.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
         else fields[CustomFieldKeyHelper.StoreItchDisplayVersion] = receipt.DisplayVersion;
+        if (receipt.ProviderVersion == null) fields.Remove(CustomFieldKeyHelper.StoreItchProviderVersion);
+        else fields[CustomFieldKeyHelper.StoreItchProviderVersion] = receipt.ProviderVersion;
+        if (receipt.Build == null) fields.Remove(CustomFieldKeyHelper.StoreItchBuild);
+        else fields[CustomFieldKeyHelper.StoreItchBuild] = receipt.Build.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedReceipt);
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedPath);
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedRevision);

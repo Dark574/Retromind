@@ -25,7 +25,7 @@ internal readonly record struct GameArchiveProductKey(GameArchiveSource Source, 
 
 internal readonly record struct GameArchiveSetKey(GameArchiveProductKey Product, string Id);
 
-public sealed class GameArchiveRow
+public sealed class GameArchiveRow : ViewModelBase
 {
     internal GameArchiveRow(GameArchiveProductKey key, string title, string group, string groupId,
         ImportColumnLayout columns, ArchiveTableRow? gog = null, IReadOnlyList<ItchArchivePackageRow>? packages = null,
@@ -59,10 +59,8 @@ public sealed class GameArchiveRow
         {
             Platform = Summarize(Packages.Select(package => package.Platform), out var platforms);
             PlatformDetails = platforms;
-            Version = Summarize(Packages.Select(package => package.Version), out var versions);
-            VersionDetails = versions;
+            RefreshItchVersions();
             Updates = UpdateDetails = GameArchiveStrings.Get("Unchecked", "Unchecked");
-            LocalDetails = string.Join(Environment.NewLine, Packages.Select(package => package.Version + " · " + package.Local));
             Local = LocalStatusText(localState);
             LocalAttention = localState is GameArchiveLocalState.Problem or GameArchiveLocalState.Incomplete or GameArchiveLocalState.Unavailable;
         }
@@ -107,15 +105,23 @@ public sealed class GameArchiveRow
     }
     public string Platform { get; internal init; } = "";
     public string PlatformDetails { get; internal init; } = "";
-    public string Version { get; internal init; } = "";
-    public string VersionDetails { get; internal init; } = "";
+    private string _version = "", _versionDetails = "", _localDetails = "";
+    public string Version { get => _version; internal set => SetProperty(ref _version, value); }
+    public string VersionDetails { get => _versionDetails; internal set => SetProperty(ref _versionDetails, value); }
     public string Updates { get; internal init; } = "–";
     public string UpdateDetails { get; internal init; } = "";
     public string Local { get; internal init; } = "";
-    public string LocalDetails { get; internal init; } = "";
+    public string LocalDetails { get => _localDetails; internal set => SetProperty(ref _localDetails, value); }
     public bool UpdateAttention { get; }
     public bool LocalAttention { get; }
     internal bool Context => GogGroup?.IsContext == true;
+
+    internal void RefreshItchVersions()
+    {
+        Version = Summarize(Packages.Select(package => package.Version), out var versions);
+        VersionDetails = versions;
+        LocalDetails = string.Join(Environment.NewLine, Packages.Select(package => package.Version + " · " + package.Local));
+    }
 
     private static string Summarize(IEnumerable<string> values, out string details)
     {
@@ -125,7 +131,7 @@ public sealed class GameArchiveRow
     }
 }
 
-public sealed class ItchArchivePackageRow
+public sealed class ItchArchivePackageRow : ViewModelBase
 {
     internal ItchArchivePackageRow(ItchArchiveStore.Entry entry, bool historical = false)
     {
@@ -133,9 +139,6 @@ public sealed class ItchArchivePackageRow
         var receipt = entry.Receipt;
         Key = new(new(GameArchiveSource.Itch, entry.DisplayProductKey), receipt.Generation.ToString("N"));
         Platform = receipt.Platform == "linux" ? "Linux" : "Windows";
-        Version = receipt.DisplayVersion ?? (receipt.BuildId is { } build
-            ? string.Format(CultureInfo.CurrentCulture, GameArchiveStrings.Get("Build", "Build {0}"), build)
-            : GameArchiveStrings.Get("Unknown", "Unknown"));
         Local = LocalStatusText(historical ? GameArchiveLocalState.Unavailable : entry.Local switch
         {
             ItchArchiveStore.Availability.Available => GameArchiveLocalState.Ok,
@@ -145,10 +148,19 @@ public sealed class ItchArchivePackageRow
         Size = GogInstallSpaceService.FormatByteSize(receipt.Length);
     }
 
-    internal ItchArchiveStore.Entry Entry { get; }
+    internal ItchArchiveStore.Entry Entry { get; private set; }
+    internal void UpdateCatalog(ItchArchiveStore.RemovalCatalog catalog)
+    {
+        var previous = Version;
+        var association = Entry.Association;
+        var observation = Entry.Observation;
+        Entry = Entry with { Catalog = catalog };
+        if (previous != Version) OnPropertyChanged(nameof(Version));
+        if (association != Entry.Association || observation != Entry.Observation) OnPropertyChanged(nameof(Details));
+    }
     internal GameArchiveSetKey Key { get; }
     public string Platform { get; }
-    public string Version { get; }
+    public string Version => GameArchiveStrings.FormatItchVersion(Entry.ManualVersion, Entry.ProviderVersion, Entry.DisplayBuild);
     public string Size { get; }
     public string Local { get; }
     public string Name => Path.GetFileName(Entry.Receipt.PackagePath);
@@ -157,18 +169,23 @@ public sealed class ItchArchivePackageRow
         get
         {
             var receipt = Entry.Receipt;
-            return string.Join(Environment.NewLine, receipt.PackagePath,
+            return string.Join(Environment.NewLine, new[] { receipt.PackagePath,
                 Entry.Association.GameId is { } game ? (Entry.Association.Title is { } title ? title + " · " : "") + $"Game ID {game}" +
                     (Entry.Association.UploadId is { } upload ? $" · Upload ID {upload}" : "") +
                     (Entry.Association.BuildId is { } id ? $" · Build ID {id}" : "") :
                     GameArchiveStrings.Get("ItchUnassigned", "Without provider association"),
+                GameArchiveStrings.Get("OriginalVersion", "Original version") + " · " +
+                    (Entry.ProviderVersion ?? GameArchiveStrings.Get("Unknown", "Unknown")),
+                Entry.Observation is { } observation ? GameArchiveStrings.Get("LatestObservation", "Latest confirmed offer") + " · " +
+                    (observation.Evidence.Offer.Version ?? GameArchiveStrings.Get("Unknown", "Unknown")) +
+                    (observation.BuildId is { } observedBuild ? " · Build ID " + observedBuild : "") : null,
                 receipt.ArchivedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture),
                 GameArchiveStrings.Get("Origin." + receipt.Origin, receipt.Origin.ToString()) +
                     (receipt.Origin == ItchArchiveOrigin.Manual && Entry.Association.GameId != null
                         ? " · " + GameArchiveStrings.Get("ItchAssigned", "Associated with itch.io") : ""),
                 receipt.Evidence.Validator == null ? GameArchiveStrings.Get("NoValidator", "No strong HTTP validator recorded.")
                     : GameArchiveStrings.Get("Validator", "Strong HTTP validator recorded."),
-                "SHA-256 · " + receipt.Sha256);
+                "SHA-256 · " + receipt.Sha256 }.Where(line => !string.IsNullOrEmpty(line)));
         }
     }
 }

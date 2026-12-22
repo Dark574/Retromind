@@ -152,3 +152,18 @@ the installation finishes. Fresh downloads still require access to the upload. A
 archive-wide update management are outside this release's itch.io archive workflow.
 
 For the durable receipts, publication rules and limits, see the [archive architecture](../architecture.md#itchio-offline-archive).
+
+
+### Display versions and archive folders
+
+Select an itch.io package in the Game archive and edit its display version. Save a blank field to restore
+the original provider version, build information or the unknown-version label. In the media editor's
+Metadata tab you can edit the installed game's version independently, even when the archive is disconnected.
+A successful installation takes a snapshot of the package version. These labels do not establish an update
+or authorize removing a package.
+
+New managed archive packages are stored under readable game, platform and version folders. The original
+filename is retained where the recognized archive format and filesystem allow it. Conflicting names receive
+a numeric suffix. Existing archive paths and files remain in place. A confirmed duplicate download for the
+same variant keeps its original generation and path. The archive accepts up to 16,384 packages within its
+64 MiB metadata limit.

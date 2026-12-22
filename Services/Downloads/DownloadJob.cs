@@ -36,7 +36,8 @@ internal enum DownloadReason
     GogPreparedSourceUnavailable, GogPreparedScopeChanged, GogPreparationRequired,
     GogDlcInstallerUnavailable, GogPreparationCapacity, GogInstallationPartial,
     GogInstallationLimited, GogInstallationUncertain, GogDependencyBlocked, GogRecoveryConflict, GogRecoveredSourceReady,
-    LocalSourceUnavailable, LocalSourceChanged, LocalInstallationUncertain, LocalChooseStartFile, LocalTargetChanged, LocalAdditionalFailed, LocalAdditionalStartMissing
+    LocalSourceUnavailable, LocalSourceChanged, LocalInstallationUncertain, LocalChooseStartFile, LocalTargetChanged, LocalAdditionalFailed, LocalAdditionalStartMissing,
+    ItchArchiveCapacity
 }
 
 internal sealed record DownloadJob(

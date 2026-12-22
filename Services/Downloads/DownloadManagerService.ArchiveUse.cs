@@ -176,6 +176,8 @@ public sealed partial class DownloadManagerService
                     source.Generation.ToString("N") == key.Package) return SourceUse(job);
                 if (job.Itch?.Archive is { } order && order.Target.Id.ToString("N") == key.Archive &&
                     job.Id.ToString("N") == key.Package) return ArchiveUse.Download;
+                if (job.Itch?.Archive is { Only: false } combined && combined.Target.Id.ToString("N") == key.Archive &&
+                    job.StoreGameId == key.Product) return SourceUse(job);
             }
             // A transfer can still publish new sources before its final job is known.
             if (key.Provider == DownloadStore.Gog && _active is { Job.Store: DownloadStore.Gog, Installing: false } transfer &&

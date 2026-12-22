@@ -127,8 +127,13 @@ internal sealed partial class ItchArchiveStore
             remaining?.Remove(receipt.Generation);
             var associations = catalog.Manifest.Associations == null ? null : new Dictionary<Guid, ItchArchiveAssociation>(catalog.Manifest.Associations);
             associations?.Remove(receipt.Generation);
+            var versions = catalog.Manifest.VersionOverrides == null ? null : new Dictionary<Guid, string?>(catalog.Manifest.VersionOverrides);
+            versions?.Remove(receipt.Generation);
+            var observations = catalog.Manifest.Observations == null ? null : new Dictionary<Guid, ItchArchiveObservation>(catalog.Manifest.Observations);
+            observations?.Remove(receipt.Generation);
             var updated = catalog.Manifest with { Version = ManifestVersion, Associations = associations is { Count: > 0 } ? associations : null,
-                Packages = packages, FileBindings = remaining is { Count: > 0 } ? remaining : null, Removal = null };
+                Packages = packages, FileBindings = remaining is { Count: > 0 } ? remaining : null, Removal = null,
+                VersionOverrides = versions is { Count: > 0 } ? versions : null, Observations = observations is { Count: > 0 } ? observations : null };
             var receiptDirectory = Path.GetDirectoryName(Path.Combine(directory.Path, receipt.PackagePath))!;
             var parentIdentity = plan.Files.Single().Parent;
             using var parent = parentIdentity is { } location ? new DirectoryHandle(receiptDirectory, location) : null;
@@ -140,7 +145,9 @@ internal sealed partial class ItchArchiveStore
             progressStore.Read(root, DownloadStore.Itch, selected.Target.Id, catalog.Stamp, catalog.Manifest.CompletedRemoval);
             Require(progressStore.Stamp == catalog.JournalStamp);
             progressStore.ClearCompleted(catalog.Manifest.CompletedRemoval, Verify);
-            if (catalog.Manifest.Version != ManifestVersion && plan.Files.Any(file => file.Exclusive))
+            // V4 and V5 already support the external removal journal. Keep its
+            // manifest binding intact until the atomic retirement commits V6.
+            if (catalog.Manifest.Version < PreviousManifestVersion && plan.Files.Any(file => file.Exclusive))
                 Save(catalog.Manifest with { Version = ManifestVersion });
             plan = plan with { Snapshot = plan.Snapshot! with { Manifest = catalog.Stamp,
                 Receipt = receipt.InPlace ? catalog.Stamp : receiptStamp, Authority = progressStore.Stamp } };
@@ -238,7 +245,7 @@ internal sealed partial class ItchArchiveStore
     private static ArchiveRemovalPlan InitialRemovalPlan(Entry entry) => new(
         new(DownloadStore.Itch, entry.Target.Id.ToString("N"), entry.Receipt.ProductKey,
             entry.Receipt.Generation.ToString("N"), entry.Receipt.Sha256), entry.Target.Path, ".", entry.Receipt.Title,
-        entry.Receipt.DisplayVersion, entry.Receipt.Platform, null, entry.Receipt.Sha256, UnknownPackage,
+        entry.DisplayVersion, entry.Receipt.Platform, null, entry.Receipt.Sha256, UnknownPackage,
         ArchiveUse.None, [], null);
 
     private static (ArchiveRemovalPlan Plan, ArchiveManifestRemoval? Journal) InspectRemoval(

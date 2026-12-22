@@ -80,10 +80,15 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long? Uplo
         throw new ItchException(ItchFailure.TargetOccupied);
     }
 
-    internal static string SanitizeInstallName(string title, string gameId)
+    internal static string SanitizeInstallName(string title, string gameId, int maxBytes = 0)
     {
         var name = new string(title.Select(character => char.IsControl(character) || character is '/' or '\\' or ':' or
-            '<' or '>' or '"' or '|' or '?' or '*' ? '_' : character).Take(60).ToArray()).Trim(' ', '.');
+            '<' or '>' or '"' or '|' or '?' or '*' ? '_' : character).ToArray());
+        if (maxBytes == 0) name = new string(name.Take(60).ToArray());
+        name = name.Trim(' ', '.');
+        while (maxBytes > 0 && System.Text.Encoding.UTF8.GetByteCount(name) > maxBytes)
+            name = name[..(name.Length - (name.Length >= 2 && char.IsSurrogatePair(name, name.Length - 2) ? 2 : 1))];
+        name = name.TrimEnd(' ', '.');
         return IsInstallName(name) ? name : $"game-{gameId}";
     }
 

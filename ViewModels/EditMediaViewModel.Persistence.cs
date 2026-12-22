@@ -5,6 +5,7 @@ using System.Linq;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.GameSystems;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.ViewModels;
 
@@ -12,6 +13,7 @@ public partial class EditMediaViewModel
 {
     private void Save()
     {
+        if (!IsItchVersionEditValid()) throw new InvalidOperationException("The installation version changed while the editor was open.");
         // File changes are prepared before publishing the edited metadata.
         _originalItem.Title = Title;
         _originalItem.Publisher = NormalizeOptionalText(Publisher);
@@ -175,6 +177,17 @@ public partial class EditMediaViewModel
         {
             if (CustomFieldKeyHelper.IsInternal(pair.Key))
                 result[pair.Key] = pair.Value;
+        }
+
+        if (CanEditInstalledItchVersion && InstalledItchVersion != _initialItchVersion)
+        {
+            var version = ItchArchiveMetadata.NormalizeVersion(InstalledItchVersion);
+            if (version == null) result.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
+            else result[CustomFieldKeyHelper.StoreItchDisplayVersion] = version;
+            if (_itchVersionEvidence?.ProviderVersion is { } providerVersion)
+                result[CustomFieldKeyHelper.StoreItchProviderVersion] = providerVersion;
+            if (InstalledItchBuild is { } build)
+                result[CustomFieldKeyHelper.StoreItchBuild] = build.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         foreach (var row in CustomFields)

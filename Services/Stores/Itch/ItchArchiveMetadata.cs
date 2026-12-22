@@ -46,12 +46,13 @@ internal enum ItchArchiveOrigin { Classic, Wharf, External, Manual }
 internal sealed record ItchArchivedSource(ItchArchiveTarget Target, Guid Generation, string Sha256, ItchArchiveOrigin Origin,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Product = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? AssociatedGame = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayVersion = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProviderVersion = null)
 {
     internal bool IsValid => Target?.IsValid == true && Generation != Guid.Empty &&
         ItchPackageTransfer.IsValidHash(Sha256) && Enum.IsDefined(Origin) &&
         (Product == null || ItchArchiveMetadata.IsProductKey(Product)) && AssociatedGame is null or > 0 &&
-        (AssociatedGame == null || Origin == ItchArchiveOrigin.Manual) && ItchArchiveMetadata.ValidVersion(DisplayVersion);
+        (AssociatedGame == null || Origin == ItchArchiveOrigin.Manual) && ItchArchiveMetadata.ValidVersion(DisplayVersion) && ItchArchiveMetadata.ValidVersion(ProviderVersion);
 }
 
 internal sealed record ItchArchiveReceipt(Guid Generation, long? GameId, string Title, long? UploadId, long? BuildId,
@@ -60,7 +61,8 @@ internal sealed record ItchArchiveReceipt(Guid Generation, long? GameId, string 
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool InPlace = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Product = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ManualVersion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProviderTitle = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProviderTitle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ReadablePath = false)
 {
     internal string ProductKey => Product ?? GameId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
     internal string? DisplayVersion => ManualVersion ?? Evidence.Offer.Version;
@@ -72,7 +74,8 @@ internal sealed record ItchArchiveReceipt(Guid Generation, long? GameId, string 
         ItchArchiveMetadata.ValidVersion(ManualVersion) && (Origin == ItchArchiveOrigin.Manual || ProviderTitle == null) &&
         Platform is "linux" or "windows" && Title != null && ItchArchiveMetadata.Label(Title) == Title &&
         Format != ItchArchiveFormat.Unknown && Enum.IsDefined(Format) && Enum.IsDefined(Origin) &&
-        (InPlace ? Origin == ItchArchiveOrigin.Manual && ItchArchiveMetadata.IsAdoptablePath(PackagePath) :
+        (InPlace ? !ReadablePath && Origin == ItchArchiveOrigin.Manual && ItchArchiveMetadata.IsAdoptablePath(PackagePath) :
+            ReadablePath ? ItchArchiveMetadata.IsReadablePackagePath(PackagePath, Platform, Format) :
             PackagePath == ItchArchiveMetadata.PackagePath(Title, ProductKey, Generation, Format)) &&
         Length is > 0 and <= ItchPackageTransfer.MaxPackageBytes && ItchPackageTransfer.IsValidHash(Sha256) &&
         Evidence?.IsValid(Length) == true && ArchivedAt != default &&
@@ -97,13 +100,17 @@ internal sealed record ItchArchiveAssociation(long? GameId, long? UploadId = nul
         (UploadId != null || BuildId == null && Offer == null) && (Offer == null || Offer.IsValid);
 }
 
+internal sealed record ItchArchiveObservation(long? BuildId, ItchArchiveEvidence Evidence);
+
 internal sealed record ItchArchiveFileBinding(FileStamp Stamp, EntryIdentity Parent);
 
 internal sealed record ItchArchiveManifest(int Version, Guid Archive, ItchArchiveReceipt[] Packages,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveFileBinding>? FileBindings = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchiveManifestRemoval? Removal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CompletedRemoval = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveAssociation>? Associations = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveAssociation>? Associations = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, string?>? VersionOverrides = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid, ItchArchiveObservation>? Observations = null);
 
 internal static class ItchArchiveMetadata
 {
@@ -117,6 +124,14 @@ internal static class ItchArchiveMetadata
 
     internal static bool IsLocalProduct(string? key) => Guid.TryParseExact(key, "N", out var id) && id != Guid.Empty && key == id.ToString("N");
     internal static bool IsProductKey(string? key) => ProviderId(key) != null || IsLocalProduct(key);
+
+    internal static string? NormalizeVersion(string? value)
+    {
+        var version = value?.Trim();
+        if (string.IsNullOrEmpty(version)) return null;
+        if (!ValidVersion(version)) throw new ArgumentException("Invalid version label.", nameof(value));
+        return version;
+    }
 
     internal static bool ValidVersion(string? value) => value == null || value is { Length: > 0 and <= 200 } &&
         value == value.Trim() && !value.Any(char.IsControl);
@@ -148,6 +163,30 @@ internal static class ItchArchiveMetadata
 
     internal static string PackagePath(string title, string product, Guid generation, ItchArchiveFormat format) =>
         $"Games/{FolderName(title, product)}/{generation:N}/{FileName(format)}";
+
+    internal static bool IsReadablePackagePath(string? path, string platform, ItchArchiveFormat format)
+    {
+        if (!IsAdoptablePath(path)) return false;
+        var parts = path!.Split('/');
+        return parts.Length == 5 && parts[0] == "Games" && parts[2] == (platform == "linux" ? "Linux" : "Windows") &&
+            parts.Skip(1).All(part => part == ItchDownloadPlan.SanitizeInstallName(part, "Package", 240)) &&
+            !parts[4].Equals("receipt.json", StringComparison.OrdinalIgnoreCase) &&
+            PackageSuffix(parts[4], format) != null;
+    }
+
+    internal static string? PackageSuffix(string name, ItchArchiveFormat format)
+    {
+        var canonical = FileName(format)[7..];
+        if (name.EndsWith(canonical, StringComparison.OrdinalIgnoreCase)) return canonical;
+        var alternative = format switch
+        {
+            ItchArchiveFormat.TarGzip => ".tgz",
+            ItchArchiveFormat.TarBzip2 => ".tbz2",
+            ItchArchiveFormat.TarXz => ".txz",
+            _ => null
+        };
+        return alternative != null && name.EndsWith(alternative, StringComparison.OrdinalIgnoreCase) ? alternative : null;
+    }
 
     internal static string FileName(ItchArchiveFormat format) => "package." + (format switch
     {

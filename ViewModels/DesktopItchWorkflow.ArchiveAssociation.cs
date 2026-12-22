@@ -35,7 +35,7 @@ internal sealed partial class DesktopItchWorkflow
         var groups = entries.GroupBy(entry => entry.DisplayProductKey).ToDictionary(group => group.Key, group => group.ToArray());
         var games = groups.Select(group => new StoreGameRecord(StoreProviderIds.Itch, group.Key, group.Value[0].Receipt.Title,
             string.Join(", ", group.Value.Select(entry => entry.Receipt.Platform).Distinct()),
-            string.Join(" · ", group.Value.Select(entry => entry.Receipt.DisplayVersion ?? System.IO.Path.GetFileName(entry.Receipt.PackagePath)).Distinct().Take(3))));
+            string.Join(" · ", group.Value.Select(entry => entry.DisplayVersion ?? System.IO.Path.GetFileName(entry.Receipt.PackagePath)).Distinct().Take(3))));
         var pendingGroups = (pending ?? []).Where(binding => !groups.ContainsKey(binding.Product))
             .DistinctBy(binding => binding.Product).ToDictionary(binding => binding.Product);
         var game = await PickBindingGameAsync(owner, games.Concat(pendingGroups.Values.Select(binding =>

@@ -499,10 +499,17 @@ public partial class MainWindowViewModel
         item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveProduct) is { } value &&
         value.StartsWith("local:", StringComparison.Ordinal) && Guid.TryParseExact(value[6..], "N", out var product) ? product : null;
 
-    private static string InstalledLabel(MediaItem item) =>
-        item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveVersion) ??
-        item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion) ??
-        GameArchiveStrings.Get("Unknown", "Unknown");
+    internal static string InstalledLabel(MediaItem item)
+    {
+        var fields = item.CustomFields;
+        if (StoreProviderBadgeHelper.GetProviderId(item) == StoreProviderBadgeHelper.ItchProviderId ||
+            string.Equals(item.Source, "itch.io", StringComparison.OrdinalIgnoreCase))
+            return GameArchiveStrings.FormatItchVersion(fields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion),
+                fields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchProviderVersion),
+                long.TryParse(fields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchBuild), out var build) ? build : null);
+        return fields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveVersion) ??
+            fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion) ?? GameArchiveStrings.Get("Unknown", "Unknown");
+    }
 
     private static string AdditionalError(Exception exception) => exception is LocalArchiveException local
         ? LocalArchiveStrings.Message(local) : exception.Message;

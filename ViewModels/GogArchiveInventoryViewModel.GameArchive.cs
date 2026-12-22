@@ -102,7 +102,11 @@ public sealed partial class GogArchiveInventoryViewModel
         set
         {
             if (SetProperty(ref _selectedItchPackage, value))
+            {
+                ItchVersionInput = value?.Entry.ManualVersion;
+                OnPropertyChanged(nameof(ItchVersionFallback));
                 RefreshItchCommands();
+            }
         }
     }
 
@@ -151,6 +155,15 @@ public sealed partial class GogArchiveInventoryViewModel
     public IAsyncRelayCommand DownloadItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand ImportItchArchive { get; private set; } = null!;
     public bool IsManualItchPackage => SelectedItchPackage?.Entry.Receipt.Origin == ItchArchiveOrigin.Manual;
+    private string? _itchVersionInput;
+    public string? ItchVersionInput
+    {
+        get => _itchVersionInput;
+        set { if (SetProperty(ref _itchVersionInput, value)) SaveItchVersion?.NotifyCanExecuteChanged(); }
+    }
+    public string ItchVersionFallback => GameArchiveStrings.FormatItchVersion(null,
+        SelectedItchPackage?.Entry.ProviderVersion, SelectedItchPackage?.Entry.DisplayBuild);
+    public IAsyncRelayCommand SaveItchVersion { get; private set; } = null!;
     public IAsyncRelayCommand EditItchAssociation { get; private set; } = null!;
     public IAsyncRelayCommand InstallItchArchive { get; private set; } = null!;
     public IAsyncRelayCommand OpenItchArchiveFolder { get; private set; } = null!;
@@ -173,6 +186,52 @@ public sealed partial class GogArchiveInventoryViewModel
         EditItchAssociation = new AsyncRelayCommand(() => RunSelectedItch(ArchiveAction.Associate),
             () => itchio != null && CanManageItch() && IsManualItchPackage &&
                 SelectedGameArchiveRow is { Historical: false } && SelectedItchPackage?.Entry.Catalog?.Manifest.Removal == null);
+        SaveItchVersion = new AsyncRelayCommand(async () =>
+        {
+            if (store == null || SelectedItchPackage is not { } package) return;
+            var settings = _settings();
+            var version = ItchVersionInput;
+            IsPackageBusy = true;
+            try
+            {
+                await RemovalReady;
+                var catalog = await Task.Run(() => store.SetVersion(settings, package.Entry, version));
+                if (_disposed || SettingsTarget(_settings()) != SettingsTarget(settings)) return;
+                // The metadata write changes the manifest stamp but does not touch any payload.
+                var groupingChanged = _itchPackages.Any(row => (row.Entry with { Catalog = catalog }).DisplayProductKey != row.Entry.DisplayProductKey);
+                if (groupingChanged)
+                {
+                    _itchPackages = _itchPackages.Select(row => new ItchArchivePackageRow(row.Entry with { Catalog = catalog })).ToArray();
+                    RebuildGameArchiveRows();
+                }
+                else
+                {
+                    foreach (var row in _itchPackages) row.UpdateCatalog(catalog);
+                    foreach (var row in GameArchiveRows.Where(row => row.Key.Source == GameArchiveSource.Itch &&
+                        row.Packages.Any(candidate => candidate.Entry.Receipt.Generation == package.Entry.Receipt.Generation)))
+                        row.RefreshItchVersions();
+                    if (ReferenceEquals(package, SelectedItchPackage))
+                    {
+                        ItchVersionInput = package.Entry.ManualVersion;
+                        OnPropertyChanged(nameof(ItchVersionFallback));
+                    }
+                    ResetRemoval();
+                }
+            }
+            catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                if (!_disposed && showError != null)
+                    await showError(ex switch
+                    {
+                        ItchException { Failure: ItchFailure.ArchiveCapacity } => T("Downloads.Reason.ItchArchiveCapacity", "The itch.io archive has reached its package or metadata capacity."),
+                        ArgumentException => GameArchiveStrings.Get("VersionInvalid", "Enter up to 200 characters without control characters."),
+                        _ => GameArchiveStrings.Get("VersionSaveFailed", "The version could not be saved. Check the entry and archive connection.")
+                    });
+            }
+            finally { IsPackageBusy = false; }
+        }, () => store != null && _itchConnected && !IsTargetLocked && SelectedGameArchiveRow is { Historical: false } &&
+            SelectedItchPackage is { Entry: var entry } && entry.Catalog?.Manifest.Removal == null &&
+            (string.IsNullOrWhiteSpace(ItchVersionInput) ? null : ItchVersionInput.Trim()) != entry.ManualVersion);
         InstallItchArchive = new AsyncRelayCommand(() => RunSelectedItch(ArchiveAction.Install),
             () => itchio != null && CanActOnItchPackage);
 
@@ -333,6 +392,7 @@ public sealed partial class GogArchiveInventoryViewModel
         InstallItchArchive?.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsManualItchPackage));
         EditItchAssociation?.NotifyCanExecuteChanged();
+        SaveItchVersion?.NotifyCanExecuteChanged();
         OpenItchArchiveFolder?.NotifyCanExecuteChanged();
         ReloadGameArchive?.NotifyCanExecuteChanged();
         CheckGameArchive?.NotifyCanExecuteChanged();

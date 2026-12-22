@@ -96,7 +96,7 @@ internal sealed partial class ItchInstallation
             {
                 await CopyLegacyAsync(old, prepared, preparedHandle, legacyStamp, ct).ConfigureAwait(false);
                 if (legacyPackage != null)
-                    ItchPackageTransfer.WriteRecord(prepared, Path.Combine(prepared.Path, "package.json"), legacyPackage);
+                    ItchPackageTransfer.WriteRecord(prepared, Path.Combine(prepared.Path, "package.json"), legacyPackage, ItchPackageTransfer.MaxPackageRecordBytes);
                 if (legacyPartial != null)
                     ItchPackageTransfer.WriteRecord(prepared, Path.Combine(prepared.Path, "partial.json"), legacyPartial);
             }
@@ -120,7 +120,7 @@ internal sealed partial class ItchInstallation
 
     private static T? ReadLegacyProof<T>(StoreDirectoryDeletionHelper.DirectoryIdentity directory, string name) where T : class
     {
-        try { return ItchPackageTransfer.ReadRecord<T>(directory, Path.Combine(directory.Path, name)); }
+        try { return ItchPackageTransfer.ReadRecord<T>(directory, Path.Combine(directory.Path, name), name == "package.json" ? ItchPackageTransfer.MaxPackageRecordBytes : 16384); }
         catch (ItchException exception) when (exception.Failure == ItchFailure.Storage) { return null; }
     }
 

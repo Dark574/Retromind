@@ -2676,6 +2676,16 @@ that order. Library entries for local itch.io products carry the internal archiv
 key separately from the official store game ID. Free-form display versions are separate
 from the installed SHA-256 revision and do not participate in update or cleanup decisions.
 
+The V6 manifest preserves V1, V2, V4 and V5 receipts and paths. Optional per-generation overrides
+store display-only versions, including an explicit cleared value when a legacy immutable receipt carries a
+manual label. The original offer remains on the receipt. Confirmed downloads of identical bytes in the same
+variant reuse the existing generation and record the latest observed provider evidence separately. Local
+file bindings avoid redundant digest reads, while changed or missing evidence requires a targeted check.
+New managed packages use `Games/<title>/<platform>/<version or Package>/<original filename>` with
+collision suffixes and a durable job reservation. A descriptor-relative no-replacement rename publishes
+the entire generation. Committed paths remain stable. The manifest limits are 16,384 packages and 64 MiB
+of serialized UTF-8 metadata; writes enforce the byte limit before replacing the manifest.
+
 Offline installation pins the archive volume, generation, stable source product and digest in the queued job. It uses a
 read-only file descriptor, verifies the digest, and repeats the archive and file identity checks before publication.
 The existing installer handles extraction, launch selection, and user file protection during a replacement.

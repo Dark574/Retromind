@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using Retromind.Models;
+using Retromind.Helpers;
+using Retromind.Models.Stores;
 using Retromind.Services;
 using Retromind.Services.RetroAchievements;
 using Retromind.Tests.TestInfrastructure;
@@ -93,6 +95,52 @@ public sealed class EditMediaViewModelPlayStatisticsTests
 
         Assert.Equal(totalPlayTime, item.TotalPlayTime);
         Assert.Equal(lastPlayed, item.LastPlayed);
+    }
+
+    [Fact]
+    public async Task ItchVersionPersistsIndependentlyAndResetRestoresProviderVersion()
+    {
+        using var temp = new TemporaryDirectory();
+        var revision = new string('A', 64);
+        MediaItem Item() => new("Dwarf Fortress") { Source = "itch.io", CustomFields = new()
+        {
+            [CustomFieldKeyHelper.StoreProviderId] = StoreProviderIds.Itch,
+            [CustomFieldKeyHelper.StoreGameId] = "379047",
+            [CustomFieldKeyHelper.StoreInstallPath] = temp.GetPath("disconnected", "Dwarf Fortress"),
+            [CustomFieldKeyHelper.StoreInstalledVersion] = revision,
+            [CustomFieldKeyHelper.StoreItchProviderVersion] = "53.17",
+            [CustomFieldKeyHelper.StoreItchDisplayVersion] = "old label",
+            [CustomFieldKeyHelper.StoreUpdateAvailable] = "true"
+        }};
+        var first = Item();
+        var second = Item();
+        using (var vm = CreateViewModel(temp, first))
+        {
+            Assert.True(vm.CanEditInstalledItchVersion);
+            vm.InstalledItchVersion = " 53.17 Beta 🎄 ";
+            await vm.SaveAndCloseCommand.ExecuteAsync(null);
+            Assert.Equal("53.17 Beta 🎄", first.CustomFields[CustomFieldKeyHelper.StoreItchDisplayVersion]);
+            Assert.Equal("53.17 Beta 🎄", MainWindowViewModel.InstalledLabel(first));
+        }
+        using (var vm = CreateViewModel(temp, first))
+        {
+            Assert.Equal("53.17 Beta 🎄", vm.InstalledItchVersion);
+            vm.InstalledItchVersion = "   ";
+            await vm.SaveAndCloseCommand.ExecuteAsync(null);
+        }
+        using var reopened = CreateViewModel(temp, first);
+        Assert.Null(reopened.InstalledItchVersion);
+        Assert.Equal("53.17", reopened.InstalledItchVersionFallback);
+        Assert.Equal("53.17", MainWindowViewModel.InstalledLabel(first));
+        Assert.Equal("old label", second.CustomFields[CustomFieldKeyHelper.StoreItchDisplayVersion]);
+        Assert.Equal(revision, first.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
+        Assert.Equal("true", first.CustomFields[CustomFieldKeyHelper.StoreUpdateAvailable]);
+        first.CustomFields.Remove(CustomFieldKeyHelper.StoreItchProviderVersion);
+        first.CustomFields[CustomFieldKeyHelper.StoreItchBuild] = "417";
+        Assert.Equal(Retromind.Resources.GameArchiveStrings.FormatItchVersion(null, null, 417), MainWindowViewModel.InstalledLabel(first));
+        first.CustomFields.Remove(CustomFieldKeyHelper.StoreItchBuild);
+        Assert.Equal(Retromind.Resources.GameArchiveStrings.Get("Unknown", "Unknown"), MainWindowViewModel.InstalledLabel(first));
+        Assert.Equal(revision, first.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
     }
 
     private static EditMediaViewModel CreateViewModel(TemporaryDirectory temp, MediaItem item)

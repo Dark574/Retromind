@@ -127,6 +127,18 @@ public sealed partial class ItchArchiveStoreTests
         var path = CreateZip(root.CreateDirectory(inPlace ? "archive/manual" : "outside"), "old", "old.zip");
         await ImportAsync(store, root, Order(ImportPlan(root, target, path)), settings);
         var manifest = store.Browse(settings);
+        if (!inPlace)
+        {
+            var receipt = Assert.Single(manifest.Packages);
+            var historical = receipt with { ReadablePath = false,
+                PackagePath = ItchArchiveMetadata.PackagePath(receipt.Title, receipt.ProductKey, receipt.Generation, receipt.Format) };
+            var oldPath = root.GetPath("archive", receipt.PackagePath);
+            var historicalPath = root.GetPath("archive", historical.PackagePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(historicalPath)!);
+            File.Move(oldPath, historicalPath);
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(historicalPath)!, "receipt.json"), JsonSerializer.Serialize(historical));
+            manifest = manifest with { Packages = [historical] };
+        }
         File.WriteAllText(root.GetPath("archive/.retromind-itch-archive.json"), JsonSerializer.Serialize(manifest with
             { Version = inPlace ? 2 : 1, FileBindings = null }));
         var selected = Assert.Single(store.List(settings));
@@ -136,6 +148,50 @@ public sealed partial class ItchArchiveStoreTests
         Assert.Null(selected.Receipt.Evidence.Validator);
         Assert.Equal(None, (await store.RemoveAsync(settings, selected, plan, q.Manager, () => true)).Block);
         Assert.Empty(store.List(settings));
+    }
+
+    [Fact]
+    public async Task F23_ResumesV5RemovalJournalWithoutRewritingItsManifestBinding()
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        var source = CreateZip(root.CreateDirectory("external"), "V5 package", "legacy.zip");
+        await ImportAsync(store, root, Order(ImportPlan(root, target, source)), settings);
+        var manifest = store.Browse(settings);
+        var receipt = Assert.Single(manifest.Packages);
+        var legacy = receipt with { ReadablePath = false,
+            PackagePath = ItchArchiveMetadata.PackagePath(receipt.Title, receipt.ProductKey, receipt.Generation, receipt.Format) };
+        var expected = root.GetPath("archive", legacy.PackagePath);
+        var parent = Path.GetDirectoryName(expected)!;
+        Directory.CreateDirectory(parent);
+        File.Move(root.GetPath("archive", receipt.PackagePath), expected);
+        File.WriteAllText(Path.Combine(parent, "receipt.json"), JsonSerializer.Serialize(legacy));
+        using (var handle = new LinuxFileSystemHelper.DirectoryHandle(parent, LinuxFileSystemHelper.ReadEntryIdentity(parent)!.Value))
+        {
+            var bindings = new Dictionary<Guid, ItchArchiveFileBinding>
+            {
+                [legacy.Generation] = new(handle.ObserveFile(Path.GetFileName(expected))!.Value, handle.Identity)
+            };
+            File.WriteAllText(root.GetPath("archive", ItchArchiveStore.ManifestName), JsonSerializer.Serialize(manifest with
+                { Version = 5, Packages = [legacy], FileBindings = bindings }));
+        }
+        await using var q = new RemovalQueue(root.RootPath, settings);
+        var entry = Assert.Single(store.List(settings));
+        var plan = await store.PrepareRemovalAsync(settings, entry, q.Manager);
+        Assert.Equal(None, plan.Block);
+        Assert.NotEqual(None, (await store.RemoveAsync(settings, entry, plan, q.Manager, () => true,
+            (step, _) => { if (step == RemovalEvent.JournalPublished) throw new IOException("interrupted"); })).Block);
+        store = new ItchArchiveStore(root.RootPath);
+        Assert.Equal(5, store.Browse(settings).Version);
+        entry = Assert.Single(store.List(settings));
+        Assert.True(entry.RemovalPending);
+        var resumed = await store.PrepareRemovalAsync(settings, entry, q.Manager);
+        Assert.Equal(None, resumed.Block);
+        Assert.Equal(None, (await store.RemoveAsync(settings, entry, resumed, q.Manager, () => true)).Block);
+        Assert.Equal(ItchArchiveStore.ManifestVersion, store.Browse(settings).Version);
+        Assert.Empty(store.List(settings));
+        Assert.False(File.Exists(expected));
+        Assert.True(File.Exists(source));
     }
 
     [Fact]

@@ -228,7 +228,7 @@ public sealed partial class ItchArchiveStoreTests
     }
 
     [Fact]
-    public async Task RefusesIncompletePackagesAndPreservesAnExistingGenerationPath()
+    public async Task RefusesIncompletePackagesAndPreservesAnOccupiedLegacyPath()
     {
         using var root = new TemporaryDirectory();
         var (store, settings, target) = Configure(root);
@@ -250,10 +250,10 @@ public sealed partial class ItchArchiveStoreTests
         CreateZip(work.Path, "good");
         using var good = ItchPackageFile.Open(work, "package");
         var goodHash = await good.HashAsync(null, null, default);
-        Assert.Equal(ItchFailure.TargetOccupied,
-            (await Assert.ThrowsAsync<ItchException>(() => store.PublishAsync(job, good, goodHash, settings, default))).Failure);
+        var published = await store.PublishAsync(job, good, goodHash, settings, default);
         Assert.Equal("existing user file", File.ReadAllText(occupied));
-        Assert.Empty(store.Browse(settings).Packages);
+        Assert.NotEqual(path, published.Receipt.PackagePath);
+        Assert.Single(store.Browse(settings).Packages);
     }
 
     [Fact]

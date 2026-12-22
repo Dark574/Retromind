@@ -1,9 +1,15 @@
+using System.Globalization;
+
 namespace Retromind.Resources;
 
 public static class GameArchiveStrings
 {
     internal static string Get(string key, string fallback) =>
         Strings.ResourceManager.GetString("GameArchive." + key, Strings.Culture) ?? fallback;
+
+    internal static string FormatItchVersion(string? manual, string? original, long? build) =>
+        !string.IsNullOrWhiteSpace(manual) ? manual : !string.IsNullOrWhiteSpace(original) ? original :
+        build is > 0 ? string.Format(CultureInfo.CurrentCulture, Get("Build", "Build {0}"), build) : Get("Unknown", "Unknown");
 
     public static string Title => Get("Title", "Game archive");
     public static string Settings => Get("Configuration.Settings", "Game archive settings");
@@ -25,6 +31,9 @@ public static class GameArchiveStrings
     public static string ReviewGogCleanup => Get("ReviewGogCleanup", "Recheck GOG cleanup status");
     public static string ConfigureItch => Get("ConfigureItch", "Choose or reconnect itch.io archive");
     public static string Packages => Get("Packages", "Archived packages");
+    public static string EditVersion => Get("EditVersion", "Display version");
+    public static string SaveVersion => Get("SaveVersion", "Save version");
+    public static string VersionHint => Get("VersionHint", "Leave empty to reset");
     public static string EditItchAssociation => Get("EditItchAssociation", "Edit provider association…");
     public static string InstallItch => Get("InstallItch", "Install offline…");
     public static string Empty => Get("Empty", "No archived products match.");

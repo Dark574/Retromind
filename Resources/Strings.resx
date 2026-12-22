@@ -5799,4 +5799,13 @@ The files and existing assignments remain in place.</value>
   <data name="Itch.Archive.SearchGames" xml:space="preserve"><value>Search by title or platform…</value></data>
   <data name="GameArchive.ItchAssigned" xml:space="preserve"><value>Associated with itch.io</value></data>
   <data name="Itch.Archive.PendingImport" xml:space="preserve"><value>Import queued</value></data>
+  <data name="GameArchive.EditVersion" xml:space="preserve"><value>Display version</value></data>
+  <data name="GameArchive.SaveVersion" xml:space="preserve"><value>Save version</value></data>
+  <data name="GameArchive.VersionHint" xml:space="preserve"><value>Leave empty to reset</value></data>
+  <data name="GameArchive.OriginalVersion" xml:space="preserve"><value>Original version</value></data>
+  <data name="GameArchive.VersionSaveFailed" xml:space="preserve"><value>The version could not be saved. Check the entry and archive connection.</value></data>
+  <data name="Downloads.Reason.ItchArchiveCapacity" xml:space="preserve"><value>The itch.io archive has reached its package or metadata capacity. Remove an existing package to free space.</value></data>
+  <data name="GameArchive.LatestObservation" xml:space="preserve"><value>Latest confirmed offer</value></data>
+  <data name="GameArchive.VersionInvalid" xml:space="preserve"><value>Enter up to 200 characters without control characters.</value></data>
+  <data name="GameArchive.InstalledVersionSaveFailed" xml:space="preserve"><value>Enter up to 200 characters without control characters. If the installation changed, reopen the editor.</value></data>
 </root>

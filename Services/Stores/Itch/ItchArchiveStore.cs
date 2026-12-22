@@ -22,15 +22,17 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     private const string CopyName = ".package-copy";
     private const string CopyProofName = ".copy-proof.json";
     private const int Version = 1;
-    internal const int ManifestVersion = 5;
+    internal const int ManifestVersion = 6;
+    private const int AssociationManifestVersion = 5;
     private const int PreviousManifestVersion = 4;
     private static readonly System.Text.Json.JsonSerializerOptions JournalJson = new();
-    private const long MaxManifestBytes = 32 * 1024 * 1024;
-    private const int MaxPackages = 4096;
+    internal const long MaxManifestBytes = 64 * 1024 * 1024;
+    internal const int MaxPackages = 16384;
     private sealed record Marker(int Version, Guid Id);
     private sealed record CopyProof(ulong Inode);
     internal sealed record Published(StoreDirectoryDeletionHelper.DirectoryIdentity Directory, ItchArchiveReceipt Receipt)
     {
+        internal string? ManualVersion { get; init; } = Receipt.ManualVersion;
         internal ItchPackageFile OpenPackage() => ItchPackageFile.Open(Directory, Path.GetFileName(Receipt.PackagePath), manual: true);
     }
 
@@ -57,7 +59,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             {
                 // Finish a confirmed initialization interrupted between writing the empty manifest and the marker.
                 var initial = Read<ItchArchiveManifest>(directory, ManifestName, MaxManifestBytes);
-                if (!importExisting || initial is not { Version: ManifestVersion or PreviousManifestVersion or 1 or 2, Packages.Length: 0 } || initial.Archive == Guid.Empty)
+                if (!importExisting || initial is not { Version: ManifestVersion or AssociationManifestVersion or PreviousManifestVersion or 1 or 2, Packages.Length: 0 } || initial.Archive == Guid.Empty)
                     throw new ItchException(ItchFailure.TargetOccupied);
                 marker = new(Version, initial.Archive);
             }
@@ -109,21 +111,58 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     }
 
     internal async Task<Published?> RecoverAsync(DownloadJob job, DownloadSettings settings, CancellationToken ct,
-        Action? afterPublish = null)
+        Action? afterPublish = null, ItchLocalPackage? publishedProof = null)
     {
         var order = job.Itch!.Archive!;
         var root = Open(order.Target, settings);
         using var lease = Lock(root);
         var manifest = ReadManifest(root, order.Target.Id);
         var product = job.StoreGameId!;
-        if (manifest.Packages.FirstOrDefault(entry => entry.Generation == job.Id && entry.InPlace) is { } adopted)
+        if (manifest.Packages.FirstOrDefault(entry => entry.Generation == job.Id) is { } registered)
         {
-            if (!MatchesJob(adopted, job, product) || !order.Import)
+            if (!MatchesJob(registered, job, product))
                 throw new ItchException(ItchFailure.ArchiveChanged);
-            var located = Locate(root, adopted);
-            var verified = await VerifyPackageAsync(located.Directory, adopted, ct).ConfigureAwait(false);
-            Register(root, order, manifest, adopted, settings, new(verified, located.Directory.Entry));
-            return located;
+            var (located, verified) = await VerifyPublishedSourceAsync(root, manifest, registered, ct).ConfigureAwait(false);
+            Register(root, order, manifest, registered, settings, new(verified, located.Directory.Entry));
+            if (registered.ReadablePath) ClearReservation(root, job.Id, registered);
+            return located with { ManualVersion = VersionFor(manifest, registered) };
+        }
+        // A combined job may have reused a prior generation. Its existing staging proof
+        // records that successful handoff so resume does not need another provider session.
+        if (publishedProof?.ArchiveGeneration is { } generation && manifest.Packages.FirstOrDefault(entry =>
+            entry.Generation == generation && entry.ProductKey == product && entry.Platform == job.Platform &&
+            entry.Origin == Origin(job.Itch) && entry.UploadId == job.Itch.UploadId &&
+            (entry.Origin == ItchArchiveOrigin.Wharf || entry.BuildId == job.Itch.BuildId) &&
+            (entry.Origin == ItchArchiveOrigin.Manual || entry.GameId == ItchArchiveMetadata.ProviderId(product) &&
+                entry.Evidence.Offer.Channel == (publishedProof.ArchiveEvidence?.Offer.Channel ?? order.Offer.Channel)) &&
+            entry.Sha256 == publishedProof.Sha256 && entry.Length == publishedProof.Length) is { } duplicate)
+        {
+            var (source, verified) = await VerifyPublishedSourceAsync(root, manifest, duplicate, ct).ConfigureAwait(false);
+            Register(root, order, manifest, duplicate, settings, new(verified, source.Directory.Entry));
+            return source with { ManualVersion = VersionFor(manifest, duplicate) };
+        }
+        if (ReadReservation(root, job, product) is { } reservation)
+        {
+            var parent = OpenReservedParent(root, reservation);
+            var reservedReceipt = reservation.Receipt;
+            if (OpenGeneration(parent, GenerationName(reservedReceipt)) is { } finalDirectory)
+            {
+                if (ReadReceipt(finalDirectory, job, product) != reservedReceipt)
+                    throw new ItchException(ItchFailure.ArchiveChanged);
+                var verified = await VerifyPackageAsync(finalDirectory, reservedReceipt, ct).ConfigureAwait(false);
+                Register(root, order, manifest, reservedReceipt, settings, new(verified, finalDirectory.Entry));
+                ClearReservation(root, job.Id, reservedReceipt);
+                return new(finalDirectory, reservedReceipt);
+            }
+            if (OpenGeneration(root, Pending(job.Id)) is not { } staged ||
+                Read<ItchArchiveReceipt>(staged, ReceiptName) == null)
+                return null;
+            if (ReadReceipt(staged, job, product) != reservedReceipt)
+                throw new ItchException(ItchFailure.ArchiveChanged);
+            using var stagedHandle = new DirectoryHandle(staged.Path, staged.Entry);
+            if (stagedHandle.ReadRegularFile(Path.GetFileName(reservedReceipt.PackagePath)) == null) return null;
+            var stamp = await VerifyPackageAsync(staged, reservedReceipt, ct).ConfigureAwait(false);
+            return PublishDirectory(root, parent, staged, job, manifest, reservedReceipt, settings, ct, afterPublish, stamp);
         }
         var gamePath = GameDirectory(root, order.Title, product, create: false);
         if (gamePath is not { } game)
@@ -171,17 +210,34 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             Product: ItchArchiveMetadata.ProviderId(product) != providerGame || ItchArchiveMetadata.IsLocalProduct(product) ? product : null, ManualVersion: order.ManualVersion, ProviderTitle: order.Association?.Title);
         if (!receipt.IsValid)
             throw new ItchException(ItchFailure.InvalidPackage);
-        if (order.Import)
+        var reservation = ReadReservation(root, job, product);
+        if (reservation == null)
         {
             var imported = await AdoptOrFindDuplicateAsync(root, job, input, manifest, receipt, settings, ct).ConfigureAwait(false);
             if (imported != null)
                 return imported;
         }
         EnsureManifestCapacity(manifest, receipt);
-        var game = GameDirectory(root, order.Title, product, create: true)!.Value;
-        if (OpenGeneration(game, job.Id.ToString("N")) != null)
+        var legacyGame = reservation == null ? GameDirectory(root, order.Title, product, create: false) : null;
+        var legacyPending = legacyGame is { } existing ? OpenGeneration(existing, Pending(job.Id)) : null;
+        StoreDirectoryDeletionHelper.DirectoryIdentity game, pending;
+        if (legacyPending != null)
+        {
+            game = legacyGame!.Value;
+            pending = legacyPending.Value;
+        }
+        else
+        {
+            // Old pending jobs retain their historical path; all new jobs reserve a readable one.
+            reservation ??= ReservePath(root, manifest, receipt, input, job, settings);
+            game = OpenReservedParent(root, reservation);
+            receipt = reservation.Receipt;
+            if (receipt.Sha256 != package.Sha256 || receipt.Length != package.Length)
+                throw new ItchException(ItchFailure.ArchiveChanged);
+            pending = OpenGeneration(root, Pending(job.Id)) ?? CreateChild(root, Pending(job.Id));
+        }
+        if (OpenGeneration(game, GenerationName(receipt)) != null)
             throw new ItchException(ItchFailure.TargetOccupied);
-        var pending = OpenGeneration(game, Pending(job.Id)) ?? CreateChild(game, Pending(job.Id));
         using var pendingHandle = new DirectoryHandle(pending.Path, pending.Entry);
         if (Read<ItchArchiveReceipt>(pending, ReceiptName) is { } prepared)
         {
@@ -219,16 +275,26 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         VerifyRoot(root, order.Target, settings);
         using var parent = new DirectoryHandle(game.Path, game.Entry);
         pending.Verify();
-        var name = job.Id.ToString("N");
-        parent.PublishNewDirectory(Pending(job.Id), pending.Entry, name);
+        var name = GenerationName(receipt);
+        var serialized = SerializeManifest(RegisteredManifest(manifest, receipt, new(verified, pending.Entry)));
+        if (receipt.ReadablePath)
+        {
+            using var staging = new DirectoryHandle(root.Path, root.Entry);
+            game.Verify();
+            staging.PublishNewDirectory(Pending(job.Id), pending.Entry, name, parent);
+            staging.Flush();
+        }
+        else parent.PublishNewDirectory(Pending(job.Id), pending.Entry, name);
         parent.Flush();
         afterPublish?.Invoke();
-        Register(root, order, manifest, receipt, settings, new(verified, pending.Entry));
+        Register(root, order, manifest, receipt, settings, new(verified, pending.Entry), serialized: serialized);
+        if (receipt.ReadablePath) ClearReservation(root, job.Id, receipt);
         return new(new(Path.Combine(game.Path, name), pending.Entry), receipt);
     }
 
     private void Register(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveOrder order,
-        ItchArchiveManifest manifest, ItchArchiveReceipt receipt, DownloadSettings settings, ItchArchiveFileBinding binding)
+        ItchArchiveManifest manifest, ItchArchiveReceipt receipt, DownloadSettings settings, ItchArchiveFileBinding binding,
+        ItchArchiveObservation? observation = null, byte[]? serialized = null)
     {
         VerifyRoot(root, order.Target, settings);
         var located = Locate(root, receipt);
@@ -240,26 +306,47 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         {
             if (prior != receipt)
                 throw new ItchException(ItchFailure.ArchiveChanged);
-            if (manifest.FileBindings?.GetValueOrDefault(receipt.Generation) == binding) return;
+            if (manifest.FileBindings?.GetValueOrDefault(receipt.Generation) == binding &&
+                (observation == null || manifest.Observations?.GetValueOrDefault(receipt.Generation) == observation)) return;
         }
         EnsureManifestCapacity(manifest, receipt);
-        var bindings = manifest.FileBindings == null ? new Dictionary<Guid, ItchArchiveFileBinding>() : new(manifest.FileBindings);
-        bindings[receipt.Generation] = binding;
-        WriteManifest(root, manifest with
+        var updated = RegisteredManifest(manifest, receipt, binding);
+        if (observation != null)
         {
-            Version = ManifestVersion,
-            Packages = prior == null ? [.. manifest.Packages, receipt] : manifest.Packages,
-            FileBindings = bindings
-        });
+            var observations = manifest.Observations == null ? new Dictionary<Guid, ItchArchiveObservation>() : new(manifest.Observations);
+            observations[receipt.Generation] = observation;
+            updated = updated with { Observations = observations };
+        }
+        WriteManifest(root, updated, serialized);
     }
 
-    private static void WriteManifest(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveManifest manifest)
+    private static ItchArchiveManifest RegisteredManifest(ItchArchiveManifest manifest, ItchArchiveReceipt receipt, ItchArchiveFileBinding binding)
+    {
+        var bindings = manifest.FileBindings == null ? new Dictionary<Guid, ItchArchiveFileBinding>() : new(manifest.FileBindings);
+        bindings[receipt.Generation] = binding;
+        return manifest with
+        {
+            Version = ManifestVersion,
+            Packages = manifest.Packages.Any(entry => entry.Generation == receipt.Generation) ? manifest.Packages : [.. manifest.Packages, receipt],
+            FileBindings = bindings
+        };
+    }
+
+    private static byte[] SerializeManifest(ItchArchiveManifest manifest)
+    {
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(manifest);
+        if (bytes.LongLength > MaxManifestBytes) throw new ItchException(ItchFailure.ArchiveCapacity);
+        return bytes;
+    }
+
+    private static void WriteManifest(StoreDirectoryDeletionHelper.DirectoryIdentity root, ItchArchiveManifest manifest, byte[]? serialized = null)
     {
         StoreDirectoryDeletionHelper.WriteRegularChildAtomically(root, Path.Combine(root.Path, ManifestName), stream =>
         {
-            System.Text.Json.JsonSerializer.Serialize(stream, manifest);
+            if (serialized == null) System.Text.Json.JsonSerializer.Serialize(stream, manifest);
+            else stream.Write(serialized);
             if (stream.Length > MaxManifestBytes)
-                throw new ItchException(ItchFailure.Storage);
+                throw new ItchException(ItchFailure.ArchiveCapacity);
             ((FileStream)stream).Flush(flushToDisk: true);
         }, singleLink: true);
         FlushDirectory(root.Path);
@@ -268,7 +355,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     private static void EnsureManifestCapacity(ItchArchiveManifest manifest, ItchArchiveReceipt receipt)
     {
         if (manifest.Packages.Length >= MaxPackages && !manifest.Packages.Any(entry => entry.Generation == receipt.Generation))
-            throw new ItchException(ItchFailure.Storage);
+            throw new ItchException(ItchFailure.ArchiveCapacity);
     }
 
     private async Task<FileStamp> CopyAsync(ItchPackageFile input, StoreDirectoryDeletionHelper.DirectoryIdentity pending,
@@ -422,7 +509,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
                 stamp = handle.ObserveFile(ManifestName);
             }
         }
-        if (manifest.Version is not (1 or 2 or PreviousManifestVersion or ManifestVersion) || manifest.Archive != id ||
+        if (manifest.Version is not (1 or 2 or PreviousManifestVersion or AssociationManifestVersion or ManifestVersion) || manifest.Archive != id ||
             manifest.Packages is not { Length: <= MaxPackages } || manifest.Packages.Any(package => package?.IsValid != true) ||
             manifest.Version == Version && manifest.Packages.Any(package => package.InPlace) ||
             manifest.Packages.Select(package => package.Generation).Distinct().Count() != manifest.Packages.Length ||
@@ -430,14 +517,15 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             manifest.Removal != null || manifest.CompletedRemoval == Guid.Empty ||
             manifest.Version < PreviousManifestVersion && manifest.CompletedRemoval != null)
             throw new ItchException(ItchFailure.ArchiveChanged);
+        if (manifest.Packages.Any(package => package.ReadablePath)) ValidateReadablePaths(manifest);
+        var indexed = manifest.Packages.ToDictionary(package => package.Generation);
         if (manifest.FileBindings is { } bindings)
         {
-            var packages = manifest.Packages.ToDictionary(package => package.Generation);
             if (bindings.Any(pair => pair.Value == null || !pair.Value.Parent.IsDirectory || !pair.Value.Stamp.Identity.IsRegularFile ||
-                !packages.TryGetValue(pair.Key, out var package) || package.Length != pair.Value.Stamp.Size))
+                !indexed.TryGetValue(pair.Key, out var package) || package.Length != pair.Value.Stamp.Size))
                 throw new ItchException(ItchFailure.ArchiveChanged);
         }
-        if (manifest.Version < ManifestVersion && (manifest.Associations != null ||
+        if (manifest.Version < AssociationManifestVersion && (manifest.Associations != null ||
             manifest.Packages.Any(package => package.Product != null || package.ManualVersion != null || package.ProviderTitle != null || package.UploadId == null)))
             throw new ItchException(ItchFailure.ArchiveChanged);
         if (manifest.Associations is { } associations)
@@ -446,6 +534,15 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             if (associations.Any(pair => pair.Value?.IsValid != true || !manual.Contains(pair.Key)))
                 throw new ItchException(ItchFailure.ArchiveChanged);
         }
+        if (manifest.Version < ManifestVersion && (manifest.VersionOverrides != null || manifest.Observations != null ||
+            manifest.Packages.Any(package => package.ReadablePath)))
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        if (manifest.VersionOverrides?.Any(pair => !indexed.ContainsKey(pair.Key) || !ItchArchiveMetadata.ValidVersion(pair.Value)) == true ||
+            manifest.Observations?.Any(pair => !indexed.TryGetValue(pair.Key, out var receipt) ||
+                receipt.Origin == ItchArchiveOrigin.Manual || pair.Value == null || pair.Value.BuildId is <= 0 ||
+                (receipt.Origin == ItchArchiveOrigin.Wharf) != (pair.Value.BuildId != null) ||
+                pair.Value.Evidence?.IsValid(receipt.Length) != true) == true)
+            throw new ItchException(ItchFailure.ArchiveChanged);
         var journal = new ArchiveManifestJournal(handle, JournalJson);
         try
         {
@@ -482,6 +579,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
 
     private static StoreDirectoryDeletionHelper.DirectoryIdentity? OpenGeneration(StoreDirectoryDeletionHelper.DirectoryIdentity parent, string name)
     {
+        parent.Verify();
         using var handle = new DirectoryHandle(parent.Path, parent.Entry);
         if (handle.ReadEntry(name, out _) is not { } child)
             return null;
@@ -491,6 +589,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
 
     private static StoreDirectoryDeletionHelper.DirectoryIdentity CreateChild(StoreDirectoryDeletionHelper.DirectoryIdentity parent, string name)
     {
+        parent.Verify();
         using var handle = new DirectoryHandle(parent.Path, parent.Entry);
         using var child = handle.CreateChildDirectory(name);
         handle.Flush();

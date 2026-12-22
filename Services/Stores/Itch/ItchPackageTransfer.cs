@@ -21,11 +21,14 @@ namespace Retromind.Services.Stores.Itch;
 internal sealed record ItchLocalPackage(long Length, string Sha256,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchLaunchHint[]? LaunchTargets = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchInstalledUpload? InstalledUpload = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveEvidence? ArchiveEvidence = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveEvidence? ArchiveEvidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveGeneration = null);
 
 internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient? externalClient = null)
 {
     internal const long MaxPackageBytes = 128L * 1024 * 1024 * 1024;
+    internal const long MaxPackageRecordBytes = 1024 * 1024;
     private const int ProbeBytes = 16 * 1024;
     private const string ItchMirrorHost = "itchio-mirror.cb031a832f44726753d6267436f3b414.r2.cloudflarestorage.com";
     private static readonly string[] PresignParameters =
@@ -325,10 +328,10 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
                 var installedUpload = !external && providerUpload != null
                     ? ItchInstalledUpload.Capture(providerUpload, file.Length, observed) : null;
-                var archiveEvidence = plan.Archive == null || providerUpload == null ? null :
+                var archiveEvidence = providerUpload == null ? null :
                     new ItchArchiveEvidence(ItchArchiveOffer.From(providerUpload), observed?.Length == file.Length ? observed : null);
                 var package = new ItchLocalPackage(file.Length, hash, launchTargets, installedUpload, archiveEvidence);
-                WriteRecord(workspace, Path.Combine(workspace.Path, "package.json"), package);
+                WriteRecord(workspace, Path.Combine(workspace.Path, "package.json"), package, MaxPackageRecordBytes);
                 DeleteRecord(workspace, identityPath);
                 return package;
             }
@@ -624,11 +627,12 @@ internal sealed class ItchPackageTransfer(HttpClient client, Uri api, HttpClient
         catch (JsonException) { throw new ItchException(ItchFailure.Storage); }
     }
 
-    internal static void WriteRecord<T>(StoreDirectoryDeletionHelper.DirectoryIdentity directory, string path, T record)
+    internal static void WriteRecord<T>(StoreDirectoryDeletionHelper.DirectoryIdentity directory, string path, T record, long maxBytes = long.MaxValue)
     {
         StoreDirectoryDeletionHelper.WriteRegularChildAtomically(directory, path, stream =>
         {
             JsonSerializer.Serialize(stream, record);
+            if (stream.Length > maxBytes) throw new ItchException(ItchFailure.Storage);
             ((FileStream)stream).Flush(flushToDisk: true);
         }, singleLink: true);
         LinuxFileSystemHelper.FlushDirectory(directory.Path);

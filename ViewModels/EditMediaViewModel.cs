@@ -665,6 +665,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
             {
                 OnPropertyChanged(nameof(InstalledItchDirectory));
                 OnPropertyChanged(nameof(HasInstalledItchDirectory));
+                OnPropertyChanged(nameof(CanEditInstalledItchVersion));
                 OnPropertyChanged(nameof(ShowItchUninstallAction));
                 ItchUninstallCommand!.NotifyCanExecuteChanged();
             }
@@ -896,6 +897,11 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         LoadPlayStatistics();
         MediaType = _originalItem.MediaType;
         InitializeCustomFieldsFromItem();
+        InstalledItchVersion = _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion);
+        _itchVersionReceipt = _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallationReceipt);
+        _itchVersionRevision = _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion);
+        _initialItchVersion = InstalledItchVersion;
+        _ = LoadItchVersionEvidenceAsync();
         OnPropertyChanged(nameof(InstalledItchDirectory));
         OnPropertyChanged(nameof(HasInstalledItchDirectory));
         OnPropertyChanged(nameof(ShowItchUninstallAction));
@@ -965,7 +971,34 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
             ? path : null;
     public string InstalledItchDirectoryLabel => T("Itch.InstalledDirectory", "itch.io installation folder");
     public bool HasInstalledItchDirectory => InstalledItchDirectory != null;
-    public string? InstalledItchVersion => _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion);
+    private string? _itchVersionReceipt, _itchVersionRevision, _initialItchVersion;
+    private ItchInstallReceipt? _itchVersionEvidence;
+    private bool _editorDisposed;
+    [ObservableProperty] private string? _installedItchVersion;
+    public bool CanEditInstalledItchVersion => (DesktopItchWorkflow.ProductKey(_originalItem) != null ||
+        string.Equals(_originalItem.Source, "itch.io", StringComparison.OrdinalIgnoreCase)) &&
+        (HasInstalledItchDirectory || !string.IsNullOrEmpty(_originalItem.GetPrimaryLaunchPath()));
+    public string InstalledItchVersionFallback => GameArchiveStrings.FormatItchVersion(null,
+        _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchProviderVersion) ?? _itchVersionEvidence?.ProviderVersion,
+        InstalledItchBuild);
+    private long? InstalledItchBuild => long.TryParse(_originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchBuild), out var build) && build > 0
+        ? build : _itchVersionEvidence?.Build;
+
+    private async Task LoadItchVersionEvidenceAsync()
+    {
+        if (_originalItem.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchProviderVersion) ||
+            _originalItem.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchBuild) || ItchUpdateTarget.Capture(_originalItem) is not { } target) return;
+        var receipt = await Task.Run(() => target.ReadReceipt(AppPaths.DataRoot));
+        if (_editorDisposed || target != ItchUpdateTarget.Capture(_originalItem)) return;
+        _itchVersionEvidence = receipt;
+        OnPropertyChanged(nameof(InstalledItchVersionFallback));
+    }
+
+    private bool IsItchVersionEditValid() => !CanEditInstalledItchVersion || InstalledItchVersion == _initialItchVersion ||
+        ItchArchiveMetadata.ValidVersion(string.IsNullOrWhiteSpace(InstalledItchVersion) ? null : InstalledItchVersion.Trim()) &&
+        _initialItchVersion == _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion) &&
+        _itchVersionReceipt == _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallationReceipt) &&
+        _itchVersionRevision == _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion);
     public string ItchVersionLabel => T("Itch.Archive.InstalledVersion", "Installed version");
     public bool HasItchPackageSource => ItchPackageSourceLabel != null;
     public string? ItchPackageSourceLabel => _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchPackageOrigin) switch
@@ -1189,6 +1222,11 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     {
         SaveErrorMessage = null;
 
+        if (!IsItchVersionEditValid())
+        {
+            SaveErrorMessage = GameArchiveStrings.Get("InstalledVersionSaveFailed", "Enter up to 200 characters without control characters. If the installation changed, reopen the editor.");
+            return;
+        }
         var newTitle = Title;
         var renameAssets = _originalItem.Assets.Count > 0 && !FileSystemPathIdentity.Equals(
             FileManagementService.BuildItemAssetPrefix(_originalItem),
@@ -1304,6 +1342,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        _editorDisposed = true;
         _originalItem.ClearTransientAssetPreviews();
         DetachAssetHandlers();
     }

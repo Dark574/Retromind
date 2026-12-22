@@ -21,7 +21,8 @@ internal sealed record ItchInstallReceipt(Guid Job, string Item, string? Game, l
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FilesSha256 = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ArchiveGeneration = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Product = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayVersion = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProviderVersion = null)
 {
     internal string ProductKey => Product ?? Game ?? "";
 }
@@ -66,7 +67,7 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
             return null;
         if (record == null || record.Job != job.Id || record.Item != job.ItemId || record.ProductKey != job.StoreGameId ||
             record.Upload != Plan.UploadId || record.Build != Plan.BuildId || record.Platform != job.Platform || record.PackageOrigin != PackageOrigin ||
-            record.ArchiveGeneration != Plan.ArchivedSource?.Generation ||
+            (Plan.Archive == null && record.ArchiveGeneration != Plan.ArchivedSource?.Generation || record.ArchiveGeneration == Guid.Empty) ||
             Plan.ArchivedSource is { } source && record.Sha256 != source.Sha256 ||
             !ItchPackageTransfer.IsValidHash(record.Sha256) || record.Launch == null ||
             !ItchLaunchTarget.IsSafe(record.Launch, directory, job.Platform!))
@@ -86,13 +87,13 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
     }
 
     internal static ItchLocalPackage? ReadPackage(StoreDirectoryDeletionHelper.DirectoryIdentity directory) =>
-        ItchPackageTransfer.ReadRecord<ItchLocalPackage>(directory, Path.Combine(directory.Path, "package.json"));
+        ItchPackageTransfer.ReadRecord<ItchLocalPackage>(directory, Path.Combine(directory.Path, "package.json"), ItchPackageTransfer.MaxPackageRecordBytes);
 
     internal ItchPackageFile OpenPackage(StoreDirectoryDeletionHelper.DirectoryIdentity work) =>
         Plan.LocalSource?.Open(dataRoot) ?? ItchPackageFile.Open(work, "package");
 
     internal static ItchInstallReceipt? ReadReceipt(StoreDirectoryDeletionHelper.DirectoryIdentity directory) =>
-        ItchPackageTransfer.ReadRecord<ItchInstallReceipt>(directory, Path.Combine(directory.Path, ItchPackageExtractor.ReceiptName));
+        ItchPackageTransfer.ReadRecord<ItchInstallReceipt>(directory, Path.Combine(directory.Path, ItchPackageExtractor.ReceiptName), ItchPackageTransfer.MaxPackageRecordBytes);
 
     private bool IsPrevious(ItchInstallReceipt? record, ItchReplacement previous,
         StoreDirectoryDeletionHelper.DirectoryIdentity directory) => record != null &&
@@ -163,10 +164,11 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
             job.Platform!, package.Sha256, launch, PackageOrigin,
             PackageOrigin == ItchPackageOrigin.Provider ? package.InstalledUpload :
                 Plan.Replacement?.Channel is { } channel ? new(channel, null, 0, null, null) : null,
-            ItchOriginalFiles.Version, ItchOriginalFiles.Write(candidate, extracted.Originals.Values), Plan.ArchivedSource?.Generation,
+            ItchOriginalFiles.Version, ItchOriginalFiles.Write(candidate, extracted.Originals.Values), package.ArchiveGeneration ?? Plan.ArchivedSource?.Generation,
             Product: ItchArchiveMetadata.IsLocalProduct(ProductKey) ? ProductKey : null,
-            DisplayVersion: Plan.ArchivedSource?.DisplayVersion);
-        ItchPackageTransfer.WriteRecord(candidate, Path.Combine(candidate.Path, ItchPackageExtractor.ReceiptName), receipt);
+            DisplayVersion: package.ArchiveGeneration != null ? package.DisplayVersion : Plan.ArchivedSource?.DisplayVersion ?? package.DisplayVersion,
+            ProviderVersion: Plan.ArchivedSource?.ProviderVersion ?? package.ArchiveEvidence?.Offer.Version);
+        ItchPackageTransfer.WriteRecord(candidate, Path.Combine(candidate.Path, ItchPackageExtractor.ReceiptName), receipt, ItchPackageTransfer.MaxPackageRecordBytes);
         return receipt;
     }
 

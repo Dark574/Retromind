@@ -24,6 +24,20 @@ public sealed class DesktopItchWorkflowTests
     }
 
     [Theory]
+    [InlineData("game-v1.2.3-windows.zip", "1.2.3")]
+    [InlineData("game_2.4.1_linux.zip", "2.4.1")]
+    [InlineData("game-1.3-beta.zip", "1.3 beta")]
+    [InlineData("game-2026-linux.zip", null)]
+    [InlineData("game-2026.12-linux.zip", null)]
+    [InlineData("game-2-linux.zip", null)]
+    [InlineData("game-x86_64-linux.zip", null)]
+    [InlineData("game-1920x1080-windows.zip", null)]
+    public void F23_ImportVersionSuggestionsRemainConservative(string filename, string? expected)
+    {
+        Assert.Equal(expected, DesktopItchWorkflow.SuggestArchiveImport(filename).Version);
+    }
+
+    [Theory]
     [InlineData("linux", false)]
     [InlineData("windows", false)]
     [InlineData("linux", true)]
@@ -277,6 +291,10 @@ public sealed class DesktopItchWorkflowTests
         Assert.Equal(DownloadState.Completed, (await workflow.ExecuteInstallAsync(item, new(job, settings, true, _ => { }, () => true), default)).State);
         var previous = Assert.IsType<ItchInstallReceipt>(ItchUpdateTarget.Capture(item)!.ReadReceipt(root.RootPath));
         Assert.Null(previous.Game);
+        item.CustomFields[CustomFieldKeyHelper.StoreItchDisplayVersion] = "My installed copy";
+        store.SetVersion(settings, first, "Archive-only change");
+        Assert.Equal("My installed copy", item.CustomFields[CustomFieldKeyHelper.StoreItchDisplayVersion]);
+        Assert.Equal(previous.Sha256, item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
         var second = await Import("second", "2.0", new(207L, upload));
         Assert.True(DesktopItchWorkflow.CanReplaceFromArchive(previous, second.Receipt, second.Association.GameId));
         var inode = LinuxFileSystemHelper.ReadEntryIdentity(destination)!.Value.Inode;
@@ -285,6 +303,11 @@ public sealed class DesktopItchWorkflowTests
             ItchDownloadPlan.Create(root.RootPath, second.Selection, null, destination, replacement: replacement, storedReplacementPath: "games/Game")
             with { ArchivedSource = second.Source }};
         Assert.True(DownloadQueueStore.IsValid(update));
+        var wrongSource = update.Itch!.ArchivedSource! with { Sha256 = new string('F', 64) };
+        var failed = update with { Id = Guid.NewGuid(), Itch = update.Itch with { ArchivedSource = wrongSource } };
+        Assert.Equal(DownloadState.Failed, (await workflow.ExecuteInstallAsync(item, new(failed, settings, true, _ => { }, () => true), default)).State);
+        Assert.Equal("My installed copy", item.CustomFields[CustomFieldKeyHelper.StoreItchDisplayVersion]);
+        Assert.Equal(previous.Sha256, item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
         Assert.Equal(DownloadState.Completed, (await workflow.ExecuteInstallAsync(item, new(update, settings, true, _ => { }, () => true), default)).State);
         var installed = Assert.IsType<ItchInstallReceipt>(ItchUpdateTarget.Capture(item)!.ReadReceipt(root.RootPath));
         Assert.Equal(second.Receipt.Generation, installed.ArchiveGeneration);
@@ -389,7 +412,8 @@ public sealed class DesktopItchWorkflowTests
         var installed = await workflow.ExecuteInstallAsync(jobTitle, new(installJob, downloadSettings, true, _ => { }, () => true), default);
         Assert.Equal(DownloadState.Completed, installed.State);
         Assert.True(File.Exists(Path.Combine(games, "Game", "game.sh")));
-        Assert.Equal(2, store.Browse(downloadSettings).Packages.Length);
+        var archived = Assert.Single(store.Browse(downloadSettings).Packages);
+        Assert.Equal(archived.Generation, ItchUpdateTarget.Capture(jobTitle)!.ReadReceipt(root.RootPath)!.ArchiveGeneration);
         Assert.True(File.Exists(original));
         Assert.NotNull(StoreInstallationReceipt.Read(jobTitle));
     }

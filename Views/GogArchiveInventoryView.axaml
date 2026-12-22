@@ -619,6 +619,15 @@
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
+                                <StackPanel Spacing="3" IsVisible="{Binding SelectedItchPackage, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                    <TextBlock Text="{x:Static p:GameArchiveStrings.EditVersion}" FontWeight="SemiBold" />
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                        <TextBox Text="{Binding ItchVersionInput}" AutomationProperties.Name="{x:Static p:GameArchiveStrings.EditVersion}" MaxLength="200" PlaceholderText="{Binding ItchVersionFallback}"
+                                                 AutomationProperties.HelpText="{x:Static p:GameArchiveStrings.VersionHint}" />
+                                        <Button Grid.Column="1" Content="{x:Static p:GameArchiveStrings.SaveVersion}" Command="{Binding SaveItchVersion}" />
+                                    </Grid>
+                                    <TextBlock Text="{x:Static p:GameArchiveStrings.VersionHint}" Opacity="0.8" />
+                                </StackPanel>
                                 <Expander x:Name="ItchTechnicalDetails" Header="{x:Static p:GogArchiveStrings.TechnicalDetails}"
                                           HorizontalAlignment="Stretch" IsVisible="{Binding SelectedItchPackage, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <SelectableTextBlock Text="{Binding SelectedItchPackage.Details}" TextWrapping="Wrap" />

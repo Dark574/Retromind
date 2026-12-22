@@ -190,6 +190,7 @@ internal sealed partial class DesktopItchWorkflow
         ItchFailure.ArchiveMissing => new(DownloadState.WaitingForSpace, DownloadReason.ItchArchiveMissing),
         ItchFailure.ArchiveChanged => new(DownloadState.Failed, DownloadReason.ItchArchiveChanged),
         ItchFailure.ArchiveSpace => new(DownloadState.WaitingForSpace, DownloadReason.ItchArchiveSpace),
+        ItchFailure.ArchiveCapacity => new(DownloadState.Failed, DownloadReason.ItchArchiveCapacity),
         ItchFailure.ArchiveBusy => new(DownloadState.WaitingForSpace, DownloadReason.ItchArchiveBusy),
         ItchFailure.ArchiveAssociationConflict => new(DownloadState.Failed, DownloadReason.ItchArchiveAssociationConflict),
         _ => null

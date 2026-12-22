@@ -943,11 +943,15 @@
                         <StackPanel IsVisible="{Binding HasInstalledItchDirectory}" Spacing="4">
                             <TextBlock Text="{Binding InstalledItchDirectoryLabel}" FontWeight="Bold" />
                             <TextBox Text="{Binding InstalledItchDirectory, Mode=OneWay}" IsReadOnly="True" />
-                            <StackPanel IsVisible="{Binding InstalledItchVersion, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                <TextBlock Text="{Binding ItchVersionLabel}" FontWeight="Bold" />
-                                <TextBlock Text="{Binding InstalledItchVersion}" TextWrapping="Wrap" />
-                            </StackPanel>
                             <TextBlock Text="{Binding ItchPackageSourceLabel}" IsVisible="{Binding HasItchPackageSource}" />
+                        </StackPanel>
+                        <StackPanel IsVisible="{Binding CanEditInstalledItchVersion}" Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBlock Text="{Binding ItchVersionLabel}" FontWeight="Bold" />
+                                <TextBlock Grid.Column="1" Text="{x:Static p:GameArchiveStrings.VersionHint}" Opacity="0.8" />
+                            </Grid>
+                            <TextBox Text="{Binding InstalledItchVersion}" AutomationProperties.Name="{Binding ItchVersionLabel}" MaxLength="200" PlaceholderText="{Binding InstalledItchVersionFallback}"
+                                     AutomationProperties.HelpText="{x:Static p:GameArchiveStrings.VersionHint}" />
                         </StackPanel>
                         <Button Content="{Binding ItchUninstallText}" Command="{Binding ItchUninstallCommand}"
                                 CommandParameter="{Binding $parent[Window]}" IsVisible="{Binding ShowItchUninstallAction}" />

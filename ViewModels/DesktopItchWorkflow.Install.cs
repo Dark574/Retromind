@@ -628,13 +628,13 @@ internal sealed partial class DesktopItchWorkflow
             }
         }
         var archive = operation.Plan.Archive == null ? null : new ItchArchiveStore(AppPaths.DataRoot);
-        if (archive != null && await Task.Run(() => archive.RecoverAsync(execution.Job, execution.Settings, ct), ct) is { } recovered)
+        var proof = archive == null ? null : await Task.Run(() => ItchInstallation.ReadPackage(work), ct);
+        if (archive != null && await Task.Run(() => archive.RecoverAsync(execution.Job, execution.Settings, ct, publishedProof: proof), ct) is { } recovered)
         {
             ArchiveChanged?.Invoke(recovered.Receipt.ProductKey);
-            var proof = await Task.Run(() => ItchInstallation.ReadPackage(work), ct);
             var expected = recovered.Receipt.Package;
             var metadata = proof != null && proof.Sha256 == expected.Sha256 && proof.Length == expected.Length ? proof : expected;
-            return (await OpenArchivedInputAsync(recovered, metadata), metadata);
+            return (await OpenArchivedInputAsync(recovered, metadata), metadata with { DisplayVersion = recovered.ManualVersion, ArchiveGeneration = recovered.Receipt.Generation });
         }
         var local = operation.Plan.LocalSource != null;
         ItchLocalPackage? downloaded = null;
@@ -673,6 +673,8 @@ internal sealed partial class DesktopItchWorkflow
             if (archive == null)
                 return (input, package);
             var published = await Task.Run(() => archive.PublishAsync(execution.Job, input, package, execution.Settings, ct), ct);
+            package = package with { DisplayVersion = published.ManualVersion, ArchiveGeneration = published.Receipt.Generation };
+            await Task.Run(() => ItchPackageTransfer.WriteRecord(work, Path.Combine(work.Path, "package.json"), package, ItchPackageTransfer.MaxPackageRecordBytes), ct);
             ArchiveChanged?.Invoke(published.Receipt.ProductKey);
             input.Dispose();
             return (await OpenArchivedInputAsync(published, package), package);
@@ -693,7 +695,10 @@ internal sealed partial class DesktopItchWorkflow
 
         async Task<ItchPackageFile> OpenArchivedInputAsync(ItchArchiveStore.Published publication, ItchLocalPackage expected)
         {
-            var archivedInput = await Task.Run(publication.OpenPackage, ct);
+            var receipt = publication.Receipt;
+            var source = new ItchArchivedSource(operation.Plan.Archive!.Target, receipt.Generation, receipt.Sha256, receipt.Origin, receipt.ProductKey);
+            var (archivedInput, _) = await Task.Run(() => archive!.OpenSource(source, receipt.ProductKey,
+                receipt.UploadId, receipt.BuildId, receipt.Platform, execution.Settings), ct);
             try
             {
                 if (execution.Job.Itch?.Archive?.Only == false)

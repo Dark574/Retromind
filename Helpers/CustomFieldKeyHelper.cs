@@ -21,6 +21,8 @@ public static class CustomFieldKeyHelper
     internal const string StoreItchRetainedPath = InternalStorePrefix + "ItchRetainedPath";
     internal const string StoreItchArchiveProduct = InternalStorePrefix + "ItchArchiveProduct";
     internal const string StoreItchDisplayVersion = InternalStorePrefix + "ItchDisplayVersion";
+    internal const string StoreItchProviderVersion = InternalStorePrefix + "ItchProviderVersion";
+    internal const string StoreItchBuild = InternalStorePrefix + "ItchBuild";
     internal const string StoreItchPackageOrigin = InternalStorePrefix + "ItchPackageOrigin";
     internal const string StoreInstallationReceipt = InternalStorePrefix + "InstallationReceipt";
     public const string StoreInstallPath = InternalStorePrefix + "InstallPath";

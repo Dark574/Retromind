@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Models.Stores;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores;
@@ -28,9 +29,7 @@ internal sealed partial class DesktopItchWorkflow
     private static string ArchiveEntryText(ItchArchiveStore.Entry entry)
     {
         var receipt = entry.Receipt;
-        var version = receipt.DisplayVersion ?? (receipt.BuildId is { } build
-            ? string.Format(CultureInfo.CurrentCulture, T("Itch.Install.LocalBuild", "Build ID {0}"), build)
-            : T("Itch.Archive.UnknownVersion", "Unknown version"));
+        var version = GameArchiveStrings.FormatItchVersion(entry.ManualVersion, entry.ProviderVersion, entry.DisplayBuild);
         var available = entry.Available
             ? T("Itch.Archive.Available", "Available locally")
             : T("Itch.Archive.Unavailable", "Missing or changed");
@@ -117,7 +116,7 @@ internal sealed partial class DesktopItchWorkflow
                     [CustomFieldKeyHelper.StoreItchArchiveProduct] = product
                 }
             }
-            : CreateItem(new StoreGameRecord(StoreProviderIds.Itch, product, receipt.Title, platform, receipt.DisplayVersion));
+            : CreateItem(new StoreGameRecord(StoreProviderIds.Itch, product, receipt.Title, platform, entry.DisplayVersion));
         return await QueueInstallCoreAsync(newItem, owner, entry, category.Value);
     }
 
@@ -181,8 +180,11 @@ internal sealed partial class DesktopItchWorkflow
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         var platform = match.Success ? match.Groups[1].Value.Equals("linux", StringComparison.OrdinalIgnoreCase) ? "linux" : "windows" : null;
         if (match.Success) stem = stem[..match.Index];
-        stem = System.Text.RegularExpressions.Regex.Replace(stem, @"(?<=\d)_(?=\d)", ".");
+        if (platform != null && System.Text.RegularExpressions.Regex.IsMatch(stem, @"[A-Za-z][-_ ]v?\d{1,2}_\d{1,3}(?:_\d{1,3})?$"))
+            stem = System.Text.RegularExpressions.Regex.Replace(stem, @"(?<=\d)_(?=\d)", ".");
         var suggestion = LocalArchiveImportSuggestions.FromPath(stem + ".zip");
+        if (suggestion.Version is { } version && System.Text.RegularExpressions.Regex.IsMatch(version, @"^(?:19|20)\d{2}\.|^\d{4,}\."))
+            return (stem.Replace('_', ' ').Trim().Length > 200 ? stem[..200] : stem.Replace('_', ' ').Trim(), null, platform);
         return (suggestion.Name.Length > 200 ? suggestion.Name[..200].TrimEnd() : suggestion.Name, suggestion.Version, platform);
     }
 
