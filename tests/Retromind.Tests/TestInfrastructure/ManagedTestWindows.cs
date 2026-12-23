@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
 using Avalonia.Rendering;
@@ -41,10 +42,20 @@ internal sealed class ManagedTestWindows : IDisposable
 
     internal Window Owner { get; }
 
-    internal void AttachDesktopLifetime() => Register(new Application
+    internal void AttachDesktopLifetime(Application? application = null)
     {
-        ApplicationLifetime = new ClassicDesktopStyleApplicationLifetime { MainWindow = Owner }
-    });
+        application ??= new Application();
+        application.ApplicationLifetime = new ClassicDesktopStyleApplicationLifetime { MainWindow = Owner };
+        Register(application);
+    }
+
+    internal App AttachRetromindTheme()
+    {
+        var application = (App)AvaloniaXamlLoader.Load(new Uri("avares://Retromind/App.axaml"));
+        AttachDesktopLifetime(application);
+        application.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
+        return application;
+    }
 
     private static void Register<T>(T value)
     {

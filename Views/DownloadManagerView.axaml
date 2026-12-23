@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Retromind.ViewModels"
         xmlns:p="clr-namespace:Retromind.Resources"
+        xmlns:views="using:Retromind.Views"
         x:Class="Retromind.Views.DownloadManagerView"
         x:DataType="vm:DownloadManagerViewModel"
         Title="{x:Static p:DownloadStrings.Title}"
@@ -11,7 +12,7 @@
         ShowInTaskbar="False"
         CanMinimize="False"
         CanMaximize="False">
-    <Grid Margin="14,0,14,14" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+    <Grid Margin="14,0,14,14" RowDefinitions="Auto,*,Auto" RowSpacing="8">
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Height="30">
             <Border Background="Transparent" PointerPressed="OnTitleBarPointerPressed">
                 <TextBlock Text="{x:Static p:DownloadStrings.Title}" VerticalAlignment="Center"
@@ -27,109 +28,131 @@
             </Button>
         </Grid>
 
-        <StackPanel Grid.Row="1" Spacing="6">
-            <StackPanel Spacing="6" IsVisible="{Binding HasSelectedGame}">
-                <TextBlock Text="{Binding SelectedGameTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <WrapPanel ItemSpacing="8" LineSpacing="6">
-                    <Button Content="{x:Static p:DownloadStrings.AddUpdate}" Command="{Binding AddUpdate}" IsVisible="{Binding ShowQueueActions}" />
-                    <Button Content="{x:Static p:DownloadStrings.AddWindows}" Command="{Binding AddWindowsInstaller}" IsVisible="{Binding ShowQueueActions}" />
-                    <Button Content="{x:Static p:DownloadStrings.AddLinux}" Command="{Binding AddLinuxInstaller}" IsVisible="{Binding ShowQueueActions}" />
-                    <CheckBox Content="{Binding ExclusionLabel}" IsChecked="{Binding Excluded}" />
-                </WrapPanel>
-            </StackPanel>
-            <WrapPanel ItemSpacing="8" LineSpacing="6">
-                <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}" Command="{Binding ShowUpdates}" />
-                <Button Content="{x:Static p:GameArchiveStrings.Title}" Command="{Binding ShowGameArchive}" />
-                <Button Content="{Binding QueuePauseLabel}" Command="{Binding ToggleQueuePause}"
-                        ToolTip.Tip="{x:Static p:DownloadStrings.QueuePauseHint}" />
-            </WrapPanel>
-            <TextBlock Text="{Binding GameplayPauseStatus}" IsVisible="{Binding IsPausedForGameplay}" TextWrapping="Wrap" />
-        </StackPanel>
-
-        <Grid Grid.Row="2">
-            <ListBox ItemsSource="{Binding Entries}" SelectedItem="{Binding Selected}">
-                <ListBox.Styles>
-                    <Style Selector="ListBoxItem">
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                    </Style>
-                </ListBox.Styles>
-                <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:DownloadManagerViewModel+Entry">
-                        <Grid ColumnDefinitions="2*,1*,2*" ColumnSpacing="14" Margin="2,4">
-                            <StackPanel Grid.Column="0" Spacing="3">
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding Store}" Opacity="0.7" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="3">
-                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding Kind}" Opacity="0.7" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Spacing="4">
-                                <TextBlock Text="{Binding Components}" IsVisible="{Binding Components, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                           TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding CurrentComponent}" IsVisible="{Binding CurrentComponent, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                           TextWrapping="Wrap" />
-                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}"
-                                             IsIndeterminate="{Binding Indeterminate}" IsVisible="{Binding IsActive}" />
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <TextBlock Text="{Binding Data}" />
-                                    <TextBlock Text="{Binding Speed}" />
-                                </StackPanel>
-                                <TextBlock Text="{Binding Reason}" TextWrapping="Wrap"
-                                           IsVisible="{Binding Reason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                <TextBlock Text="{Binding ComponentIssues}" TextWrapping="Wrap" MaxLines="4"
-                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ComponentIssues}"
-                                           IsVisible="{Binding ComponentIssues, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                <Button Content="{x:Static p:DownloadStrings.ComponentIssues}" Click="OnComponentIssuesClicked"
-                                        IsVisible="{Binding HasComponentIssueDetails}" HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </Grid>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-            <TextBlock IsVisible="{Binding IsEmpty}" Text="{x:Static p:DownloadStrings.Empty}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-            <TextBlock IsVisible="{Binding QueueUnavailable}" Text="{x:Static p:DownloadStrings.Unavailable}"
-                       TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="30" />
-        </Grid>
-
-        <StackPanel Grid.Row="3" Spacing="6">
-            <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding HasGogRecoveryActions}">
-                <Button Content="{Binding GogContinueLabel}" Command="{Binding GogContinue}" IsVisible="{Binding ShowGogContinue}" />
-                <Button Content="{Binding GogAcceptUnknownLabel}" Command="{Binding GogAcceptUnknown}" IsVisible="{Binding ShowGogAcceptUnknown}" />
-                <Button Content="{Binding GogLocalRetryLabel}" Command="{Binding GogLocalRetry}" IsVisible="{Binding ShowGogLocalRetry}" />
-                <Button Content="{Binding GogRedownloadLabel}" Command="{Binding GogRedownload}" IsVisible="{Binding ShowGogRedownload}" />
-                <Button Content="{Binding GogSkipLabel}" Command="{Binding GogSkip}" IsVisible="{Binding ShowGogSkip}" />
-                <Button Content="{Binding GogReleaseBlockedLabel}" Command="{Binding GogReleaseBlocked}" IsVisible="{Binding ShowGogReleaseBlocked}" />
-                <Button Content="{Binding GogSaveLabel}" Command="{Binding GogSave}" IsVisible="{Binding ShowGogSave}" />
-                <Button Content="{Binding GogEndLabel}" Command="{Binding GogEnd}" IsVisible="{Binding ShowGogEnd}" />
-            </WrapPanel>
-            <TextBlock Text="{Binding LocalDecisionError}" TextWrapping="Wrap" Foreground="Orange"
-                   IsVisible="{Binding LocalDecisionError, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="{x:Static p:DownloadStrings.Start}" Command="{Binding Start}"
-                            ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
-                    <Button Content="{x:Static p:DownloadStrings.Pause}" Command="{Binding Pause}" />
-                    <Button Content="{x:Static p:DownloadStrings.Resume}" Command="{Binding Resume}"
-                            ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
-                    <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
-                    <Button Content="{Binding LocalContinueLabel}" Command="{Binding ContinueLocal}" IsVisible="{Binding ShowLocalContinue}" />
-                    <Button Content="{x:Static p:LocalArchiveStrings.QueueEnd}" Command="{Binding EndLocal}" IsVisible="{Binding ShowLocalEnd}" />
-                    <Button Content="{x:Static p:DownloadStrings.Retry}" Command="{Binding Retry}" IsVisible="{Binding ShowStoreInstallCommands}"
-                            ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
-                    <Button Content="{x:Static p:DownloadStrings.RetryGogArchive}" Command="{Binding RetryGogArchive}"
-                            IsVisible="{Binding ShowGogArchiveRetry}" />
-                    <Button Content="{x:Static p:DownloadStrings.Install}" Command="{Binding Install}" IsVisible="{Binding ShowStoreInstallCommands}"
-                            ToolTip.Tip="{Binding InstallOrRepairHint}" ToolTip.ShowOnDisabled="True" />
-                    <Button Content="{x:Static p:DownloadStrings.Repair}" Command="{Binding Repair}" IsVisible="{Binding ShowStoreInstallCommands}"
-                            ToolTip.Tip="{Binding InstallOrRepairHint}" ToolTip.ShowOnDisabled="True" />
-                    <Button Content="{x:Static p:DownloadStrings.Earlier}" Command="{Binding Earlier}" />
-                    <Button Content="{x:Static p:DownloadStrings.Later}" Command="{Binding Later}" />
-                    <Button Content="{x:Static p:DownloadStrings.Remove}" Command="{Binding Remove}"
-                            ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
+        <Grid Grid.Row="1" x:Name="QueueBody" RowDefinitions="Auto,*,Auto" RowSpacing="6">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
+                <ScrollViewer.MaxHeight>
+                    <MultiBinding Converter="{x:Static views:DownloadManagerView.HeaderHeightLimit}">
+                        <Binding Path="Bounds.Height" ElementName="QueueBody" />
+                        <Binding Path="IsVisible" ElementName="RecoveryControls" />
+                    </MultiBinding>
+                </ScrollViewer.MaxHeight>
+                <StackPanel Spacing="6">
+                    <StackPanel Spacing="6" IsVisible="{Binding HasSelectedGame}">
+                        <TextBlock Text="{Binding SelectedGameTitle}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"
+                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedGameTitle}" />
+                        <WrapPanel ItemSpacing="8" LineSpacing="6">
+                            <Button Content="{x:Static p:DownloadStrings.AddUpdate}" Command="{Binding AddUpdate}" IsVisible="{Binding ShowQueueActions}" />
+                            <Button Content="{x:Static p:DownloadStrings.AddWindows}" Command="{Binding AddWindowsInstaller}" IsVisible="{Binding ShowQueueActions}" />
+                            <Button Content="{x:Static p:DownloadStrings.AddLinux}" Command="{Binding AddLinuxInstaller}" IsVisible="{Binding ShowQueueActions}" />
+                            <CheckBox Content="{Binding ExclusionLabel}" IsChecked="{Binding Excluded}" />
+                        </WrapPanel>
+                    </StackPanel>
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                        <Button Content="{x:Static p:GogArchiveStrings.SearchUpdates}" Command="{Binding ShowUpdates}" />
+                        <Button Content="{x:Static p:GameArchiveStrings.Title}" Command="{Binding ShowGameArchive}" />
+                        <Button Content="{Binding QueuePauseLabel}" Command="{Binding ToggleQueuePause}"
+                                ToolTip.Tip="{x:Static p:DownloadStrings.QueuePauseHint}" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding GameplayPauseStatus}" IsVisible="{Binding IsPausedForGameplay}" TextWrapping="Wrap" />
                 </StackPanel>
             </ScrollViewer>
-        </StackPanel>
+
+            <Grid Grid.Row="1">
+                <ListBox ItemsSource="{Binding Entries}" SelectedItem="{Binding Selected}">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DownloadManagerViewModel+Entry">
+                            <Grid ColumnDefinitions="2*,1*,2*" ColumnSpacing="14" Margin="2,4">
+                                <StackPanel Grid.Column="0" Spacing="3">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Store}" Opacity="0.7" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="3">
+                                    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Kind}" Opacity="0.7" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="4">
+                                    <TextBlock Text="{Binding Components}" IsVisible="{Binding Components, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding CurrentComponent}" IsVisible="{Binding CurrentComponent, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                               TextWrapping="Wrap" />
+                                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}"
+                                                 IsIndeterminate="{Binding Indeterminate}" IsVisible="{Binding IsActive}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <TextBlock Text="{Binding Data}" />
+                                        <TextBlock Text="{Binding Speed}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Reason}" TextWrapping="Wrap"
+                                               IsVisible="{Binding Reason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <TextBlock Text="{Binding ComponentIssues}" TextWrapping="Wrap" MaxLines="4"
+                                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ComponentIssues}"
+                                               IsVisible="{Binding ComponentIssues, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <Button Content="{x:Static p:DownloadStrings.ComponentIssues}" Click="OnComponentIssuesClicked"
+                                            IsVisible="{Binding HasComponentIssueDetails}" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock IsVisible="{Binding IsEmpty}" Text="{x:Static p:DownloadStrings.Empty}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock IsVisible="{Binding QueueUnavailable}" Text="{x:Static p:DownloadStrings.Unavailable}"
+                           TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="30" />
+            </Grid>
+
+            <ScrollViewer x:Name="RecoveryControls" Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" AllowAutoHide="False"
+                          MaxHeight="{Binding #QueueBody.Bounds.Height, Converter={x:Static views:DownloadManagerView.RecoveryHeightLimit}}">
+                <ScrollViewer.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                        <Binding Path="HasGogRecoveryActions" />
+                        <Binding Path="ShowLocalContinue" />
+                        <Binding Path="ShowLocalEnd" />
+                        <Binding Path="ShowGogArchiveRetry" />
+                        <Binding Path="LocalDecisionError" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                    </MultiBinding>
+                </ScrollViewer.IsVisible>
+                <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding LocalDecisionError}" TextWrapping="Wrap" Foreground="Orange"
+                               IsVisible="{Binding LocalDecisionError, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <WrapPanel ItemSpacing="8" LineSpacing="6">
+                        <Button Content="{Binding GogContinueLabel}" Command="{Binding GogContinue}" IsVisible="{Binding ShowGogContinue}" />
+                        <Button Content="{Binding GogAcceptUnknownLabel}" Command="{Binding GogAcceptUnknown}" IsVisible="{Binding ShowGogAcceptUnknown}" />
+                        <Button Content="{Binding GogLocalRetryLabel}" Command="{Binding GogLocalRetry}" IsVisible="{Binding ShowGogLocalRetry}" />
+                        <Button Content="{Binding GogRedownloadLabel}" Command="{Binding GogRedownload}" IsVisible="{Binding ShowGogRedownload}" />
+                        <Button Content="{Binding GogSkipLabel}" Command="{Binding GogSkip}" IsVisible="{Binding ShowGogSkip}" />
+                        <Button Content="{Binding GogReleaseBlockedLabel}" Command="{Binding GogReleaseBlocked}" IsVisible="{Binding ShowGogReleaseBlocked}" />
+                        <Button Content="{Binding GogSaveLabel}" Command="{Binding GogSave}" IsVisible="{Binding ShowGogSave}" />
+                        <Button Content="{Binding GogEndLabel}" Command="{Binding GogEnd}" IsVisible="{Binding ShowGogEnd}" />
+                        <Button Content="{Binding LocalContinueLabel}" Command="{Binding ContinueLocal}" IsVisible="{Binding ShowLocalContinue}" />
+                        <Button Content="{x:Static p:LocalArchiveStrings.QueueEnd}" Command="{Binding EndLocal}" IsVisible="{Binding ShowLocalEnd}" />
+                        <Button Content="{x:Static p:DownloadStrings.RetryGogArchive}" Command="{Binding RetryGogArchive}"
+                                IsVisible="{Binding ShowGogArchiveRetry}" />
+                    </WrapPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="6">
+            <Button Content="{x:Static p:DownloadStrings.Start}" Command="{Binding Start}"
+                    ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
+            <Button Content="{x:Static p:DownloadStrings.Pause}" Command="{Binding Pause}" />
+            <Button Content="{x:Static p:DownloadStrings.Resume}" Command="{Binding Resume}"
+                    ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
+            <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" />
+            <Button Content="{x:Static p:DownloadStrings.Retry}" Command="{Binding Retry}" IsVisible="{Binding ShowStoreInstallCommands}"
+                    ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
+            <Button Content="{x:Static p:DownloadStrings.Install}" Command="{Binding Install}" IsVisible="{Binding ShowStoreInstallCommands}"
+                    ToolTip.Tip="{Binding InstallOrRepairHint}" ToolTip.ShowOnDisabled="True" />
+            <Button Content="{x:Static p:DownloadStrings.Repair}" Command="{Binding Repair}" IsVisible="{Binding ShowStoreInstallCommands}"
+                    ToolTip.Tip="{Binding InstallOrRepairHint}" ToolTip.ShowOnDisabled="True" />
+            <Button Content="{x:Static p:DownloadStrings.Earlier}" Command="{Binding Earlier}" />
+            <Button Content="{x:Static p:DownloadStrings.Later}" Command="{Binding Later}" />
+            <Button Content="{x:Static p:DownloadStrings.Remove}" Command="{Binding Remove}"
+                    ToolTip.Tip="{Binding InterruptionCompletionHint}" ToolTip.ShowOnDisabled="True" />
+        </WrapPanel>
     </Grid>
 </Window>

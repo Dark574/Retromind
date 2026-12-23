@@ -13,6 +13,12 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Window.Resources>
         <SolidColorBrush x:Key="ArchiveAttentionBrush" Color="{DynamicResource SystemAccentColor}" />
+        <sys:Double x:Key="ArchiveTitleMinWidth">56</sys:Double>
+        <sys:Double x:Key="ArchiveSourceMinWidth">62</sys:Double>
+        <sys:Double x:Key="ArchivePlatformMinWidth">63</sys:Double>
+        <sys:Double x:Key="ArchiveVersionMinWidth">52</sys:Double>
+        <sys:Double x:Key="ArchiveUpdateMinWidth">76</sys:Double>
+        <sys:Double x:Key="ArchiveLocalMinWidth">76</sys:Double>
         <DataTemplate x:Key="ArchiveFilterLabel" x:DataType="vm:GogArchiveInventoryViewModel+OverviewFilter">
             <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
         </DataTemplate>
@@ -291,41 +297,53 @@
                                    IsVisible="{Binding ExternalRemovalFeedback, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveReview}" />
                     </StackPanel>
-                    <Grid Grid.Row="1" ColumnDefinitions="11.8*,8.2*" ColumnSpacing="12">
+                    <Grid Grid.Row="1" ColumnDefinitions="12.5*,7.5*" ColumnSpacing="12">
                         <Grid RowDefinitions="Auto,*">
-                            <Grid x:Name="ArchiveColumnHeader" Margin="6,2,14,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="22" />
-                                    <ColumnDefinition MinWidth="65" />
-                                    <ColumnDefinition Width="5" />
-                                    <ColumnDefinition MinWidth="45" />
-                                    <ColumnDefinition Width="5" />
-                                    <ColumnDefinition MinWidth="43" />
-                                    <ColumnDefinition Width="5" />
-                                    <ColumnDefinition MinWidth="49" />
-                                    <ColumnDefinition Width="5" />
-                                    <ColumnDefinition MinWidth="52" />
-                                    <ColumnDefinition Width="5" />
-                                    <ColumnDefinition MinWidth="48" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.GameColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                           ToolTip.Tip="{x:Static p:GogArchiveStrings.GameColumn}" />
-                                <GridSplitter Grid.Column="2" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <TextBlock Grid.Column="3" Text="{x:Static p:GameArchiveStrings.Source}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                           ToolTip.Tip="{x:Static p:GameArchiveStrings.Source}" />
-                                <GridSplitter Grid.Column="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <TextBlock Grid.Column="5" Text="{x:Static p:GogArchiveStrings.InstallerPlatform}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                           ToolTip.Tip="{x:Static p:GogArchiveStrings.InstallerPlatform}" />
-                                <GridSplitter Grid.Column="6" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <TextBlock Grid.Column="7" Text="{x:Static p:GogArchiveStrings.VersionColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                           ToolTip.Tip="{x:Static p:GogArchiveStrings.VersionColumn}" />
-                                <GridSplitter Grid.Column="8" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <TextBlock Grid.Column="9" Text="{x:Static p:GameArchiveStrings.Updates}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                           ToolTip.Tip="{x:Static p:GameArchiveStrings.Updates}" />
-                                <GridSplitter Grid.Column="10" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
-                                <TextBlock Grid.Column="11" Text="{x:Static p:GogArchiveStrings.LocalColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                           ToolTip.Tip="{x:Static p:GogArchiveStrings.LocalColumn}" />
-                            </Grid>
+                            <Border HorizontalAlignment="Left" Width="{ReflectionBinding #ArchiveProductList.Scroll.Viewport.Width}">
+                                <Grid x:Name="ArchiveColumnHeader" Margin="6,2,6,4">
+                                    <Grid.Styles>
+                                        <Style Selector="GridSplitter">
+                                            <Setter Property="Background" Value="{StaticResource ArchiveAttentionBrush}" />
+                                            <Setter Property="Opacity" Value="0.35" />
+                                            <Setter Property="Focusable" Value="True" />
+                                        </Style>
+                                        <Style Selector="GridSplitter:pointerover, GridSplitter:focus-visible">
+                                            <Setter Property="Opacity" Value="1" />
+                                        </Style>
+                                    </Grid.Styles>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="22" />
+                                        <ColumnDefinition MinWidth="{StaticResource ArchiveTitleMinWidth}" />
+                                        <ColumnDefinition Width="5" />
+                                        <ColumnDefinition MinWidth="{StaticResource ArchiveSourceMinWidth}" />
+                                        <ColumnDefinition Width="5" />
+                                        <ColumnDefinition MinWidth="{StaticResource ArchivePlatformMinWidth}" />
+                                        <ColumnDefinition Width="5" />
+                                        <ColumnDefinition MinWidth="{StaticResource ArchiveVersionMinWidth}" />
+                                        <ColumnDefinition Width="5" />
+                                        <ColumnDefinition MinWidth="{StaticResource ArchiveUpdateMinWidth}" />
+                                        <ColumnDefinition Width="5" />
+                                        <ColumnDefinition MinWidth="{StaticResource ArchiveLocalMinWidth}" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="1" Text="{x:Static p:GogArchiveStrings.GameColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{x:Static p:GogArchiveStrings.GameColumn}" />
+                                    <GridSplitter Grid.Column="2" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                                    <TextBlock Grid.Column="3" Text="{x:Static p:GameArchiveStrings.Source}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{x:Static p:GameArchiveStrings.Source}" />
+                                    <GridSplitter Grid.Column="4" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                                    <TextBlock Grid.Column="5" Text="{x:Static p:GogArchiveStrings.InstallerPlatform}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{x:Static p:GogArchiveStrings.InstallerPlatform}" />
+                                    <GridSplitter Grid.Column="6" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                                    <TextBlock Grid.Column="7" Text="{x:Static p:GogArchiveStrings.VersionColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{x:Static p:GogArchiveStrings.VersionColumn}" />
+                                    <GridSplitter Grid.Column="8" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                                    <TextBlock Grid.Column="9" Text="{x:Static p:GameArchiveStrings.Updates}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{x:Static p:GameArchiveStrings.Updates}" />
+                                    <GridSplitter Grid.Column="10" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" />
+                                    <TextBlock Grid.Column="11" Text="{x:Static p:GogArchiveStrings.LocalColumn}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{x:Static p:GogArchiveStrings.LocalColumn}" />
+                                </Grid>
+                            </Border>
                             <ListBox x:Name="ArchiveProductList" Grid.Row="1" ItemsSource="{Binding GameArchiveRows}" SelectedItem="{Binding SelectedGameArchiveRow}"
                                      ContextRequested="OnArchiveProductContextRequested"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -342,17 +360,17 @@
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="22" />
-                                                <ColumnDefinition Width="{Binding Columns.Installer}" MinWidth="65" />
+                                                <ColumnDefinition Width="{Binding Columns.Installer}" MinWidth="{StaticResource ArchiveTitleMinWidth}" />
                                                 <ColumnDefinition Width="5" />
-                                                <ColumnDefinition Width="{Binding Columns.Folder}" MinWidth="45" />
+                                                <ColumnDefinition Width="{Binding Columns.Folder}" MinWidth="{StaticResource ArchiveSourceMinWidth}" />
                                                 <ColumnDefinition Width="5" />
-                                                <ColumnDefinition Width="{Binding Columns.Kind}" MinWidth="43" />
+                                                <ColumnDefinition Width="{Binding Columns.Kind}" MinWidth="{StaticResource ArchivePlatformMinWidth}" />
                                                 <ColumnDefinition Width="5" />
-                                                <ColumnDefinition Width="{Binding Columns.Product}" MinWidth="49" />
+                                                <ColumnDefinition Width="{Binding Columns.Product}" MinWidth="{StaticResource ArchiveVersionMinWidth}" />
                                                 <ColumnDefinition Width="5" />
-                                                <ColumnDefinition Width="{Binding Columns.Updates}" MinWidth="52" />
+                                                <ColumnDefinition Width="{Binding Columns.Updates}" MinWidth="{StaticResource ArchiveUpdateMinWidth}" />
                                                 <ColumnDefinition Width="5" />
-                                                <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="48" />
+                                                <ColumnDefinition Width="{Binding Columns.Status}" MinWidth="{StaticResource ArchiveLocalMinWidth}" />
                                             </Grid.ColumnDefinitions>
                                             <Button Padding="3,0" MinHeight="0" MinWidth="18" VerticalAlignment="Center"
                                                     Content="{Binding GogGroup.Indicator}" IsVisible="{Binding GogGroup.HasChildren, FallbackValue=False}"

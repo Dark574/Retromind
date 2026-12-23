@@ -71,6 +71,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Changed
 
+- Improve the game archive column layout, keep download manager actions accessible in narrow windows, and move the parental lock control out of the library tree.
 - Keep the game archive more responsive when opening large collections, searching, filtering and refreshing archive entries, with stable product and installer selections.
 - Create, list and validate metadata backups much faster for large GOG installer archives, including automatic startup backups and recovery previews.
 - Automatically remove superseded GOG installers after their verified replacements are saved in the archive, including archive-only downloads and DLCs. The optional imported-installer setting applies to future verified imports.

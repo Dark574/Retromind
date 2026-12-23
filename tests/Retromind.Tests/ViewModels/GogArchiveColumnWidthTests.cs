@@ -9,6 +9,49 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class GogArchiveColumnWidthTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData(new double[] { 0.30, 0.12, 0.12, 0.13, 0.20, 0.13 })]
+    [InlineData(new double[] { 0.60, 0.01, 0.01, 0.11, 0.15, 0.12 })]
+    public async Task GameArchiveWidthsArePreservedUntilAnExplicitResize(double[]? saved)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        var settings = new AppSettings
+        {
+            GogArchiveOverviewColumnWidths = saved,
+            GogArchiveImportColumnWidths = [0.15, 0.4, 0.25, 0.1, 0.1]
+        };
+        var scheduled = 0;
+        using var model = CreateModel(api, settings, () => scheduled++);
+        var import = model.ImportColumns.GetWidths(includeFolder: true);
+        var ignored = model.IgnoredColumns.GetWidths(includeFolder: true);
+        if (saved != null)
+            Assert.Equal(saved, model.GameArchiveColumns.GetWidths(false, gameArchive: true).Select(width => width.Value));
+
+        model.CompleteGameArchiveColumnResize();
+        Assert.Equal(0, scheduled);
+        Assert.Equal(saved, settings.GogArchiveOverviewColumnWidths);
+        var adjusted = new[] { 145, 62, 70, 53, 78, 62 }.Select(width => Star(width)).ToArray();
+        model.GameArchiveColumns.SetWidths(adjusted, false, gameArchive: true);
+        model.CompleteGameArchiveColumnResize();
+        Assert.Equal(1, scheduled);
+        Assert.Equal(import, model.ImportColumns.GetWidths(true));
+        Assert.Equal(ignored, model.IgnoredColumns.GetWidths(true));
+        Assert.Equal([0.15, 0.4, 0.25, 0.1, 0.1], settings.GogArchiveImportColumnWidths);
+        model.CompleteGameArchiveColumnResize();
+        Assert.Equal(1, scheduled);
+        await new SettingsService().SaveAsync(settings);
+        var reloaded = await new SettingsService().LoadAsync();
+        using var reopened = CreateModel(api, reloaded, () => scheduled++);
+        Assert.Equal(settings.GogArchiveOverviewColumnWidths,
+            reopened.GameArchiveColumns.GetWidths(false, gameArchive: true).Select(width => width.Value));
+        reopened.CompleteGameArchiveColumnResize();
+        Assert.Equal(1, scheduled);
+        Assert.Empty(api.RequestPaths);
+    }
+
     [Fact]
     public async Task PersistsEachLayoutOnlyWhenTheResizeFinishesAndReloadsBothLayouts()
     {

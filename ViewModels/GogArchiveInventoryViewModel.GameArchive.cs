@@ -35,9 +35,9 @@ public sealed partial class GogArchiveInventoryViewModel
 
     public ImportColumnLayout GameArchiveColumns { get; } = new()
     {
-        Installer = new(2.2, GridUnitType.Star), Folder = new(0.9, GridUnitType.Star),
-        Kind = new(0.84, GridUnitType.Star), Product = new(1, GridUnitType.Star),
-        Updates = new(1.55, GridUnitType.Star), Status = new(0.94, GridUnitType.Star)
+        Installer = new(2.33, GridUnitType.Star), Folder = new(1.05, GridUnitType.Star),
+        Kind = new(1.12, GridUnitType.Star), Product = new(0.9, GridUnitType.Star),
+        Updates = new(1.25, GridUnitType.Star), Status = new(1.25, GridUnitType.Star)
     };
 
     public IReadOnlyList<OverviewFilter> ArchiveSourceOptions { get; } =
