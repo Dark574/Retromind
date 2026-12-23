@@ -143,7 +143,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         2048L + plan.Components.Where(part => part.State != GogInstallComponentState.Applied).Sum(part =>
             1850L + (part.Staging == null ? 0 : 520L * part.Installer!.Parts.Length));
 
-    private void VerifyLease()
+    internal void VerifyLease()
     {
         if (StoreDirectoryDeletionHelper.ReadRegularChild(_directory, path + ".lock", singleLink: true) != _leaseIdentity)
             throw new IOException("The download queue lease changed.");

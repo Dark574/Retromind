@@ -2584,6 +2584,16 @@ or after final cancellation. It releases the staged files after any active trans
 after a restart if necessary. A pause or recoverable failure keeps the staged package. The extractor consumes a
 verified local file, which can later come from a separately managed offline archive.
 
+For settled itch.io jobs, the existing persisted cleanup request is acknowledged only after shared and legacy
+work has been safely released. An absent historical default `Library/itchio` parent can also be acknowledged
+when its absence is observed through the verified `Library` directory on the original data volume and no
+shared work remains. An unavailable custom target, a replaced or linked parent, conflicting records or foreign
+work remain pending. The queue checks its original lease before cleanup and persists the acknowledgement using
+its existing durable save. Cleanup retry dates and diagnostic deduplication are per job and kept in memory.
+The existing worker retries at 2, 4, 8, 16, 32 and at most 60 minute intervals, without delaying a newly settled
+job. A restart reconsiders the saved requests immediately. Repeated failures of the same type, phase and reason
+produce one warning per session until the cause changes, and a persisted successful release removes the retry state.
+
 ### itch.io update detection
 
 The Download Manager's update search uses the same itch.io check as its background sweep. The existing

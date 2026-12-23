@@ -191,7 +191,7 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
             return;
         }
         var prefix = $".extract-{job.Id:N}-";
-        if (!entry.Name.StartsWith(prefix, StringComparison.Ordinal) ||
+        if (entry.Name == null || entry.Inode == 0 || !entry.Name.StartsWith(prefix, StringComparison.Ordinal) ||
             !Guid.TryParseExact(entry.Name.AsSpan(prefix.Length), "N", out _))
             throw new ItchException(ItchFailure.Storage);
         var path = Path.Combine(root.Path, entry.Name);

@@ -46,7 +46,13 @@ public sealed partial class DownloadManagerService
     private Func<DownloadSettings, IReadOnlyCollection<string>, Func<bool>, Task>? _archiveRetirement;
     private IReadOnlyList<DownloadJob> _pendingArchiveJobs = [];
     private IReadOnlyList<DownloadJob> _pendingItchCleanup = [];
-    private DateTimeOffset _itchCleanupRetryAt;
+    private readonly Dictionary<Guid, ItchStagingCleanupRetry> _itchCleanupRetries = new();
+    private static readonly TimeSpan[] ItchStagingRetryDelays =
+        [TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(8),
+            TimeSpan.FromMinutes(16), TimeSpan.FromMinutes(32), TimeSpan.FromHours(1)];
+    private sealed record ItchStagingCleanupFailure(string ExceptionType, ItchFailure? Failure,
+        ItchStagingCleanupPhase Phase, int ErrorCode);
+    private sealed record ItchStagingCleanupRetry(int Attempts, DateTimeOffset RetryAt, ItchStagingCleanupFailure? ReportedFailure);
     private ILookup<string, InstalledGameVersion>? _publishedDlcs;
     private bool _archiveCleanupRequested;
     private bool _archiveCleanupDeferred;
@@ -665,7 +671,7 @@ public sealed partial class DownloadManagerService
                     }
                     _pendingItchCleanup = state.PendingItchCleanup ?? state.Jobs.Where(job => job.HasItchStagingCleanup).ToArray();
                     _pendingGogStaging = state.PendingGogStaging ?? [];
-                    _itchCleanupRetryAt = default;
+                    _itchCleanupRetries.Clear();
                     _loaded = true;
                 }
                 catch (Exception ex)
@@ -1270,6 +1276,7 @@ public sealed partial class DownloadManagerService
             if (_worker.IsCompleted)
             {
                 _store.Dispose();
+                _itchCleanupRetries.Clear();
                 _loaded = false;
             }
         }
@@ -1318,10 +1325,15 @@ public sealed partial class DownloadManagerService
                     if (completed == null && gogStaging == null && _itchDataRoot != null && _pendingItchCleanup.Count != 0)
                     {
                         var now = _time.GetUtcNow();
-                        if (_itchCleanupRetryAt <= now)
-                            itchCleanup = _pendingItchCleanup;
-                        else
-                            wait = Earlier(wait, _itchCleanupRetryAt - now);
+                        List<DownloadJob>? due = null;
+                        foreach (var job in _pendingItchCleanup)
+                        {
+                            if (_itchCleanupRetries.TryGetValue(job.Id, out var retry) && retry.RetryAt > now)
+                                wait = Earlier(wait, retry.RetryAt - now);
+                            else
+                                (due ??= []).Add(job);
+                        }
+                        itchCleanup = due;
                     }
                     if (completed == null && gogStaging == null && itchCleanup == null)
                     {
@@ -1504,24 +1516,67 @@ public sealed partial class DownloadManagerService
                 if (_stopping || _persistenceFailed)
                     break;
             }
+            var phase = ItchStagingCleanupPhase.SharedStaging;
             try
             {
-                new ItchInstallation(_itchDataRoot!, job).ReleaseStaging();
+                // The queue's original data volume must still be reachable before
+                // absence in its shared staging can authorize a durable release.
+                _store.VerifyLease();
+                new ItchInstallation(_itchDataRoot!, job).ReleaseStaging(value => phase = value);
                 released.Add(job.Id);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ItchException)
             {
-                Report("Itch.StagingCleanupDeferred", exception, job);
+                DeferItchStagingCleanup(job, phase, exception);
             }
         }
+        if (released.Count == 0)
+            return;
         lock (_gate)
         {
             var remaining = _pendingItchCleanup.Where(job => !released.Contains(job.Id)).ToArray();
-            if (released.Count != 0 && Persist(_jobs, _queuePaused, itchCleanup: remaining))
+            if (Persist(_jobs, _queuePaused, itchCleanup: remaining))
+            {
                 _pendingItchCleanup = remaining;
-            if (_pendingItchCleanup.All(job => jobs.Contains(job)))
-                _itchCleanupRetryAt = _time.GetUtcNow() + BlockedRetryDelay;
+                foreach (var id in released)
+                    _itchCleanupRetries.Remove(id);
+            }
         }
+    }
+
+    private void DeferItchStagingCleanup(DownloadJob job, ItchStagingCleanupPhase phase, Exception exception)
+    {
+        var failure = new ItchStagingCleanupFailure(exception.GetType().Name, (exception as ItchException)?.Failure,
+            phase, exception.Data["LinuxErrno"] is int errno ? errno : exception.HResult);
+        ItchStagingCleanupRetry? previous;
+        int attempts;
+        lock (_gate)
+        {
+            _itchCleanupRetries.TryGetValue(job.Id, out previous);
+            var count = previous?.Attempts ?? 0;
+            attempts = count < int.MaxValue ? count + 1 : count;
+            var delay = ItchStagingRetryDelays[Math.Min(count, ItchStagingRetryDelays.Length - 1)];
+            _itchCleanupRetries[job.Id] = new(attempts, _time.GetUtcNow() + delay, previous?.ReportedFailure);
+        }
+        if (previous?.ReportedFailure == failure)
+            return;
+        var context = new Dictionary<string, string>
+        {
+            ["JobId"] = job.Id.ToString("N"), ["Store"] = job.Store.ToString(), ["Kind"] = job.Kind.ToString(),
+            ["ExceptionType"] = failure.ExceptionType, ["CleanupPhase"] = phase.ToString(),
+            ["Attempt"] = attempts.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["ErrorCode"] = failure.ErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+        if (failure.Failure is { } reason)
+            context["ItchFailure"] = reason.ToString();
+        try
+        {
+            _errors.Report(new ErrorReport("Itch.StagingCleanupDeferred", ErrorSeverity.Warning, nameof(DownloadManagerService),
+                "Cleanup of a settled itch.io job is deferred. Its remaining work files stay protected.", Context: context));
+            lock (_gate)
+                _itchCleanupRetries[job.Id] = _itchCleanupRetries[job.Id] with { ReportedFailure = failure };
+        }
+        catch { /* Diagnostics must not interrupt shutdown or recovery. */ }
     }
 
     private async Task ProcessArchiveCompletionsAsync(DownloadSettings settings, DownloadJob[] completed, bool probeVolume)
@@ -2135,8 +2190,6 @@ public sealed partial class DownloadManagerService
         _pendingGogStaging = gogStaging;
         if (stagingRelease != null)
             _gogStagingLeaseRetry.Remove(stagingRelease.Path);
-        if (newItch.Length != 0)
-            _itchCleanupRetryAt = default;
         var published = _jobs.Where(job => job.PublishedArchiveGeneration != null)
             .ToDictionary(job => job.Id, job => job.PublishedArchiveGeneration);
         var archivePublished = next.Any(job => job is { Store: DownloadStore.Gog, State: DownloadState.Completed,

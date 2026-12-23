@@ -10,6 +10,8 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Itch;
 
+internal enum ItchStagingCleanupPhase { SharedStaging, InstallCandidate, LegacyTarget, LegacyStaging }
+
 internal sealed partial class ItchInstallation
 {
     private const string OwnerName = "owner.json";
@@ -170,10 +172,13 @@ internal sealed partial class ItchInstallation
         old.Verify();
     }
 
-    internal void ReleaseStaging()
+    internal void ReleaseStaging() => ReleaseStaging(null);
+
+    internal void ReleaseStaging(Action<ItchStagingCleanupPhase>? phaseChanged)
     {
         if (!job.HasItchStagingCleanup)
             throw new InvalidOperationException("Only settled itch.io jobs can release their staged packages.");
+        phaseChanged?.Invoke(ItchStagingCleanupPhase.SharedStaging);
         var staging = LinuxFileSystemHelper.ReadEntryIdentity(StagingPath) == null
             ? (StoreDirectoryDeletionHelper.DirectoryIdentity?)null : StoreDirectoryDeletionHelper.CaptureDirectory(StagingPath);
         if (staging is { } local)
@@ -185,29 +190,81 @@ internal sealed partial class ItchInstallation
                 // Release the package even if a candidate on an external medium still needs cleanup.
                 DeleteWorkFiles(work, PackageFiles);
                 if (Plan.Replacement != null && ReadExchange(work) != null)
+                {
+                    phaseChanged?.Invoke(ItchStagingCleanupPhase.InstallCandidate);
                     KeepOrReleaseExchangedTree(Target(), work, committedCleanup: true);
+                }
                 if (StoreDirectoryDeletionHelper.ReadRegularChild(work, Path.Combine(work.Path, "candidate.json"), true) != null)
+                {
+                    phaseChanged?.Invoke(ItchStagingCleanupPhase.InstallCandidate);
                     DeleteCandidate(Target(), work);
+                }
+                phaseChanged?.Invoke(ItchStagingCleanupPhase.SharedStaging);
                 if (Plan.Replacement != null)
                     DeleteWorkFiles(work, [RetiredName]);
-                RemoveWorkDirectory(local, work);
+                if (!RemoveWorkDirectory(local, work))
+                    throw new ItchException(ItchFailure.TargetOccupied);
             }
             parent.Flush();
+            local.Verify();
+        }
+        else
+        {
+            // Absence must be observed below the accessible managed data root,
+            // rather than inferred from a missing or linked ancestor.
+            var root = StoreDirectoryDeletionHelper.CaptureDirectory(dataRoot);
+            StoreDirectoryDeletionHelper.VerifyContainedDirectoryPath(root, StagingPath);
+            if (LinuxFileSystemHelper.ReadEntryIdentity(StagingPath) != null)
+                throw new ItchException(ItchFailure.Storage);
         }
         if (!Plan.SharedStagingOnly)
         {
-            var target = Target();
+            phaseChanged?.Invoke(ItchStagingCleanupPhase.LegacyTarget);
+            StoreDirectoryDeletionHelper.DirectoryIdentity target;
+            try { target = Target(); }
+            catch (ItchException exception) when (exception.Failure == ItchFailure.TargetUnavailable)
+            {
+                if (MissingDefaultLegacyTargetIsConfirmed()) return;
+                throw;
+            }
+            phaseChanged?.Invoke(ItchStagingCleanupPhase.LegacyStaging);
             if (TryOpenOwnedDirectory(target, LegacyWorkName, finishCleanup: true) is { } legacy)
-                ReleaseLegacy(target, legacy);
+            {
+                if (!ReleaseLegacy(target, legacy))
+                    throw new ItchException(ItchFailure.TargetOccupied);
+            }
             LinuxFileSystemHelper.FlushDirectory(target.Path);
+            target.Verify();
         }
     }
 
-    private void ReleaseLegacy(StoreDirectoryDeletionHelper.DirectoryIdentity target, StoreDirectoryDeletionHelper.DirectoryIdentity legacy)
+    // Historical plans without an explicit path used the managed Library/itchio
+    // parent on the data volume. If that entry no longer exists on that same
+    // volume, and shared work has been settled, there is nothing at the original
+    // location to release. Custom paths and replaced/linked roots remain protected.
+    private bool MissingDefaultLegacyTargetIsConfirmed()
+    {
+        if (Plan.InstallPath != null)
+            return false;
+        var root = StoreDirectoryDeletionHelper.CaptureDirectory(dataRoot);
+        var library = StoreDirectoryDeletionHelper.CaptureDirectory(Path.Combine(root.Path, "Library"));
+        if (library.Entry.MountId != root.Entry.MountId || library.Entry.DeviceMajor != Plan.DeviceMajor ||
+            library.Entry.DeviceMinor != Plan.DeviceMinor)
+            return false;
+        using var parent = new LinuxFileSystemHelper.DirectoryHandle(library.Path, library.Entry);
+        if (parent.ReadEntry("itchio", out _) != null)
+            return false;
+        parent.Flush();
+        library.Verify();
+        root.Verify();
+        return parent.ReadEntry("itchio", out _) == null;
+    }
+
+    private bool ReleaseLegacy(StoreDirectoryDeletionHelper.DirectoryIdentity target, StoreDirectoryDeletionHelper.DirectoryIdentity legacy)
     {
         DeleteCandidate(target, legacy);
         DeleteWorkFiles(legacy, PackageFiles);
-        RemoveWorkDirectory(target, legacy);
+        return RemoveWorkDirectory(target, legacy);
     }
 
     private StoreDirectoryDeletionHelper.DirectoryIdentity? TryOpenOwnedDirectory(
@@ -229,6 +286,8 @@ internal sealed partial class ItchInstallation
             {
                 parent.RemoveEmptyChildDirectory(name, directory.Entry);
                 parent.Flush();
+                if (parent.ReadEntry(name, out _) != null)
+                    throw new ItchException(ItchFailure.TargetOccupied);
                 return null;
             }
         }
@@ -246,7 +305,8 @@ internal sealed partial class ItchInstallation
         if (owner?.Job == job.Id && handle.EnumerateNames().All(name => IsWorkFile(name) || IsTemporaryRecord(name)))
         {
             DeleteWorkFiles(prepared, PackageFiles);
-            RemoveWorkDirectory(staging, prepared);
+            if (!RemoveWorkDirectory(staging, prepared))
+                throw new ItchException(ItchFailure.TargetOccupied);
         }
         else if (owner == null && (contents.Length == 0 || contents is [OwnerName]))
         {
@@ -258,6 +318,8 @@ internal sealed partial class ItchInstallation
         else
             throw new ItchException(ItchFailure.TargetOccupied);
         parent.Flush();
+        if (parent.ReadEntry(MigrationName, out _) != null)
+            throw new ItchException(ItchFailure.TargetOccupied);
     }
 
     private static bool IsWorkFile(string name) => name is OwnerName or "candidate.json" || PackageFiles.Contains(name, StringComparer.Ordinal);
@@ -266,7 +328,7 @@ internal sealed partial class ItchInstallation
         name.StartsWith(".retromind-", StringComparison.Ordinal) && name.EndsWith(".tmp", StringComparison.Ordinal) &&
         Guid.TryParseExact(name.AsSpan(11, 32), "N", out _);
 
-    private static void RemoveWorkDirectory(StoreDirectoryDeletionHelper.DirectoryIdentity parent,
+    private static bool RemoveWorkDirectory(StoreDirectoryDeletionHelper.DirectoryIdentity parent,
         StoreDirectoryDeletionHelper.DirectoryIdentity work)
     {
         using var handle = new LinuxFileSystemHelper.DirectoryHandle(work.Path, work.Entry);
@@ -275,13 +337,14 @@ internal sealed partial class ItchInstallation
                 handle.RemoveTemporary(name, temporary);
         // The marker is the last file removed so interrupted cleanup can resume safely.
         if (handle.EnumerateNames().Any(name => name != OwnerName))
-            return;
+            return false;
         handle.Flush();
         if (handle.ReadRegularFile(OwnerName) is { } marker)
             handle.RemoveTemporary(OwnerName, marker);
         using var root = new LinuxFileSystemHelper.DirectoryHandle(parent.Path, parent.Entry);
         root.RemoveEmptyChildDirectory(Path.GetFileName(work.Path), work.Entry);
         root.Flush();
+        return root.ReadEntry(Path.GetFileName(work.Path), out _) == null;
     }
 
     private static void DeleteWorkFiles(StoreDirectoryDeletionHelper.DirectoryIdentity work, IEnumerable<string> names)
