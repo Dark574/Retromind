@@ -494,7 +494,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
             legacyArchive = null;
             archiveVolume = null;
             registeredArchive = null;
-            if (ex.Reason != DownloadReason.ArchiveAssignmentRequired || volume == null)
+            if (ex.Reason is not (DownloadReason.ArchiveAssignmentRequired or DownloadReason.GogArchiveFolderConflict) || volume == null)
                 return;
             // Legacy layouts can still supply an exact verified payload for installation.
             try

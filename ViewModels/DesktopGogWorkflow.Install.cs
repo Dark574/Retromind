@@ -558,17 +558,15 @@ internal sealed partial class DesktopGogWorkflow
                         AppendProcessLog(progressLogVm, FormatStagingCleanup(
                             new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Deferred)));
                 }
-                else
-                    AppendProcessLog(progressLogVm, FormatStagingCleanup(new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));
-
                 AppendProcessLog(progressLogVm, family != null
                     ? T("Gog.Install.BaseCompleted", "Main game installed. Applying prepared add-ons…")
                     : workflowResult.PackageFilesVerified == false
                     ? T("Gog.Install.SuccessUnverified", "Installation completed. File integrity was not verified.")
                     : T("Gog.Install.Success", "Installation completed."));
                 if (workflowResult.ArchivePending)
-                    AppendProcessLog(progressLogVm, GogArchiveStrings.Get("Publication.InstallationArchivePending",
-                        "The archive is still pending. The installer files were kept for retry."));
+                    AppendProcessLog(progressLogVm, ArchiveCompletionMessage(workflowResult));
+                else if (downloadSettings.KeepGogInstallers)
+                    AppendProcessLog(progressLogVm, T("Gog.Archive.InstallationArchived", "The offline installer is archived."));
 
                 if (family != null)
                 {
@@ -604,6 +602,8 @@ internal sealed partial class DesktopGogWorkflow
                 UiThreadHelper.Post(() =>
                 {
                     progressLogVm.IsRunning = false;
+                    if (!fromQueue)
+                        AttachDirectArchiveRetry(item, progressLogView, progressLogVm);
                     // A cancelled clean install may have removed the executable while leaving
                     // the stored paths intact. Refresh file-dependent actions in either case.
                     item.NotifyStorePresentationChanged();

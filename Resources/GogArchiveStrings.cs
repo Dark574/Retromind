@@ -27,6 +27,7 @@ public static class GogArchiveStrings
     public static string IgnoredAdd => Get("Ignored.Add", "Ignore…");
 
     public static string SearchProductUpdates => Get("Updates.SearchProduct", "Check for GOG updates");
+    public static string RetryDirectArchive => Get("RetryDirectArchive", "Retry archiving");
     public static string ArchiveUpdateHint => Get("Updates.ArchiveHint", "Updates for archived GOG variants are added to the download queue automatically.");
 
     internal static string DescribeCheckProblem(GogArchiveCheckProblem problem) =>

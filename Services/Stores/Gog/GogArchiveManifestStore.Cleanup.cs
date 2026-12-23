@@ -252,7 +252,7 @@ internal sealed partial class GogArchiveManifestStore
             string.Equals(result.Md5, part.ProviderMd5, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task<(string Sha256, string? Md5)?> ReadFileDigestsAsync(FileStream stream, long size, byte[] buffer,
+    internal static async Task<(string Sha256, string? Md5)?> ReadFileDigestsAsync(FileStream stream, long size, byte[] buffer,
         Action<long> read, CancellationToken ct, bool includeMd5)
     {
         using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

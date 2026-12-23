@@ -19,7 +19,10 @@ internal sealed record GogQueuedStagingRelease(Guid JobId, string GameId, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EntryIdentity? RemovalDirectory = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogDirectStagingSource? Direct = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StagingFileSystem = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogArchiveTarget? AwaitingArchive = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogArchiveTarget? AwaitingArchive = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GogPreparedInstaller? Installer = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProductTitle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] DownloadReason ArchiveFailure = DownloadReason.None)
 {
     internal bool IsValid => JobId != Guid.Empty && EvidenceId != Guid.Empty &&
         GogInstallService.IsArchiveProductId(GameId) && Platform is "linux" or "windows" && Attempt >= 0 &&
@@ -27,7 +30,13 @@ internal sealed record GogQueuedStagingRelease(Guid JobId, string GameId, string
         EvidenceStamp.Identity.IsRegularFile && EvidenceStamp.Size is > 0 and <= 262144 &&
         (Archive == null || Archive.IsValid) && (RemovalDirectory == null || RemovalDirectory.Value.IsDirectory) &&
         (Direct == null || Direct.IsValidFor(this)) &&
-        (AwaitingArchive == null || AwaitingArchive.IsValid && Archive == null && RemovalDirectory == null);
+        (AwaitingArchive == null || AwaitingArchive.IsValid && Archive == null && RemovalDirectory == null) &&
+        (Installer == null || Direct != null && Installer.IsValid && GogInstallerArchive.GetRevision(CreatePackage(Installer)) == Revision) &&
+        (ProductTitle == null || ProductTitle.Length <= 512 && !ProductTitle.Any(char.IsControl)) && Enum.IsDefined(ArchiveFailure);
+
+    internal GogInstallerPackage CreatePackage(GogPreparedInstaller installer) =>
+        new GogPreparedInstallComponent(GameId, Platform, Revision, PayloadRevision,
+            Parent: Direct is { IsDlc: true } direct ? direct.BaseProduct : null, Title: ProductTitle).CreatePackage(installer);
 
     internal string Path => Direct?.ResolvePath(this) ??
         GogInstallerArchive.GetQueuedStagingDirectory(GameId, Platform, Revision, JobId, Attempt);
@@ -110,7 +119,7 @@ internal sealed record GogQueuedStagingRelease(Guid JobId, string GameId, string
             approved: this, beginRemoval: beginRemoval);
     }
 
-    internal GogQueuedStagingRelease? ConfirmArchive(DownloadSettings settings)
+    internal GogQueuedStagingRelease? ConfirmArchive(DownloadSettings settings, Action<GogArchivePackageReceipt>? confirmed = null)
     {
         if (AwaitingArchive == null || AwaitingArchive != GogArchiveTarget.Capture(settings))
             return null;
@@ -123,7 +132,9 @@ internal sealed record GogQueuedStagingRelease(Guid JobId, string GameId, string
             return null;
         var proof = store.CaptureCompletedStagingProof(settings, volume, receipt, PayloadRevision, default);
         var source = GogQueuedStagingArchive.Capture(proof, settings);
-        return source == null ? null : this with { Archive = source, AwaitingArchive = null };
+        if (source != null)
+            confirmed?.Invoke(receipt);
+        return source == null ? null : this with { Archive = source, AwaitingArchive = null, ArchiveFailure = DownloadReason.None };
     }
 }
 

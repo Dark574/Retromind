@@ -24,9 +24,9 @@
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
                  ScrollViewer.VerticalScrollBarVisibility="Auto"
-                 ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
 
-        <Grid Grid.Row="1" ColumnDefinitions="*, Auto, Auto, Auto" Margin="0,10,0,0">
+        <Grid Grid.Row="1" ColumnDefinitions="*, Auto, Auto, Auto, Auto" Margin="0,10,0,0">
             <TextBlock Text="{Binding StatusText}"
                        VerticalAlignment="Center"
                        Opacity="0.7" />
@@ -48,6 +48,11 @@
                     IsEnabled="{Binding CanCancel}" />
 
             <Button Grid.Column="3"
+                    Content="{x:Static p:GogArchiveStrings.RetryDirectArchive}"
+                    Command="{Binding RetryArchiveCommand}"
+                    Margin="0,0,8,0" IsVisible="{Binding HasArchiveRetry}" />
+
+            <Button Grid.Column="4"
                     Content="{x:Static p:Strings.Button_Close}"
                     Command="{Binding CloseCommand}"
                     CommandParameter="{Binding $parent[Window]}"

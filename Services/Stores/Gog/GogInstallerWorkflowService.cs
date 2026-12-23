@@ -66,7 +66,8 @@ internal sealed record GogInstallerWorkflowResult(
     bool PayloadMayBeIncomplete = false,
     StoreDirectoryDeletionHelper.DirectoryIdentity? InstallDirectory = null,
     GogInstallerStagingUse? StagingUse = null, string? ArchiveGeneration = null,
-    Guid QueuedStagingEvidenceId = default, GogQueuedStagingRelease? QueuedStagingRelease = null);
+    Guid QueuedStagingEvidenceId = default, GogQueuedStagingRelease? QueuedStagingRelease = null,
+    DownloadReason ArchiveFailure = DownloadReason.None);
 
 /// <summary>
 /// Coordinates the shared download and execution workflow for GOG base-game and DLC installers.
@@ -233,6 +234,7 @@ public sealed partial class GogInstallerWorkflowService
         string? legacyArchive = null;
         string? legacyGameArchive = null;
         string? archiveProblem = null;
+        var archiveFailure = DownloadReason.None;
         if (preparedSource?.Receipt == null)
         {
             try
@@ -260,14 +262,16 @@ public sealed partial class GogInstallerWorkflowService
             {
                 archive = null;
                 registeredArchive = null;
-                if (ex is not GogArchivePublicationDeferred { Reason: DownloadReason.ArchiveAssignmentRequired })
+                if (ex is not GogArchivePublicationDeferred { Reason: DownloadReason.ArchiveAssignmentRequired or DownloadReason.GogArchiveFolderConflict })
                 {
                     legacyGameArchive = null;
                     legacyArchive = null;
                     archiveVolume = null;
                 }
-                archiveProblem = ex is GogArchiveVolumeException or GogArchivePublicationDeferred ? ex.Message
-                    : GogArchiveVolume.Message(GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveVolumeUnverified);
+                archiveFailure = ex is GogArchiveVolumeException or GogArchivePublicationDeferred
+                    ? GogArchivePublication.FailureReason(ex)
+                    : GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveVolumeUnverified;
+                archiveProblem = GogArchiveVolume.Message(archiveFailure);
                 if (settings.KeepGogInstallers)
                     appendLog($"[Storage] {archiveProblem}");
             }
@@ -357,7 +361,8 @@ public sealed partial class GogInstallerWorkflowService
                 try
                 {
                     if (archive == null)
-                        throw new IOException(archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveVolumeUnverified));
+                        throw new GogArchivePublicationDeferred(archiveFailure == DownloadReason.None
+                            ? DownloadReason.ArchiveVolumeUnverified : archiveFailure);
                     var existing = registeredArchive == null
                         ? await _installService.FindArchivedPackageAsync(package, archive, null, cancellationToken,
                             downloadedPackage.LocalPayload?.Revision, archiveVolume, confirmDurability: true,
@@ -376,13 +381,8 @@ public sealed partial class GogInstallerWorkflowService
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    var reason = ex switch
-                    {
-                        GogArchiveVolumeException volumeFailure => volumeFailure.Message,
-                        GogArchivePublicationDeferred deferred => deferred.Message,
-                        _ when GogArchivePublication.StorageFailure(ex) is { } storageFailure => GogArchiveVolume.Message(storageFailure),
-                        _ => archiveProblem ?? GogArchiveVolume.Message(DownloadReason.ArchiveTransferFailed)
-                    };
+                    archiveFailure = GogArchivePublication.FailureReason(ex);
+                    var reason = GogArchiveVolume.Message(archiveFailure);
                     var message = Strings.ResourceManager.GetString("Downloads.ArchivePendingFormat", Strings.Culture) ??
                         "The verified installer is available in staging. {0}";
                     appendLog("[Storage] " + string.Format(message, reason));
@@ -419,7 +419,7 @@ public sealed partial class GogInstallerWorkflowService
                 ex.Message);
         }
 
-        stagingUse?.Capture(downloadedPackage, package, confirmedArchive);
+        stagingUse?.Capture(downloadedPackage, package, confirmedArchive, archiveFailure: archivePending ? archiveFailure : DownloadReason.None);
         try
         {
             if (stagingUse != null && checkpointStaging?.Invoke(stagingUse, archivePending) == false)
@@ -441,7 +441,7 @@ public sealed partial class GogInstallerWorkflowService
                 downloadedPackage,
                 appendLog,
                 install,
-                cancellationToken, preparedSource == null ? null : VerifyPreparedSource, nativeSource)
+                cancellationToken, preparedSource == null ? null : VerifyPreparedSource, nativeSource, archiveFailure)
             .ConfigureAwait(false);
         var queuedRelease = executionResult.Success && queuedEvidenceId != Guid.Empty &&
             request.QueuedJob is { } job && request.PreparedPayloadRevision is { } payload
@@ -450,7 +450,8 @@ public sealed partial class GogInstallerWorkflowService
             : null;
         return executionResult with { DownloadedPackage = downloadedPackage, ArchivePending = archivePending, StagingUse = stagingUse,
             ArchiveGeneration = executionResult.Success && !archivePending ? archiveGeneration : null,
-            QueuedStagingEvidenceId = queuedEvidenceId, QueuedStagingRelease = queuedRelease };
+            QueuedStagingEvidenceId = queuedEvidenceId, QueuedStagingRelease = queuedRelease,
+            ArchiveFailure = archivePending ? archiveFailure : DownloadReason.None };
 
         void VerifyPreparedSource()
         {
@@ -650,7 +651,8 @@ public sealed partial class GogInstallerWorkflowService
         GogDownloadedInstallerPackage downloadedPackage,
         Action<string> appendLog,
         StoreDirectoryDeletionHelper.DirectoryIdentity? install,
-        CancellationToken cancellationToken, Action? verifySource, LocalInstallerSource? nativeSource)
+        CancellationToken cancellationToken, Action? verifySource, LocalInstallerSource? nativeSource,
+        DownloadReason archiveFailure)
     {
         string? installerLogPath = null;
         var installerMayHaveChangedPayload = false;
@@ -667,6 +669,10 @@ public sealed partial class GogInstallerWorkflowService
             var logDirectory = CreateInstallerLogDirectory(appendLog);
             installerLogPath = Path.Combine(logDirectory, "retromind-install.log");
             InitializeInstallerLogFile(installerLogPath, request.InstallPath, downloadedPackage.StagingDirectory);
+            if (request.DownloadSettings?.KeepGogInstallers == true)
+                TryAppendLineToInstallerLogFile(installerLogPath, archiveFailure == DownloadReason.None
+                    ? "[Storage] Archive publication confirmed."
+                    : $"[Storage] Archive pending ({archiveFailure}): {GogArchiveVolume.Message(archiveFailure)}");
             AppendInstallerLog($"Detailed log file: {installerLogPath}");
 
             var windowsPrefix = request.Platform == GogInstallPlatform.Windows

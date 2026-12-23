@@ -40,6 +40,12 @@ public partial class ProcessLogViewModel : ViewModelBase, IDisposable
     private bool _canCancel;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasArchiveRetry))]
+    private IAsyncRelayCommand? _retryArchiveCommand;
+
+    public bool HasArchiveRetry => RetryArchiveCommand != null;
+
+    [ObservableProperty]
     private bool _isCancelled;
 
     public string StatusText => IsCancelled

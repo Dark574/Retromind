@@ -541,7 +541,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
                 var reason = T("Downloads.Reason." + Job.Reason, Job.Reason.ToString());
                 if (Job.GogPlan?.Local == null && Job.PayloadReady && Job.Reason is DownloadReason.ArchiveVolumeMissing or DownloadReason.ArchiveVolumeDifferent
                     or DownloadReason.ArchiveVolumeUnverified or DownloadReason.ArchiveTransferFailed or DownloadReason.ArchiveSpace
-                    or DownloadReason.ArchiveAssignmentRequired or DownloadReason.ArchiveBusy or DownloadReason.GogArchiveDurabilityUnconfirmed
+                    or DownloadReason.ArchiveAssignmentRequired or DownloadReason.GogArchiveFolderConflict or DownloadReason.ArchiveBusy or DownloadReason.GogArchiveDurabilityUnconfirmed
                     or DownloadReason.GogArchiveReadOnly or DownloadReason.GogArchiveIoError)
                     reason = string.Format(CultureInfo.CurrentCulture,
                         T("Downloads.ArchivePendingFormat", "The verified installer is available in staging. {0}"), reason);

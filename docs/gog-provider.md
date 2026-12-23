@@ -486,8 +486,12 @@ The Download Manager reports insufficient archive space, a read-only archive, I/
 and unconfirmed archive durability. Free space, restore write access or check the drive
 as indicated by the message. Choose **Retry** for a failed archive job once the original
 archive is available. If a direct game installation succeeded, the installation log
-identifies any retained installer files and pending archiving. The archive-only retry
-appears when preparing that game or DLC again. Removing a queue entry keeps protected
+identifies any retained installer files and the reason archiving is pending. Choose **Retry archiving** in the
+installation result or the game's **Store** context menu to archive the retained installer, including after a restart.
+The exact retained generation is verified locally where possible. If it cannot be identified, the files remain available.
+An unrelated historical archive folder does not prevent automatic archiving to a free game folder. If the intended
+folder is occupied, confirm a new folder or assign existing installers from the game archive before retrying.
+Removing a queue entry keeps protected
 installer files. Pending downloads can be discarded deliberately through the filesystem
 after closing Retromind. Queued installer files are staged below `State/Downloads/Gog`.
 Direct installations stage installer files under the game's `.retromind-gog-installers`

@@ -51,7 +51,11 @@ internal sealed partial class GogArchiveManifestStore
         {
             var parent = snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == product.BaseProductId);
             if (parent != null)
+            {
+                if (implicitDestination && !parent.HasDirectoryScope)
+                    return new(GogArchiveDirectoryPlanKind.AssignmentRequired);
                 return new(GogArchiveDirectoryPlanKind.BaseProduct, parent.RelativePath);
+            }
             if (baseProduct == null || baseProduct.Id != product.BaseProductId || baseProduct.BaseProductId != null)
                 return new(GogArchiveDirectoryPlanKind.BaseProductNeeded);
             product = baseProduct;
@@ -67,10 +71,12 @@ internal sealed partial class GogArchiveManifestStore
         var comparison = marker != null &&
             archive.Directory.ReadEntry(GogArchiveVolume.MarkerName.ToUpperInvariant(), out _) == marker
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (implicitDestination && HasUnassignedEntries(archive, snapshot, StringComparer.FromComparison(comparison)))
-            return new(GogArchiveDirectoryPlanKind.AssignmentRequired);
         if (IsAvailable(name))
             return new(GogArchiveDirectoryPlanKind.New, name);
+        // An implicit install may create an unused name, but cannot select a
+        // different name or adopt an occupied legacy folder on the user's behalf.
+        if (implicitDestination)
+            return new(GogArchiveDirectoryPlanKind.Collision);
         for (var index = 2; index <= 10000; index++)
         {
             var suffixed = $"{name} ({index})";
@@ -83,26 +89,6 @@ internal sealed partial class GogArchiveManifestStore
             // The mount itself answers whether the name is occupied, including case-folding.
             archive.Directory.ReadEntry(candidate, out _) == null &&
             !snapshot.Assignments.Any(entry => string.Equals(entry.RelativePath.Split('/')[0], candidate, comparison));
-    }
-
-    private static bool HasUnassignedEntries(Archive archive, GogArchiveManifestSnapshot snapshot, StringComparer comparer)
-    {
-        // A legacy game may be stored under a different title. Inspect only the archive root and
-        // leave target selection to the user whenever it still contains unassigned folders.
-        var directories = snapshot.Assignments.Where(entry => entry.HasDirectoryScope)
-            .Select(entry => entry.RelativePath).ToHashSet(comparer);
-        var installers = snapshot.Assignments.SelectMany(entry => entry.BoundInstallers)
-            .Where(reference => reference.Directory == ".").Select(reference => reference.FileName).ToHashSet(comparer);
-        foreach (var name in archive.Directory.EnumerateNames())
-        {
-            if (IsReserved(name))
-                continue;
-            var entry = archive.Directory.ReadEntry(name, out _);
-            if (entry is { IsDirectory: true } && !directories.Contains(name) ||
-                entry is { IsRegularFile: true } && GogArchiveInventory.LooksLikeInstaller(name) && !installers.Contains(name))
-                return true;
-        }
-        return false;
     }
 
     private static GogArchiveManifestStatus Validate(Archive? archive, GogArchiveManifest manifest)

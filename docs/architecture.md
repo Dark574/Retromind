@@ -1767,6 +1767,15 @@ using their own current handles, package receipts and approval documents.
   directory and the published library receipt. Family components retain their own releases during
   preparation and library persistence. The scheduler checks all prepared-source users and verifies
   the confirmed archive and remaining staging entries under the existing transfer and archive leases.
+  A direct installer with pending archiving is available from its installation result and library Store menu.
+  The action selects the existing durable staging release, confirms the owned installation and original archive
+  target, and reserves installation access against competing consumers. New releases retain URL-free package metadata.
+  A historical provider-verified release can reconstruct its exact package fingerprint from the installed version,
+  language and the staged file digests. Insufficient evidence requires matching provider metadata or leaves the files
+  protected. The action publishes or confirms the exact generation and hands it to the same persisted release protocol.
+  It does not create a download or installation job. Any independent legacy directory leaves a free implicit archive
+  target available. An occupied target requires a confirmed assignment or explicit new directory selection, and a
+  new directory is created exclusively after the publication lease rechecks the plan.
   Before the first unlink it persists the exact directory identity in the release. The evidence file
   is removed last, allowing an interrupted removal to finish against the same directory and file
   observations. Protected or incomplete releases stay durable after visible history is removed.

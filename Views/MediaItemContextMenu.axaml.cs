@@ -19,4 +19,5 @@ internal sealed record MediaItemMenuContext(MainWindowViewModel Commands, MediaI
 {
     public bool HasLibraryActions => Node != null;
     public bool CanInstallAdditionalSoftware => Commands.CanOfferAdditionalSoftware(Item);
+    public bool HasPendingGogArchive => Commands.HasPendingGogArchive(Item);
 }

@@ -191,7 +191,8 @@ internal sealed partial class GogArchiveManifestStore
         if (plan.RelativePath is not { } target ||
             target != (order?.RelativeDirectory ?? destination.RelativePath) &&
             (!implicitDestination || plan.Kind == GogArchiveDirectoryPlanKind.New))
-            throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
+            throw new GogArchivePublicationDeferred(plan.Kind == GogArchiveDirectoryPlanKind.Collision
+                ? DownloadReason.GogArchiveFolderConflict : DownloadReason.ArchiveAssignmentRequired);
         try { GogInstallerArchive.EnsureSeparateFromInstallation(Path.Combine(archive.Root, target), destination.InstallPath); }
         catch (IOException) when (implicitDestination && target != destination.RelativePath)
         {
@@ -208,9 +209,12 @@ internal sealed partial class GogArchiveManifestStore
         var pendingReceipts = issues.Select(issue => issue.Pending!).ToArray();
         RequireUpdateBaseline(order, snapshot, assignment, receipts);
 
-        using var directory = archive.OpenDirectory(assignment.RelativePath) ??
-            (plan.Kind == GogArchiveDirectoryPlanKind.New ? archive.Directory.CreateChildDirectory(assignment.RelativePath) :
-                throw new IOException("The registered GOG archive directory is missing."));
+        // A New plan must create its directory exclusively. Opening a directory
+        // created after the plan would silently adopt an unrelated folder.
+        using var directory = plan.Kind == GogArchiveDirectoryPlanKind.New
+            ? CreateNewDirectory()
+            : archive.OpenDirectory(assignment.RelativePath) ??
+                throw new IOException("The registered GOG archive directory is missing.");
         if (!snapshot.Assignments.Any(entry => entry.ProductId == assignment.ProductId))
         {
             var entries = snapshot.Assignments.Append(assignment);
@@ -225,6 +229,15 @@ internal sealed partial class GogArchiveManifestStore
                         throw new IOException("The GOG archive directory changed during registration.");
                 });
             snapshot = Read(archive);
+        }
+
+        LinuxFileSystemHelper.DirectoryHandle CreateNewDirectory()
+        {
+            try { return archive.Directory.CreateChildDirectory(assignment.RelativePath); }
+            catch (IOException) when (archive.Directory.ReadEntry(assignment.RelativePath, out _) != null)
+            {
+                throw new GogArchivePublicationDeferred(DownloadReason.GogArchiveFolderConflict);
+            }
         }
         var provider = GogInstallerFingerprint.HasProviderIdentity(package) &&
             !string.IsNullOrWhiteSpace(package.Language);

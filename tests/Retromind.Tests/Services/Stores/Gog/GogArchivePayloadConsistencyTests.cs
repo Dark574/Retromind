@@ -159,10 +159,12 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
             "123", GogInstallPlatform.Linux, null, null, CancellationToken.None, "Fixture");
 
         Assert.Equal(DownloadState.InstallationPending, result.State);
-        Assert.Equal(DownloadReason.ArchiveAssignmentRequired, result.Reason);
+        Assert.Equal(DownloadReason.ManualGogInstallation, result.Reason);
         Assert.Equal(revision, result.ResolvedRevision);
         Assert.Equal(revision, result.PayloadRevision);
-        Assert.Equal(GogArchiveManifestStatus.Missing, (await new GogArchiveManifestStore().LoadAsync(settings)).Status);
+        var archived = Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings)).Receipts);
+        Assert.Equal(revision, archived.PackageRevision);
+        Assert.Equal("game", await File.ReadAllTextAsync(Path.Combine(archive, "setup.sh")));
         var prepared = await service.DownloadInstallerPackageAsync(package, root.GetPath("prepared"), null, null, null,
             CancellationToken.None, archiveDirectory: archive, requireCachedPayload: true,
             preparedPayloadRevision: result.PayloadRevision, archiveVolume: GogArchiveVolume.Validate(settings));

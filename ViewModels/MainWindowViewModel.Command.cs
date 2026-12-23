@@ -57,6 +57,7 @@ public partial class MainWindowViewModel
     public IAsyncRelayCommand<MediaItem?> InstallStoreItemCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> CheckGogUpdatesCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> ReinstallGogCommand { get; private set; } = null!;
+    public IAsyncRelayCommand<MediaItem?> RetryGogArchiveCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> UpdateGogCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> UninstallGogCommand { get; private set; } = null!;
     public IAsyncRelayCommand<MediaItem?> CheckEpicUpdatesCommand { get; private set; } = null!;
@@ -162,6 +163,7 @@ public partial class MainWindowViewModel
         InstallStoreItemCommand = new AsyncRelayCommand<MediaItem?>(InstallStoreMediaAsync, CanInstallStoreMedia);
         CheckGogUpdatesCommand = new AsyncRelayCommand<MediaItem?>(_gogWorkflow.CheckGogUpdatesNowAsync, _gogWorkflow.CanCheckGogUpdatesForItem);
         ReinstallGogCommand = new AsyncRelayCommand<MediaItem?>(_gogWorkflow.ReinstallGogMediaAsync, _gogWorkflow.CanReinstallGogMedia);
+        RetryGogArchiveCommand = new AsyncRelayCommand<MediaItem?>(_gogWorkflow.RetryDirectArchiveAsync, _gogWorkflow.CanRetryDirectArchive);
         UpdateGogCommand = new AsyncRelayCommand<MediaItem?>(_gogWorkflow.UpdateGogMediaAsync, _gogWorkflow.CanUpdateGogMedia);
         UninstallGogCommand = new AsyncRelayCommand<MediaItem?>(_gogWorkflow.UninstallGogMediaAsync, _gogWorkflow.CanUninstallGogMedia);
         CheckEpicUpdatesCommand = new AsyncRelayCommand<MediaItem?>(_epicWorkflow.CheckEpicUpdatesNowAsync, _epicWorkflow.CanCheckEpicUpdates);
@@ -385,6 +387,7 @@ public partial class MainWindowViewModel
         InstallAdditionalSoftwareCommand.NotifyCanExecuteChanged();
         CheckGogUpdatesCommand.NotifyCanExecuteChanged();
         ReinstallGogCommand.NotifyCanExecuteChanged();
+        RetryGogArchiveCommand.NotifyCanExecuteChanged();
         UpdateGogCommand.NotifyCanExecuteChanged();
         UninstallGogCommand.NotifyCanExecuteChanged();
         CheckEpicUpdatesCommand.NotifyCanExecuteChanged();

@@ -87,6 +87,10 @@
                   Command="{Binding Commands.ReinstallGogCommand}"
                   CommandParameter="{Binding Item}"
                   IsVisible="{Binding Item.StorePresentationState, Converter={x:Static helpers:ObjectConverters.GogInstalledMenuVisible}}" />
+        <MenuItem Header="{x:Static p:GogArchiveStrings.RetryDirectArchive}"
+                  Command="{Binding Commands.RetryGogArchiveCommand}"
+                  CommandParameter="{Binding Item}"
+                  IsVisible="{Binding HasPendingGogArchive}" />
         <MenuItem Header="{Binding Commands.GogManageDlcsMenuText}"
                   Command="{Binding Commands.ManageGogDlcsCommand}"
                   CommandParameter="{Binding Item}"

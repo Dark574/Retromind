@@ -46,8 +46,9 @@ public sealed partial class GogInstallService
             return new(settings, volume, product, baseProduct, existing, Implicit: true, InstallPath: installPath);
         }
 
-        if (plan.Kind is GogArchiveDirectoryPlanKind.AssignmentRequired or GogArchiveDirectoryPlanKind.Collision
-            or GogArchiveDirectoryPlanKind.BaseProductNeeded)
+        if (plan.Kind == GogArchiveDirectoryPlanKind.Collision)
+            throw new GogArchivePublicationDeferred(DownloadReason.GogArchiveFolderConflict);
+        if (plan.Kind is GogArchiveDirectoryPlanKind.AssignmentRequired or GogArchiveDirectoryPlanKind.BaseProductNeeded)
             throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
         throw new IOException("The GOG archive destination needs an explicit assignment.");
     }

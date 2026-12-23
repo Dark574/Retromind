@@ -112,6 +112,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.InstallationCompleted += manager.CompleteInstalledUpdate;
         gog.InstallationApplied += manager.RecordAppliedInstallation;
         gog.StageDirectStaging = manager.StageDirectGogStaging;
+        gog.DirectArchiveManager = manager;
         gogDownloads.ArchivePublished += OnArchivePublishedForCleanup;
         manager.Changed += OnArchiveQueueChanged;
         CleanupChanged += OnArchiveCleanupForInstallOffer;
@@ -206,6 +207,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         epic.InstallationCompleted -= manager.CompleteInstalledUpdate;
         gog.InstallationApplied -= manager.RecordAppliedInstallation;
         gog.StageDirectStaging = null;
+        gog.DirectArchiveManager = null;
         gogDownloads.ArchivePublished -= OnArchivePublishedForCleanup;
         manager.Changed -= OnArchiveQueueChanged;
         CleanupChanged -= OnArchiveCleanupForInstallOffer;

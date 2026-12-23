@@ -21,6 +21,7 @@ internal sealed class GogInstallerStagingUse
     private Guid _evidenceId;
     private LinuxFileSystemHelper.FileStamp? _evidenceStamp;
     private GogStagingArchiveProof? _archive;
+    private DownloadReason _archiveFailure;
 
     private GogInstallerStagingUse(string path) => _path = path;
 
@@ -38,7 +39,7 @@ internal sealed class GogInstallerStagingUse
     }
 
     internal void Capture(GogDownloadedInstallerPackage downloaded, GogInstallerPackage package, GogStagingArchiveProof? archive,
-        LinuxFileSystemHelper.FileStamp? evidenceStamp = null)
+        LinuxFileSystemHelper.FileStamp? evidenceStamp = null, DownloadReason archiveFailure = DownloadReason.None)
     {
         if (!FileSystemPathIdentity.Equals(_path, Path.TrimEndingDirectorySeparator(Path.GetFullPath(downloaded.StagingDirectory))))
             return;
@@ -46,6 +47,7 @@ internal sealed class GogInstallerStagingUse
         _evidenceId = downloaded.StagingEvidenceId ?? Guid.Empty;
         _evidenceStamp = evidenceStamp;
         _archive = archive;
+        _archiveFailure = archiveFailure;
     }
 
     internal GogStagingCleanup Release()
@@ -87,7 +89,16 @@ internal sealed class GogInstallerStagingUse
                 GogInstallerArchive.GetPlatformName(_package.Platform), current.Evidence.PackageRevision,
                 current.Evidence.PayloadRevision!, 0, current.Evidence.Id, current.Stamp, archive, Direct: direct,
                 StagingFileSystem: directory.ReadExtFileSystemBinding(),
-                AwaitingArchive: awaitingArchive ? GogArchiveTarget.Capture(settings) : null);
+                AwaitingArchive: awaitingArchive ? GogArchiveTarget.Capture(settings) : null,
+                ArchiveFailure: awaitingArchive ? _archiveFailure : DownloadReason.None);
+            if (awaitingArchive)
+            {
+                var prepared = GogPreparedInstaller.Capture(_package);
+                var title = _package.ProductTitle ?? _package.InstallerName;
+                var withInstaller = release with { Installer = prepared, ProductTitle = title };
+                if (withInstaller.IsValid)
+                    release = withInstaller;
+            }
             return release.IsValid && FileSystemPathIdentity.Equals(release.Path, _path) &&
                 GogInstallDirectorySafety.HasOwnershipMarker(root.Path, item) ? release : null;
         }

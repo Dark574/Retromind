@@ -133,6 +133,7 @@ internal sealed partial class DesktopGogWorkflow
 
         var ownsProgressLog = existingProgressLog == null;
         var progressLogVm = existingProgressLog;
+        ProcessLogView? progressLogView = null;
         if (progressLogVm == null)
         {
             var progressTitle = string.Format(
@@ -140,7 +141,7 @@ internal sealed partial class DesktopGogWorkflow
                 T("Gog.Dlc.ProgressTitleFormat", "GOG DLC installation - {0}"),
                 string.IsNullOrWhiteSpace(item.Title) ? "GOG" : item.Title);
             progressLogVm = new ProcessLogViewModel(progressTitle, newestFirst: true);
-            var progressLogView = new ProcessLogView { DataContext = progressLogVm };
+            progressLogView = new ProcessLogView { DataContext = progressLogVm };
             await UiThreadHelper.InvokeAsync(() => progressLogView.Show(owner));
             progressLogVm.EnableCancel();
         }
@@ -389,8 +390,7 @@ internal sealed partial class DesktopGogWorkflow
                     return BuildSavePendingResult();
 
                 if (workflowResult.ArchivePending)
-                    AppendProcessLog(progressLogVm, FormatStagingCleanup(
-                        new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Retained)));
+                    AppendProcessLog(progressLogVm, ArchiveCompletionMessage(workflowResult));
                 else if (directTransferred)
                     AppendProcessLog(progressLogVm, FormatStagingCleanup(
                         new(downloadedPackage.StagingDirectory, GogStagingCleanupStatus.Deferred)));
@@ -415,7 +415,12 @@ internal sealed partial class DesktopGogWorkflow
             if (ownsProgressLog)
             {
                 progressLogVm.MarkFinished();
-                UiThreadHelper.Post(() => progressLogVm.IsRunning = false);
+                UiThreadHelper.Post(() =>
+                {
+                    progressLogVm.IsRunning = false;
+                    if (progressLogView != null)
+                        AttachDirectArchiveRetry(item, progressLogView, progressLogVm);
+                });
             }
         }
 

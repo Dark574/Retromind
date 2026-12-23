@@ -2330,6 +2330,13 @@ Neu eingerichtete Archive behalten alle Installer-Versionen. Die automatische Be
     <data name="Gog.Archive.RetryUnavailable" xml:space="preserve"><value>Die aufbewahrten Installer-Dateien konnten für die Archivierung nicht bestätigt werden.</value></data>
     <data name="Gog.Archive.RetrySucceeded" xml:space="preserve"><value>Der aufbewahrte Installer wurde archiviert.</value></data>
     <data name="Gog.Archive.RetryFailedFormat" xml:space="preserve"><value>Der aufbewahrte Installer konnte nicht archiviert werden. {0}</value></data>
+    <data name="GogArchive.RetryDirectArchive" xml:space="preserve"><value>Archivierung erneut versuchen</value></data>
+    <data name="Downloads.Reason.GogArchiveFolderConflict" xml:space="preserve"><value>Der vorgesehene Archivordner ist bereits belegt. Weise im Spielearchiv einen vorhandenen Installer zu oder bestätige beim erneuten Versuch einen neuen Ordner.</value></data>
+    <data name="Gog.Archive.PendingDetailFormat" xml:space="preserve"><value>Die Archivierung steht noch aus. {0}&#10;Installer-Dateien aufbewahrt in: {1}</value></data>
+    <data name="Gog.Archive.InstallationArchived" xml:space="preserve"><value>Der Offline-Installer wurde archiviert.</value></data>
+    <data name="Gog.Archive.NewFolderRetryFormat" xml:space="preserve"><value>Der Archivordner für dieses Spiel ist belegt. Soll ein neuer Ordner angelegt werden?&#10;{0}&#10;Du kannst auch im Spielearchiv einen vorhandenen Installer zuordnen und die Archivierung später erneut versuchen.</value></data>
+    <data name="Gog.Archive.CreateRetryFolder" xml:space="preserve"><value>Archivordner anlegen</value></data>
+    <data name="Gog.Archive.RetryLater" xml:space="preserve"><value>Später archivieren</value></data>
     <data name="Epic.Launch.RegistrationMismatch" xml:space="preserve"><value>Der erwartete Installationsordner lässt sich der Legendary-Registrierung nicht zuordnen.&#10;&#10;Retromind: {0}&#10;Legendary: {1}</value></data>
     <data name="Epic.Launch.RegistrationUnavailable" xml:space="preserve"><value>Gespeicherter Installationspfad nicht verfügbar.</value></data>
     <data name="Epic.Launch.IdentityMismatch" xml:space="preserve"><value>Legendary konnte die Startparameter für die Epic-App „{0}“ nicht bestätigen.</value></data>

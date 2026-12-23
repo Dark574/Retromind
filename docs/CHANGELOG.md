@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Archive GOG installers automatically when a new game has a free archive folder. Retry outstanding direct-install archives from the installation result or the game’s Store menu, with a specific failure reason and retained files available across restarts.
 - Back up GOG, itch.io and local archive metadata together with the library and settings. The redesigned Metadata backups dialog shows complete and partial backups, lets you select recovery areas and review conflicts, and preserves the last usable archive backup when a medium is disconnected.
 - Optionally remove a clearly superseded itch.io archive package after its verified replacement is saved. The independent setting preserves manually added packages, uncertain versions and sources still needed by an installation.
 - Download confirmed itch.io archive updates directly from the Game archive using the existing Download Manager. Installed games show whether an update is already available for offline installation or still needs a download.

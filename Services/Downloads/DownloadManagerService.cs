@@ -293,6 +293,80 @@ public sealed partial class DownloadManagerService
             return release.Direct != null && release.IsValid && Save(_jobs.ToList(), stagingRelease: release);
     }
 
+    internal GogQueuedStagingRelease[] PendingDirectArchives(string itemId)
+    {
+        lock (_gate)
+            return _pendingGogStaging.Where(release => release.AwaitingArchive != null &&
+                release.Direct is { Published: true } direct && direct.ItemId == itemId).ToArray();
+    }
+
+    internal async Task<bool> RetryDirectGogArchiveAsync(GogQueuedStagingRelease pending,
+        Func<GogQueuedStagingRelease, DownloadSettings, Func<bool>, Task<GogQueuedStagingArchive>> publish)
+    {
+        if (pending.Direct is not { Published: true } direct || pending.AwaitingArchive == null)
+            return false;
+        using var access = TryBeginExclusiveInstallAccess(direct.ItemId);
+        if (access == null)
+            throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy);
+
+        DownloadSettings settings;
+        lock (_gate)
+        {
+            settings = _settings;
+            if (!Current())
+                return false;
+            var target = GogArchiveTarget.Capture(settings);
+            if (pending.AwaitingArchive != target && !pending.AwaitingArchive.IsConfirmed && target.IsConfirmed &&
+                (pending.AwaitingArchive.Directory == null || pending.AwaitingArchive.Directory == target.Directory))
+            {
+                // The user confirmed the previously unconfirmed archive in settings.
+                // Persist that identity before any bytes can be published.
+                var rebound = pending with { AwaitingArchive = target };
+                var updated = _pendingGogStaging.Select(release => release == pending ? rebound : release).ToArray();
+                if (!Persist(_jobs, _queuePaused, gogStaging: updated))
+                    return false;
+                _pendingGogStaging = updated;
+                pending = rebound;
+            }
+        }
+
+        try
+        {
+            if (pending.AwaitingArchive != GogArchiveTarget.Capture(settings))
+                throw new GogArchiveVolumeException(DownloadReason.ArchiveTargetChanged);
+            var archive = await publish(pending, settings, Current).ConfigureAwait(false);
+            if (archive.Target != pending.AwaitingArchive || !archive.IsValid)
+                throw GogStagingEvidence.Protected();
+            archive.Open(settings, pending.Revision, pending.PayloadRevision).Verify();
+            lock (_gate)
+                return Current() && CompletePendingStagingArchive(pending, archive);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException)
+        {
+            lock (_gate)
+            {
+                if (Current() && pending.ArchiveFailure != GogArchivePublication.FailureReason(ex))
+                {
+                    var updated = _pendingGogStaging.Select(release => release == pending
+                        ? pending with { ArchiveFailure = GogArchivePublication.FailureReason(ex) } : release).ToArray();
+                    if (Persist(_jobs, _queuePaused, gogStaging: updated))
+                    {
+                        _pendingGogStaging = updated;
+                        Notify();
+                    }
+                }
+            }
+            throw;
+        }
+
+        bool Current()
+        {
+            lock (_gate)
+                return _loaded && !_stopping && !_persistenceFailed && _pendingGogStaging.Contains(pending) &&
+                    GogArchiveTarget.Capture(_settings) == GogArchiveTarget.Capture(settings) && !_jobs.Any(pending.IsStillNeededBy);
+        }
+    }
+
     // Archive-only retry must finish through an already persisted release if one exists.
     // A null result denotes a legacy source without a queue release.
     internal bool? ConfirmPendingStagingArchive(string path, GogStagingArchiveProof proof, DownloadSettings settings)
@@ -311,17 +385,23 @@ public sealed partial class DownloadManagerService
                 var archive = GogQueuedStagingArchive.Capture(proof, settings);
                 if (archive == null)
                     return false;
-                var updated = _pendingGogStaging.Select(release => release == pending
-                    ? pending with { Archive = archive, AwaitingArchive = null } : release).ToArray();
-                if (!Persist(_jobs, _queuePaused, gogStaging: updated))
-                    return false;
-                _pendingGogStaging = updated;
-                _gogStagingLeaseRetry.Remove(path);
-                Notify();
-                return true;
+                return CompletePendingStagingArchive(pending, archive);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
         }
+    }
+
+    // Called with the queue lock held, after the exact archive proof has been verified.
+    private bool CompletePendingStagingArchive(GogQueuedStagingRelease pending, GogQueuedStagingArchive archive)
+    {
+        var updated = _pendingGogStaging.Select(release => release == pending
+            ? pending with { Archive = archive, AwaitingArchive = null, ArchiveFailure = DownloadReason.None } : release).ToArray();
+        if (!Persist(_jobs, _queuePaused, gogStaging: updated))
+            return false;
+        _pendingGogStaging = updated;
+        _gogStagingLeaseRetry.Remove(pending.Path);
+        Notify();
+        return true;
     }
 
     private GogQueuedStagingRelease ConfirmDirectStaging(GogQueuedStagingRelease release)

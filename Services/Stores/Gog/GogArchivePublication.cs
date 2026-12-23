@@ -18,6 +18,16 @@ internal sealed class GogArchiveDurabilityException(Exception inner)
 
 internal static class GogArchivePublication
 {
+    internal static DownloadReason FailureReason(Exception error) => error switch
+    {
+        GogArchiveVolumeException volume => volume.Reason,
+        GogArchivePublicationDeferred deferred => deferred.Reason,
+        GogArchiveOfferChanged => DownloadReason.GogOfferChanged,
+        GogInstallerChecksumException checksum => checksum.IsInvalid ? DownloadReason.GogChecksumInvalid : DownloadReason.GogChecksumUnavailable,
+        System.Net.Http.HttpRequestException => DownloadReason.NetworkFailure,
+        _ => StorageFailure(error) ?? DownloadReason.ArchiveTransferFailed
+    };
+
     internal static DownloadReason? StorageFailure(Exception error)
     {
         for (Exception? cause = error; cause != null; cause = cause.InnerException)

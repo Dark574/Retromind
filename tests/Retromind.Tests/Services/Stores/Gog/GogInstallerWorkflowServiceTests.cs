@@ -14,7 +14,7 @@ using Retromind.Tests.TestInfrastructure;
 
 namespace Retromind.Tests.Services.Stores.Gog;
 
-public sealed class GogInstallerWorkflowServiceTests
+public sealed partial class GogInstallerWorkflowServiceTests
 {
     private static GogInstallerDownloadFile VerifiedInstallerFile(string url, string path)
     {
@@ -462,11 +462,13 @@ public sealed class GogInstallerWorkflowServiceTests
             "retromind-install.log", SearchOption.AllDirectories));
         Assert.Contains(output, line => line.Contains("Validating 1/1", StringComparison.Ordinal));
         Assert.Contains(output, line => line.StartsWith("Detailed log file:", StringComparison.Ordinal));
-        Assert.Equal(archiveBlocked || unassignedArchive, result.ArchivePending);
+        Assert.Equal(archiveBlocked, result.ArchivePending);
         if (unassignedArchive)
         {
             Assert.True(File.Exists(installerPath));
-            Assert.Single(Directory.GetDirectories(temporaryDirectory.GetPath("Offline")));
+            var receipt = Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings)).Receipts);
+            Assert.Equal("123", receipt.Assignment.ProductId);
+            Assert.Equal(2, Directory.GetDirectories(temporaryDirectory.GetPath("Offline")).Length);
             Assert.Equal("historical original", File.ReadAllText(temporaryDirectory.GetPath("Offline/Older title/installer.sh")));
             return;
         }

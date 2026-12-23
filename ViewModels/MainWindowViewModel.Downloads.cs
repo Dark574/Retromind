@@ -21,6 +21,7 @@ public partial class MainWindowViewModel
         ImmutableHashSet<(string, string?)>.Empty;
 
     public bool HasDownloadRecovery => _hasDownloadRecovery;
+    internal bool HasPendingGogArchive(MediaItem item) => _gogWorkflow.HasPendingDirectArchive(item);
     public bool IsGameArchiveConfigured => _isGameArchiveConfigured;
     public IReadOnlySet<(string ItemId, string? StoreGameId)> PendingGogInstallations => _pendingGogInstallations;
     public bool IsDownloadManagerActive => _downloadActivity is DownloadState.Downloading or DownloadState.Installing;
