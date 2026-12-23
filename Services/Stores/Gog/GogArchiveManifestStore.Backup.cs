@@ -68,6 +68,7 @@ internal sealed partial class GogArchiveManifestStore
             foreach (var file in files)
                 budget.Add(file);
             var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
+            var installerBindings = new GogArchiveInstallerBindingIndex(manifest.Assignments);
             var scopes = manifest.Assignments.ToLookup(entry => entry.RelativePath, StringComparer.Ordinal);
             var sources = new Dictionary<string, HashSet<GogArchiveAssignment>>(StringComparer.Ordinal);
             var localPackages = new Dictionary<(string Directory, string Revision), List<GogArchivePackageReceipt>>();
@@ -173,7 +174,7 @@ internal sealed partial class GogArchiveManifestStore
                                     throw new InvalidDataException("An installer publication is still pending.");
                                 if (!assignments.TryGetValue(receipt.Assignment.ProductId, out var assignment) ||
                                     !SameBinding(assignment, receipt.Assignment) ||
-                                    !IncludesInstaller(assignments.Values, assignment, receipt.SourceDirectory,
+                                    !installerBindings.Includes(assignment, receipt.SourceDirectory,
                                         receipt.Files.Select(part => part.RelativePath)))
                                     return null; // An earlier, no longer registered assignment.
                                 if (receipt.SourceDirectory != path && !(CanHaveRemovedGenerationDirectory(receipt) &&
@@ -282,6 +283,7 @@ internal sealed partial class GogArchiveManifestStore
         if (entries.Remove(SuppressionsFile, out var suppressionFile)) DecodeSuppressions(suppressionFile.Bytes, archiveId);
         else if (manifest.SuppressionsRequired) throw new InvalidDataException("Missing archived suppressions.");
         var assignments = manifest.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
+        var installerBindings = new GogArchiveInstallerBindingIndex(manifest.Assignments);
         var scopes = manifest.Assignments.ToLookup(entry => entry.RelativePath, StringComparer.Ordinal);
         var bindings = new Dictionary<string, GogArchiveBackupBinding>(StringComparer.Ordinal);
         foreach (var (path, file) in entries)
@@ -293,7 +295,7 @@ internal sealed partial class GogArchiveManifestStore
             var receipt = DecodePackage(file.Bytes, archiveId, directory, name).Receipt;
             if (receipt == null || receipt.Pending != null || !assignments.TryGetValue(receipt.Assignment.ProductId, out var assignment) ||
                 !SameBinding(assignment, receipt.Assignment) ||
-                !IncludesInstaller(manifest.Assignments, assignment, receipt.SourceDirectory, receipt.Files.Select(part => part.RelativePath)))
+                !installerBindings.Includes(assignment, receipt.SourceDirectory, receipt.Files.Select(part => part.RelativePath)))
                 throw new InvalidDataException("The package receipt does not match an archived assignment.");
             bindings.Add(path, new(directory, name, [assignment], receipt.SourceDirectory, receipt));
         }

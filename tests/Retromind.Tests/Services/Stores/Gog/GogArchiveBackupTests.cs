@@ -591,6 +591,124 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
         Assert.False(monitor.HasActivity());
     }
 
+    [Fact]
+    public async Task ChangedMultipartBindingIsExcludedDuringCaptureButRejectedInsideAnIndependentBackup()
+    {
+        using var root = new TemporaryDirectory();
+        root.CreateDirectory("archive", "Shared");
+        var settings = Confirm(root);
+        var game = new GogArchiveAssignment("100", "Game", "Shared");
+        var dlc = new GogArchiveAssignment("200", "DLC", "Shared", "100", [new("Shared", "dlc.exe")]);
+        WriteManifest(root, settings, [game, dlc]);
+        var gameReceipt = WriteReceipt(root, settings, game, "Shared", GogInstallPlatform.Windows,
+            ("setup.exe", "main"), ("setup-1.bin", "part one"), ("setup-2.bin", "part two"));
+        var dlcReceipt = WriteReceipt(root, settings, dlc, "Shared", GogInstallPlatform.Windows, ("dlc.exe", "extra"));
+        var payloads = SnapshotPayload(root);
+        var service = new MetadataBackupService(root.RootPath);
+        using var monitor = new OpenMonitor(PayloadPaths(root));
+
+        var first = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, first.Archive.Status);
+        Assert.Equal(2, first.Archive.PackageReceipts);
+        Assert.Equal(0, first.Archive.Skipped);
+
+        // The manifest still has two registered products. One part of the old game receipt
+        // now belongs to the DLC, so the complete old set must cease to be included.
+        var changed = dlc with { InstallerSets = dlc.BoundInstallers.Add(new("Shared", "setup-1.bin")) };
+        WriteManifest(root, settings, [game, changed]);
+        var second = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, second.Archive.Status);
+        Assert.Equal(1, second.Archive.PackageReceipts);
+        Assert.Equal(0, second.Archive.Skipped);
+        using (var zip = ZipFile.OpenRead(second.FilePath))
+        {
+            Assert.Null(zip.GetEntry(MetadataBackupService.ArchiveFilePrefix + gameReceipt.Path));
+            Assert.NotNull(zip.GetEntry(MetadataBackupService.ArchiveFilePrefix + dlcReceipt.Path));
+        }
+
+        var corruptReceipt = PathInArchive(root, "Shared/" + GogArchivePackageReceipt.Prefix + new string('A', 64) + ".json");
+        File.WriteAllText(corruptReceipt, "invalid receipt");
+        var partial = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Partial, partial.Archive.Status);
+        Assert.Equal(1, partial.Archive.PackageReceipts);
+        Assert.Equal(1, partial.Archive.Skipped);
+        File.Delete(corruptReceipt);
+
+        // A ZIP with internally consistent hashes and the newer manifest may not retain the old,
+        // now foreign-bound multipart receipt. The two genuine snapshots must still validate.
+        var invalid = Path.Combine(service.BackupDirectory, "RetromindMetadata-binding-conflict.zip");
+        File.Copy(first.FilePath, invalid);
+        using (var zip = ZipFile.Open(invalid, ZipArchiveMode.Update))
+        {
+            var manifestName = MetadataBackupService.ArchiveFilePrefix + GogArchiveManifest.FileName;
+            var manifest = ReadNode(zip, manifestName);
+            var assignments = manifest["assignments"]!.AsArray();
+            var owner = assignments.Single(node => node!["productId"]!.GetValue<string>() == "200")!;
+            owner["installerSets"]!.AsArray().Add(new JsonObject { ["directory"] = "Shared", ["fileName"] = "setup-1.bin" });
+            var index = ReadNode(zip, MetadataBackupService.ArchiveIndexEntryName);
+            var central = index["files"]!.AsArray().Single(node => node!["path"]!.GetValue<string>() == GogArchiveManifest.FileName)!;
+            central["sha256"] = Replace(zip, manifestName, manifest);
+            var outer = ReadNode(zip, "backup-manifest.json");
+            outer["archiveIndexSha256"] = Replace(zip, MetadataBackupService.ArchiveIndexEntryName, index);
+            Replace(zip, "backup-manifest.json", outer);
+        }
+
+        var listed = await service.GetBackupsAsync();
+        Assert.Equal(4, listed.Count);
+        Assert.False(listed.Single(item => item.FilePath == invalid).IsValid);
+        Assert.All(listed.Where(item => item.FilePath != invalid), item => Assert.True(item.IsValid));
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.PreviewArchiveRestoreAsync(invalid, settings));
+
+        File.Delete(PathInArchive(root, dlcReceipt.Path));
+        var review = Assert.IsType<PreparedArchiveRestore>(await service.PreviewArchiveRestoreAsync(second.FilePath, settings));
+        Assert.True(review.Plan.Entries.Single(entry => entry.Key == dlcReceipt.Path).CanSelect);
+        var result = await service.RestoreArchiveMetadataAsync(review, settings, [dlcReceipt.Path]);
+        Assert.Equal(GogArchiveRestoreStatus.Finished, result.Status);
+        Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single(result.Entries).Outcome);
+        Assert.Equal(dlcReceipt.Bytes, File.ReadAllBytes(PathInArchive(root, dlcReceipt.Path)));
+        Assert.Equal(gameReceipt.Bytes, File.ReadAllBytes(PathInArchive(root, gameReceipt.Path)));
+
+        root.CreateDirectory("archive", "Moved");
+        WriteManifest(root, settings, [game with { RelativePath = "Moved" }, changed]);
+        var relocated = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, relocated.Archive.Status);
+        Assert.Equal(1, relocated.Archive.PackageReceipts);
+        Assert.Equal(0, relocated.Archive.Skipped);
+        WriteManifest(root, settings, [changed]);
+        var removed = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, removed.Archive.Status);
+        Assert.Equal(1, removed.Archive.PackageReceipts);
+        Assert.Equal(0, removed.Archive.Skipped);
+
+        Assert.False(monitor.HasActivity());
+        Assert.Equal(payloads, SnapshotPayload(root));
+    }
+
+    [Fact]
+    public async Task CancellingCapturedBindingsKeepsPreviouslyValidatedBackup()
+    {
+        using var root = new TemporaryDirectory();
+        var fixture = MakeFixture(root);
+        var prior = await fixture.Service.CreateBackupAsync(Content(fixture.Settings), MetadataBackupReason.Manual);
+        var original = File.ReadAllBytes(prior.FilePath);
+        using var cancellation = new CancellationTokenSource();
+        var reachedCapture = false;
+        var store = new GogArchiveManifestStore(checkpoint: (step, _) =>
+        {
+            if (step != GogArchiveManifestCheckpoint.BackupCaptured) return;
+            reachedCapture = true;
+            cancellation.Cancel();
+        });
+        var service = new MetadataBackupService(root.RootPath, archiveStore: store);
+        using var monitor = new OpenMonitor(PayloadPaths(root));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.CreateBackupAsync(
+            Content(fixture.Settings), MetadataBackupReason.OnStartup, cancellation.Token));
+        Assert.True(reachedCapture);
+        Assert.Equal(original, File.ReadAllBytes(prior.FilePath));
+        Assert.True(Assert.Single(await service.GetBackupsAsync()).IsValid);
+        Assert.False(monitor.HasActivity());
+    }
+
     internal sealed record Fixture(DownloadSettings Settings, MetadataBackupService Service, GogArchiveBackupFile[] Files);
 
     internal static Fixture MakeFixture(TemporaryDirectory root, string? backupRoot = null)
@@ -634,19 +752,25 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
             GogArchiveVolume.Validate(settings).ArchiveId!, [.. assignments]), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
 
     private static GogArchiveBackupFile WriteReceipt(TemporaryDirectory root, DownloadSettings settings,
-        GogArchiveAssignment assignment, string source, string name, string content)
+        GogArchiveAssignment assignment, string source, string name, string content) =>
+        WriteReceipt(root, settings, assignment, source, GogInstallPlatform.Linux, (name, content));
+
+    private static GogArchiveBackupFile WriteReceipt(TemporaryDirectory root, DownloadSettings settings,
+        GogArchiveAssignment assignment, string source, GogInstallPlatform platform, params (string Name, string Content)[] files)
     {
-        root.CreateFile($"archive/{source}/{name}", content);
+        foreach (var file in files)
+            root.CreateFile($"archive/{source}/{file.Name}", file.Content);
         var directoryPath = PathInArchive(root, source);
         var identified = StoreDirectoryDeletionHelper.CaptureDirectory(directoryPath);
         using var directory = new LinuxFileSystemHelper.DirectoryHandle(directoryPath, identified.Entry);
-        var stamp = directory.ObserveFile(name)!.Value;
-        var bytes = Encoding.UTF8.GetBytes(content);
-        var variant = new GogArchiveVariant(GogInstallPlatform.Linux, "en", "group", "same label",
-            [new(null, name, bytes.Length, Convert.ToHexString(MD5.HashData(bytes)))]);
+        var parts = files.Select(file => (file.Name, Bytes: Encoding.UTF8.GetBytes(file.Content),
+            Stamp: directory.ObserveFile(file.Name)!.Value)).ToArray();
+        var variant = new GogArchiveVariant(platform, "en", "group", "same label",
+            parts.Select(part => new GogArchiveFileMetadata(null, part.Name, part.Bytes.Length, Convert.ToHexString(MD5.HashData(part.Bytes)))).ToArray());
         var product = new GogArchiveProduct(assignment.ProductId, assignment.ProductTitle!, assignment.BaseProductId);
         var receipt = GogArchivePackageReceipt.Create(GogArchiveVolume.Validate(settings).ArchiveId!, assignment, source,
-            new(product, variant, GogArchiveEvidence.Current, [new(name, GogArchivePartStatus.Verified, Hex(bytes), stamp)]));
+            new(product, variant, GogArchiveEvidence.Current, parts.Select(part =>
+                new GogArchivePartResult(part.Name, GogArchivePartStatus.Verified, Hex(part.Bytes), part.Stamp)).ToArray()));
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
         return WriteFile(root, assignment.RelativePath + "/" + receipt.FileName, JsonSerializer.SerializeToUtf8Bytes(receipt, options));

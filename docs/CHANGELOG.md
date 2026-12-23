@@ -71,6 +71,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Changed
 
+- Create, list and validate metadata backups much faster for large GOG installer archives, including automatic startup backups and recovery previews.
 - Automatically remove superseded GOG installers after their verified replacements are saved in the archive, including archive-only downloads and DLCs. The optional imported-installer setting applies to future verified imports.
 - Add local Linux and Windows installers, including multipart packages and patches, directly to the game archive. Register files in place, copy external installers while keeping the originals, or move unbound and ignored installers from a confirmed provider archive. Resume interrupted imports without creating duplicate packages.
 - Decide whether to continue installing GOG add-ons when Retromind cannot verify their dependency on a skipped add-on. The decision applies to the selected installer versions in that job.
