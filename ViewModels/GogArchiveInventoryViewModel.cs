@@ -146,6 +146,7 @@ public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDispo
     public void Dispose()
     {
         _disposed = true;
+        _overviewReadCancellation?.Cancel();
         if (_removalQueue != null) _removalQueue.Changed -= RemovalUsageChanged;
         ResetRemoval();
         _itchArchiveLoad?.Cancel();

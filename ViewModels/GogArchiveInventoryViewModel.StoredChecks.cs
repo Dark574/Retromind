@@ -134,9 +134,9 @@ public sealed partial class GogArchiveInventoryViewModel
         RebuildOverview(products);
     }
 
-    private string StoredIntegrityText(GogArchivePackageReceipt receipt)
+    private static string StoredIntegrityText(GogArchivePackageReceipt receipt, StoredChecks checks)
     {
-        if (!_storedChecks.Content.TryGetValue((receipt.Assignment.ProductId, receipt.GenerationId), out var saved))
+        if (!checks.Content.TryGetValue((receipt.Assignment.ProductId, receipt.GenerationId), out var saved))
             return GogArchiveStrings.Get("Manager.IntegrityUnknown", "Contents not checked");
         var observation = saved.Observation;
         var outcome = observation.Parts.Length == 0

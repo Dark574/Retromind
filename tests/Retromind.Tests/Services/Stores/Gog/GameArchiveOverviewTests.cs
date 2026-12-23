@@ -2,8 +2,10 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Retromind.Models;
+using Retromind.Services.LocalArchive;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Itch;
+using Retromind.Tests.Services.LocalInstall;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
 
@@ -11,6 +13,93 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests
 {
+    [Fact]
+    public async Task F28B_SearchReusesProviderRowsAndRejectsAnObsoleteSelection()
+    {
+        using var fixture = new Fixture();
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        await fixture.Publish("11", "1.0", "linux", platform: GogInstallPlatform.Linux);
+        await fixture.Publish("22", "1.0", "other", platform: GogInstallPlatform.Linux);
+        var (store, settings, folder) = SetUpItch(fixture);
+        var itch = WriteItchPackage(folder, 11, "Game 11", "linux", "1.0");
+        WriteItchManifest(folder, settings, [itch]);
+        var local = new LocalArchiveStore(fixture.Root.RootPath, fixture.Root.CreateDirectory("local"));
+        await local.PrepareFolderAsync();
+        var path = LocalGameInstallerTests.MakePe(fixture.Root, "local/Game 11/setup.exe");
+        await local.ImportAsync(new(await local.InspectAsync(path), [], null, "Game 11",
+            LocalArchivePackageType.MainGame, "Installer", "1.0", "en", true));
+        var actions = new List<Guid>();
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(false), fixture.Store, itchArchiveStore: store,
+            itchArchiveAction: (_, entry) => { if (entry != null) actions.Add(entry.Receipt.Generation); return Task.CompletedTask; });
+        vm.ConfigureLocalArchive(() => local, (_, _) => Task.FromResult<LocalArchiveEditResult?>(null), null, _ => Task.CompletedTask);
+        await vm.ReloadGameArchive.ExecuteAsync(null);
+        var original = vm.GameArchiveRows.ToDictionary(row => row.Key);
+        Assert.Equal(4, original.Count);
+        var selected = original[new(GameArchiveSource.Itch, "11")];
+        var obsolete = original[new(GameArchiveSource.Gog, "22")];
+        vm.SelectedGameArchiveRow = selected;
+        var installer = vm.SelectedItchPackage;
+
+        vm.TitleSearch = "Game 11";
+        Assert.Equal(3, vm.GameArchiveRows.Count);
+        Assert.All(vm.GameArchiveRows, row => Assert.Same(original[row.Key], row));
+        Assert.Same(selected, vm.SelectedGameArchiveRow);
+        Assert.Same(installer, vm.SelectedItchPackage);
+        vm.SelectedGameArchiveRow = obsolete;
+        Assert.Same(selected, vm.SelectedGameArchiveRow);
+        await vm.InstallItchArchive.ExecuteAsync(null);
+        Assert.Equal(itch.Generation, Assert.Single(actions));
+
+        var publications = 0;
+        vm.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(vm.GameArchiveRows)) publications++; };
+        vm.TitleSearch = "Game 11 ";
+        Assert.Equal(0, publications); // A change with identical results must preserve the bound list.
+        vm.ArchiveSourceFilter = vm.ArchiveSourceOptions.Single(option => option.Key == "Itch");
+        Assert.Same(selected, Assert.Single(vm.GameArchiveRows));
+        Assert.Empty(vm.ArchiveRows);
+        vm.ArchiveSourceFilter = null;
+        vm.TitleSearch = "";
+        Assert.Equal(4, vm.MatchingGameArchiveProducts);
+        Assert.All(vm.GameArchiveRows, row => Assert.Same(original[row.Key], row));
+        Assert.Empty(api.RequestPaths);
+    }
+
+    [Fact]
+    public async Task F28B_LargeFamilyKeepsFilteredContextAndStableChildOrder()
+    {
+        using var fixture = new Fixture(enableCleanup: false);
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        await fixture.Publish("11", "1", "base", platform: GogInstallPlatform.Linux, language: "en");
+        for (var id = 200; id < 232; id++)
+            await fixture.Publish(id.ToString(), "1", "dlc" + id, parent: "11",
+                platform: id % 2 == 0 ? GogInstallPlatform.Linux : GogInstallPlatform.Windows,
+                language: id % 2 == 0 ? "en" : "de");
+        using var vm = CreateRefreshModel(fixture, api);
+        await vm.LoadAssignments.ExecuteAsync(null);
+        var main = Assert.Single(vm.GameArchiveRows);
+        Assert.True(main.GogGroup!.HasChildren);
+        vm.ToggleDlcGroup.Execute(main.GogGroup);
+        Assert.Equal(33, vm.GameArchiveRows.Count);
+        var original = vm.GameArchiveRows.Select(row => row.Key).ToArray();
+        vm.TitleSearch = "Game 23";
+        Assert.Equal(2, vm.MatchingGameArchiveProducts);
+        Assert.Collection(vm.GameArchiveRows, row => Assert.True(row.Context),
+            row => Assert.Equal("230", row.Key.Id), row => Assert.Equal("231", row.Key.Id));
+        vm.SelectedGameArchiveRow = vm.GameArchiveRows[0];
+        Assert.Equal("11", vm.SelectedOverviewProduct?.Id);
+        vm.PlatformFilter = vm.OverviewPlatformOptions.Single(option => option.Key == "Linux");
+        Assert.Equal(1, vm.MatchingGameArchiveProducts);
+        Assert.Equal("230", vm.GameArchiveRows[1].Key.Id);
+        vm.LanguageFilter = vm.OverviewLanguageOptions.Single(option => option.Key == "de");
+        Assert.Empty(vm.GameArchiveRows);
+        vm.PlatformFilter = null;
+        vm.LanguageFilter = null;
+        vm.TitleSearch = "";
+        Assert.Equal(original, vm.GameArchiveRows.Select(row => row.Key));
+        Assert.Empty(api.RequestPaths);
+    }
+
     [Fact]
     public async Task GameArchiveProjectsBothStoresAndPreservesPackageAndDlcSelections()
     {

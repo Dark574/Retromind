@@ -25,6 +25,8 @@ public sealed partial class GogArchiveInventoryViewModel
     private CancellationTokenSource? _localRead;
     private Dictionary<Guid, LocalArchiveProductRow> _localProducts =
         new Dictionary<Guid, LocalArchiveProductRow>();
+    private LocalArchiveProductRow[] _orderedLocalProducts = [];
+    private string[] _localLanguages = [];
     private readonly DispatcherTimer _localConnectionTimer = new() { Interval = TimeSpan.FromSeconds(4) };
 
     public bool ShowLocalDetails => SelectedGameArchiveRow?.Key.Source == GameArchiveSource.Local;
@@ -50,6 +52,7 @@ public sealed partial class GogArchiveInventoryViewModel
         get => _selectedLocalPackage;
         set
         {
+            if (value != null && !SelectedLocalPackages.Contains(value)) return;
             if (!SetProperty(ref _selectedLocalPackage, value)) return;
             OnPropertyChanged(nameof(ShowLocalInstall));
             OnPropertyChanged(nameof(ShowLocalAdditional));
@@ -211,15 +214,27 @@ public sealed partial class GogArchiveInventoryViewModel
             var archive = store();
             var catalog = await archive.CatalogAsync(read.Token);
             var stock = catalog == null ? null : await archive.CheckStockAsync(catalog, ct: read.Token);
+            var columns = GameArchiveColumns;
+            var prepareRows = IncludesSource(GameArchiveSource.Local) && !HasVariantFilters && LocalStatusFilter?.Key == null;
             var products = catalog == null ? new Dictionary<Guid, LocalArchiveProductRow>() : await Task.Run(() =>
-                catalog.Manifest.Products.Where(product => product.Packages.Length > 0)
-                    .ToDictionary(product => product.Id, product => new LocalArchiveProductRow(catalog, product, stock)), read.Token);
+            {
+                var result = new Dictionary<Guid, LocalArchiveProductRow>();
+                foreach (var product in catalog.Manifest.Products.Where(product => product.Packages.Length > 0))
+                {
+                    read.Token.ThrowIfCancellationRequested();
+                    var row = new LocalArchiveProductRow(catalog, product, stock);
+                    if (prepareRows) row.GameRow(columns, null, null, true, row.LocalState);
+                    result.Add(product.Id, row);
+                }
+                return result;
+            }, read.Token);
             if (_disposed || read.IsCancellationRequested) return;
             _localCatalog = catalog;
             _localStock = stock;
             _localConnected = catalog != null;
             _localError = null;
             _localProducts = products;
+            OrderLocalProducts();
         }
         catch (OperationCanceledException) when (read.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -283,9 +298,18 @@ public sealed partial class GogArchiveInventoryViewModel
             else
                 rows[id] = new(catalog, product, _localStock);
         }
+        OrderLocalProducts();
         RebuildArchiveLanguages();
         OnPropertyChanged(nameof(ArchiveSummary));
         OnPropertyChanged(nameof(ArchiveTotals));
+    }
+
+    private void OrderLocalProducts()
+    {
+        _orderedLocalProducts = _localProducts.Values.OrderBy(row => row.Product.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(row => row.Key.Id, StringComparer.Ordinal).ToArray();
+        _localLanguages = _orderedLocalProducts.SelectMany(row => row.Packages.Select(package => package.RawLanguage))
+            .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
     }
 
     private void RefreshLocalCommands()
@@ -303,25 +327,16 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (!IncludesSource(GameArchiveSource.Local) || CleanupFilter?.Key != null || StatusFilter?.Key != null) return;
         var search = TitleSearch.Trim();
-        foreach (var row in _localProducts.Values)
+        foreach (var row in _orderedLocalProducts)
         {
             var title = row.Product.Title;
             if (search.Length != 0 && !title.Contains(search, StringComparison.CurrentCultureIgnoreCase) &&
                 !row.Packages.Any(package => package.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)))
                 continue;
-            var packages = PlatformFilter?.Key == null && LanguageFilter?.Key == null ? row.Packages
-                : row.Packages.Where(package => (PlatformFilter?.Key == null || PlatformFilter.Key == package.Platform) &&
-                    (LanguageFilter?.Key == null || string.Equals(LanguageFilter.Key, package.RawLanguage,
-                        StringComparison.OrdinalIgnoreCase))).ToArray();
-            var files = row.Packages.SelectMany(package => package.Files);
-            var state = !_localConnected ? GameArchiveLocalState.Unavailable :
-                files.Any(file => file.State is LocalArchiveFileState.Changed or LocalArchiveFileState.Unavailable) ? GameArchiveLocalState.Problem :
-                files.Any(file => file.State == LocalArchiveFileState.Missing) ? GameArchiveLocalState.Incomplete :
-                files.Any(file => file.State is LocalArchiveFileState.Pending or LocalArchiveFileState.Stale) ? GameArchiveLocalState.Unchecked : GameArchiveLocalState.Ok;
-            if (packages.Count == 0 || LocalStatusFilter?.Key is { } filter && filter != state.ToString()) continue;
-            var id = row.Product.Id.ToString("N");
-            rows.Add(new(new(GameArchiveSource.Local, id), title, title, id, GameArchiveColumns,
-                historical: !_localConnected, local: row, localPackages: packages, localState: state));
+            var state = _localConnected ? row.LocalState : GameArchiveLocalState.Unavailable;
+            if (LocalStatusFilter?.Key is { } filter && filter != state.ToString()) continue;
+            if (row.GameRow(GameArchiveColumns, PlatformFilter?.Key, LanguageFilter?.Key, _localConnected, state) is { } match)
+                rows.Add(match);
         }
     }
 }
@@ -329,10 +344,37 @@ public sealed partial class GogArchiveInventoryViewModel
 internal sealed class LocalArchiveProductRow(LocalArchiveCatalog catalog, LocalArchiveProduct product, LocalArchiveStock? stock)
 {
     internal LocalArchiveProduct Product { get; } = product;
+    internal GameArchiveProductKey Key { get; } = new(GameArchiveSource.Local, product.Id.ToString("N"));
     internal IReadOnlyList<LocalArchivePackageRow> Packages { get; } =
         product.Packages.Select(package => new LocalArchivePackageRow(catalog, product.Id, package, stock)).ToArray();
     internal string Size { get; } = StoreDiskSpaceHelper.FormatByteSize(product.Packages.SelectMany(LocalArchiveStore.Members)
         .Distinct(StringComparer.Ordinal).Aggregate(0L, (total, path) => StoreDiskSpaceHelper.SaturatingAdd(total, catalog.Index.Files[path].Bytes)));
+
+    private GameArchiveLocalState? _localState;
+    internal GameArchiveLocalState LocalState => _localState ??= EvaluateLocalState();
+
+    private GameArchiveLocalState EvaluateLocalState()
+    {
+        var files = Packages.SelectMany(package => package.Files);
+        return files.Any(file => file.State is LocalArchiveFileState.Changed or LocalArchiveFileState.Unavailable) ? GameArchiveLocalState.Problem :
+            files.Any(file => file.State == LocalArchiveFileState.Missing) ? GameArchiveLocalState.Incomplete :
+            files.Any(file => file.State is LocalArchiveFileState.Pending or LocalArchiveFileState.Stale) ? GameArchiveLocalState.Unchecked : GameArchiveLocalState.Ok;
+    }
+
+    private (string? Platform, string? Language, bool Connected, GameArchiveRow? Row)? _presentation;
+
+    internal GameArchiveRow? GameRow(GogArchiveInventoryViewModel.ImportColumnLayout columns, string? platform, string? language, bool connected, GameArchiveLocalState state)
+    {
+        if (_presentation is { } cached && cached.Platform == platform && cached.Language == language && cached.Connected == connected)
+            return cached.Row;
+        var packages = platform == null && language == null ? Packages : Packages.Where(package =>
+            (platform == null || platform == package.Platform) &&
+            (language == null || string.Equals(language, package.RawLanguage, StringComparison.OrdinalIgnoreCase))).ToArray();
+        var row = packages.Count == 0 ? null : new GameArchiveRow(Key, Product.Title,
+            Product.Title, Key.Id, columns, historical: !connected, local: this, localPackages: packages, localState: state);
+        _presentation = (platform, language, connected, row);
+        return row;
+    }
 }
 
 public sealed class LocalArchivePackageRow

@@ -62,7 +62,7 @@ public sealed partial class GogArchiveInventoryViewModel
     public OverviewFilter? CleanupFilter
     {
         get => _cleanupFilter;
-        set { if (SetProperty(ref _cleanupFilter, value)) FilterOverview(); }
+        set => SetArchiveFilter(ref _cleanupFilter, value);
     }
 
     private bool MatchesCleanupFilter(OverviewProductRow product, OverviewGenerationRow row) => CleanupFilter?.Key switch

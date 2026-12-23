@@ -8,6 +8,40 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveCleanupTests
 {
     [Fact]
+    public async Task F28B_FilterChangedDuringPublicationUsesTheLatestSelectionAndResult()
+    {
+        using var fixture = new Fixture();
+        using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        await fixture.Publish("11", "1.0", "first", platform: GogInstallPlatform.Linux);
+        var old = await fixture.Publish("22", "1.0", "second", platform: GogInstallPlatform.Linux);
+        AvaloniaTestDispatcher.EnsureStarted();
+        await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            using var vm = CreateRefreshModel(fixture, api);
+            await vm.LoadAssignments.ExecuteAsync(null);
+            vm.TitleSearch = "Game 11";
+            var next = await fixture.Publish("22", "2.0", "replacement", [old], GogInstallPlatform.Linux);
+            var interacted = false;
+            vm.PropertyChanged += (_, args) =>
+            {
+                if (interacted || args.PropertyName != nameof(vm.InstallerPresence)) return;
+                interacted = true;
+                vm.TitleSearch = "Game 22";
+            };
+            vm.ArchivePublished(await fixture.Destination("22"));
+            await DrainArchiveLoads(vm);
+            Assert.True(interacted);
+            Assert.Equal("Game 22", vm.TitleSearch);
+            var selected = Assert.Single(vm.GameArchiveRows);
+            Assert.Equal("22", selected.Key.Id);
+            Assert.Same(selected, vm.SelectedGameArchiveRow);
+            Assert.Contains(vm.SelectedInstallerSets, row => row.Key == next.GenerationId);
+            Assert.Equal(1, vm.MatchingGameArchiveProducts);
+            Assert.Empty(api.RequestPaths);
+        });
+    }
+
+    [Fact]
     public async Task PublicationAndCleanupShareOneLoadAndPreserveTheView()
     {
         using var fixture = new Fixture();
