@@ -59,7 +59,7 @@
         <WrapPanel Grid.Row="4" HorizontalAlignment="Right" ItemSpacing="8">
             <Button Content="{x:Static p:GogArchiveStrings.ReloadCatalog}" Command="{Binding ReloadCatalog}" IsVisible="{Binding !Busy}" />
             <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" IsVisible="{Binding Busy}" />
-            <Button Content="{x:Static p:GogArchiveStrings.DownloadInstaller}" Command="{Binding Queue}" />
+            <Button Content="{Binding QueueLabel}" Command="{Binding Queue}" />
         </WrapPanel>
     </Grid>
 </Window>

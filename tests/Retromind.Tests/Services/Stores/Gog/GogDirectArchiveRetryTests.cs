@@ -12,6 +12,143 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogInstallerWorkflowServiceTests
 {
     [Theory]
+    [InlineData("automatic", 1)]
+    [InlineData("automatic", 2)]
+    [InlineData("retry", 1)]
+    [InlineData("retry", 2)]
+    [InlineData("medium-missing", 1)]
+    [InlineData("cancel-before", 1)]
+    [InlineData("partial-dlcs", 2)]
+    public async Task F28G_DirectDlcArchiveUsesTheExistingBaseAndRecoversWithoutInstallingAgain(string scenario, int count)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var target = root.CreateDirectory("Library", "Games", "Game");
+        var executable = root.CreateFile("Library/Games/Game/game.x86_64", "base");
+        var item = new MediaItem("Game");
+        SetOwnedLaunch(item, target, executable, portable: true);
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Archive", KeepGogInstallers = true });
+        using var archive = new GogArchiveCleanupTests.Fixture(root: root, confirmed: settings, enableCleanup: false);
+        var baseReceipt = await archive.AdoptInPlace(productId: "123", folder: "Game", version: "1.0", installer: "base.sh", explicitBinding: true);
+        var basePackage = new GogInstallerPackage("123", GogInstallPlatform.Linux, "Game", "1.0",
+            [VerifiedInstallerFile("https://unused.invalid/base.sh", archive.PartPath(baseReceipt))]) { Language = "en", GroupId = "fixture-group" };
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = "linux";
+        item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion] = basePackage.Version;
+        item.CustomFields[CustomFieldKeyHelper.StoreInstalledInstallerSignature] = GogInstallerFingerprint.BuildSignature(basePackage);
+        item.CustomFields[CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage] = "en";
+        item.CustomFields[CustomFieldKeyHelper.StoreInstallationReceipt] = Guid.NewGuid().ToString("N");
+        var before = Assert.Single((await archive.Store.LoadAsync(settings)).Assignments);
+        var releases = new List<GogQueuedStagingRelease>();
+        var stages = new List<string>();
+        var installed = new Dictionary<string, DateTime>();
+        var retained = new List<string>();
+        var dlcs = new List<GogDlcInstallationState>();
+        for (var i = 0; i < count; i++)
+        {
+            var id = (124 + i).ToString();
+            var name = "expansion-" + id;
+            var source = CreateInstallerScript(root.CreateDirectory("fixture-" + id));
+            var renamed = Path.Combine(Path.GetDirectoryName(source)!, name + ".sh");
+            File.Move(source, renamed);
+            File.WriteAllText(renamed, File.ReadAllText(renamed).Replace("game.x86_64", name + ".dat"));
+            var package = new GogInstallerPackage(id, GogInstallPlatform.Linux, name, "1.0",
+                [VerifiedInstallerFile("https://unused.invalid/dlc.sh", renamed)])
+                { BaseProductId = "123", ProductTitle = name, Language = "en", GroupId = "dlc-group" };
+            var stage = Path.Combine(target, ".retromind-gog-installers", "dlc", id, "linux", GogInstallerArchive.GetRevision(package));
+            var handler = new DlcDownloadHandler(File.ReadAllBytes(renamed));
+            using var http = new HttpClient(handler);
+            var result = await CreateService(root.RootPath, http).RunAsync(new(item, "123", target, GogInstallPlatform.Linux,
+                package, stage, GogWindowsInstallerPreference.AutoPrefer64, false, false, false, false, true,
+                scenario == "automatic" ? settings : settings with { GogArchiveDirectory = "DetachedArchive" }), _ => { });
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.Equal(scenario != "automatic", result.ArchivePending);
+            Assert.Equal(1, handler.Requests);
+            var state = new GogDlcInstallationState { ProductId = id, Title = name, Platform = "linux", InstalledVersion = package.Version,
+                InstalledProviderSignature = GogInstallerFingerprint.BuildSignature(package), InstallationReceipt = Guid.NewGuid().ToString("N") };
+            dlcs.Add(state);
+            item.GogDlcInstallations = dlcs.ToList();
+            var output = Path.Combine(target, name + ".dat");
+            installed.Add(output, File.GetLastWriteTimeUtc(output));
+            Assert.Equal("game", File.ReadAllText(output));
+            if (!result.ArchivePending) continue;
+            var release = Assert.IsType<GogQueuedStagingRelease>(result.StagingUse!.CaptureRelease(item, "123", target,
+                StoreInstallationReceipt.ReadDlc(item, state)!.Receipt!, settings, true, true));
+            releases.Add(release with { Direct = release.Direct! with { Published = true } });
+            result.StagingUse.TransferToQueue();
+            retained.Add(result.DownloadedPackage!.EntryFilePath);
+            stages.Add(stage);
+        }
+        if (releases.Count != 0)
+        {
+            using (var queue = new DownloadQueueStore(root.GetPath("State", "downloads.json")))
+            {
+                queue.Load();
+                queue.Save([], true, pendingGogStaging: releases);
+            }
+            File.WriteAllText(root.GetPath("retry-settings.json"), JsonSerializer.Serialize(settings));
+            File.WriteAllText(root.GetPath("retry-item.json"), JsonSerializer.Serialize(item));
+            if (scenario == "medium-missing")
+            {
+                Directory.Move(archive.Archive, archive.Archive + "-detached");
+                try { await RunProbe("medium-missing"); }
+                finally { Directory.Move(archive.Archive + "-detached", archive.Archive); }
+            }
+            if (scenario == "cancel-before") await RunProbe("cancel-before");
+            if (scenario == "partial-dlcs") File.AppendAllText(retained[0], "changed");
+            await RunProbe(scenario == "partial-dlcs" ? "partial-dlcs" : count == 2 ? "multiple" : "retry");
+            if (scenario != "partial-dlcs")
+            {
+                await RunProbe("cleanup");
+                Assert.All(stages, path => Assert.False(Directory.Exists(path)));
+            }
+            else Assert.True(File.Exists(retained[0]));
+        }
+
+        var overview = await archive.Store.LoadOverviewAsync(settings);
+        Assert.Empty(overview.Issues);
+        Assert.Equal(before, overview.Manifest.Assignments.Single(entry => entry.ProductId == "123"));
+        Assert.Equal(count + 1 - (scenario == "partial-dlcs" ? 1 : 0), overview.Receipts.Count);
+        Assert.All(overview.Receipts.Where(receipt => receipt.Assignment.BaseProductId == "123"), receipt =>
+        {
+            Assert.False(receipt.Assignment.HasDirectoryScope);
+            Assert.Equal("Game", receipt.SourceDirectory);
+            Assert.Single(receipt.Assignment.BoundInstallers);
+        });
+        using (var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false))
+        using (var model = new Retromind.ViewModels.GogArchiveInventoryViewModel(api.Inventory, () => settings,
+                   () => Task.FromResult<string?>(null), _ => Task.FromResult(false), archive.Store))
+        {
+            var health = new LibraryHealthService(root.RootPath, root.GetPath("Library"));
+            var check = await health.CheckArchiveAsync(settings, default);
+            model.SetLocalArchiveCheck(check);
+            await model.LoadAssignments.ExecuteAsync(null);
+            Assert.All(model.OverviewProducts.Where(product => product.Id != "123"), product =>
+            {
+                model.SelectedOverviewProduct = product;
+                Assert.Equal(Retromind.ViewModels.GogArchiveInventoryViewModel.LocalStatusText(Retromind.ViewModels.GameArchiveLocalState.Ok), model.SelectedLocalStatus);
+            });
+        }
+        Assert.Equal(count, Directory.GetFiles(root.GetPath("installer-logs"), "retromind-install.log", SearchOption.AllDirectories).Length);
+        Assert.All(installed, file => Assert.Equal(file.Value, File.GetLastWriteTimeUtc(file.Key)));
+        Assert.Equal("base", File.ReadAllText(executable));
+
+        async Task RunProbe(string mode)
+        {
+            var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+                { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in new[] { typeof(GogInstallerWorkflowServiceTests).Assembly.Location,
+                         "--gog-direct-archive-retry-probe", root.RootPath, mode }) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start)!;
+            try
+            {
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+                Assert.True(process.ExitCode == 0, await process.StandardError.ReadToEndAsync());
+            }
+            finally { if (!process.HasExited) { process.Kill(); await process.WaitForExitAsync(); } }
+        }
+    }
+
+    [Theory]
     [InlineData(true, "retry")]
     [InlineData(false, "retry")]
     [InlineData(true, "changed")]
@@ -264,6 +401,20 @@ public sealed partial class GogInstallerWorkflowServiceTests
                 return 1;
             }
             var pendingArchives = manager.PendingDirectArchives(item.Id);
+            if (mode == "partial-dlcs")
+            {
+                Assert.Equal(2, pendingArchives.Length);
+                var partialWorkflow = CreateService(profile);
+                Task<bool> RetryComponent(GogQueuedStagingRelease component) => manager.RetryDirectGogArchiveAsync(component,
+                    (release, selection, current) => partialWorkflow.RetryDirectArchiveAsync(release, selection, release.ProductTitle!,
+                        item.Title, null, null, current, _ => throw new InvalidOperationException("No new folder expected."), default));
+                var broken = pendingArchives.Single(release => release.GameId == "124");
+                var error = await Assert.ThrowsAnyAsync<IOException>(() => RetryComponent(broken));
+                Assert.Equal(DownloadReason.GogArchiveStagingProtected, GogArchivePublication.FailureReason(error));
+                Assert.True(await RetryComponent(pendingArchives.Single(release => release.GameId == "125")));
+                Assert.Equal("124", Assert.Single(manager.PendingDirectArchives(item.Id)).GameId);
+                return 0;
+            }
             if (mode == "multiple-dlc-failure")
             {
                 Assert.Equal(2, pendingArchives.Length);
@@ -340,6 +491,13 @@ public sealed partial class GogInstallerWorkflowServiceTests
                         }
                         return mode != "declined";
                     }, cancellation.Token));
+            if (mode == "cancel-before")
+            {
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(Retry);
+                Assert.Single(manager.PendingDirectArchives(item.Id));
+                return 0;
+            }
             if (mode == "offer-cancelled")
             {
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(Retry);

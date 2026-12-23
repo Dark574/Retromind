@@ -1737,6 +1737,11 @@ using their own current handles, package receipts and approval documents.
   A missing GOG installer part may be repaired under a durable pending publication of the
   same generation while retaining the other verified files. A successful provider rollback
   can protect a predecessor from automatic GOG or itch.io retirement after a failed follow-up.
+  GOG publication compares bounded version labels only within compatible number and suffix
+  schemas. Explicit provider revisions and release-candidate numbers remain separate from
+  the version core. Ambiguous component or date formats and changed release
+  qualifiers cannot establish a replacement. A stored predecessor relationship and all
+  existing provider, consent, ownership and integrity checks still govern automatic removal.
   An unchanged itch.io manifest and removal journal reuse their reference index during a
   cleanup sweep. Actual removals retain the current lease and evidence checks.
 
@@ -1761,7 +1766,16 @@ using their own current handles, package receipts and approval documents.
   Opening and filtering the overview perform
   no recovery, installer hashing or catalogue requests. Explicit GOG cleanup review retains the
   interrupted-journal workflow. The installer picker loads the owned catalog on request and resolves
-  offers and owned DLCs for the selected family.
+  offers and owned DLCs for the selected family. A complete matching base installer can open the same
+  family selection without being queued again. The family shares one manifest snapshot for destination
+  planning and verifies the account and archive again before enqueuing the selected missing variants.
+  Newly published DLCs using an existing base directory register their own exact installer sets.
+  The pending publication records the exact source before the assignment is committed, so restarting
+  publication preserves the original base assignment and resumes the same DLC set.
+  Local packages linked to a library item keep their stable library identity. The archive view derives
+  additional source-qualified product links from explicit store identities and confirmed archive connections,
+  including manual itch.io associations, without rewriting the local manifest. The inverse lookup is
+  rebuilt when the library or relevant archive metadata changes.
   The selected committed installer can also open the local setup workflow with its original entry file.
   The archive adapter rechecks the manifest, selected receipt and all part stamps. It reads the saved
   content observation for that generation and uses the existing explicit check for a new digest pass.

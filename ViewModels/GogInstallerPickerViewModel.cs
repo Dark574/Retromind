@@ -14,7 +14,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
 {
     private static readonly TimeSpan SelectionDelay = TimeSpan.FromMilliseconds(160);
     private readonly Func<GogArchiveOfferSnapshot?, string?, CancellationToken, Task<GogArchiveOfferSnapshot?>> _load;
-    private readonly Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<QueueResult>> _queue;
+    private readonly Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, bool, CancellationToken, Task<QueueResult>> _queue;
     internal sealed record QueueResult(int Added, int Present = 0, int Pending = 0, bool Cancelled = false);
     private readonly Func<GogArchiveOfferSnapshot, CancellationToken, Task<bool>> _isCurrent;
     private readonly Dictionary<string, GogArchiveOfferSnapshot> _loadedOffers = new(StringComparer.Ordinal);
@@ -37,11 +37,11 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         Func<GogArchiveOfferSnapshot?, string?, CancellationToken, Task<GogArchiveOfferSnapshot?>> load,
         Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<int>> queue,
         Func<GogArchiveOfferSnapshot, CancellationToken, Task<bool>> isCurrent)
-        : this(load, async (snapshot, plan, ct) => new QueueResult(await queue(snapshot, plan, ct)), isCurrent) { }
+        : this(load, async (snapshot, plan, _, ct) => new QueueResult(await queue(snapshot, plan, ct)), isCurrent) { }
 
     internal GogInstallerPickerViewModel(
         Func<GogArchiveOfferSnapshot?, string?, CancellationToken, Task<GogArchiveOfferSnapshot?>> load,
-        Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<QueueResult>> queue,
+        Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, bool, CancellationToken, Task<QueueResult>> queue,
         Func<GogArchiveOfferSnapshot, CancellationToken, Task<bool>> isCurrent)
     {
         _load = load;
@@ -122,6 +122,8 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
     }
 
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
+    public string QueueLabel => SelectedDownload is { } plan && IsPresent(plan)
+        ? GogArchiveStrings.Get("Family.ChooseDlc", "Choose DLCs…") : GogArchiveStrings.DownloadInstaller;
     public IReadOnlyList<ProductOption> Products { get => _products; private set => SetProperty(ref _products, value); }
     public string ProductCount => string.Format(GogArchiveStrings.Get("Picker.ProductCount", "{0:N0} of {1:N0} products"),
         Products.Count, _catalog?.Comparison.AccountProducts.Count ?? 0);
@@ -305,7 +307,9 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         var source = _catalog?.Comparison.AccountProducts ?? [];
         var byId = source.ToDictionary(product => product.Id, StringComparer.Ordinal);
         var words = Search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var products = source.Where(product => !HideArchivedGames || !CanHide(product, _catalog))
+        var familiesWithMissingDlc = HideArchivedGames ? source.Where(product => product.BaseProductId != null && !_presence.AllComplete(product.Id))
+            .Select(product => product.BaseProductId!).ToHashSet(StringComparer.Ordinal) : null;
+        var products = source.Where(product => !HideArchivedGames || familiesWithMissingDlc!.Contains(product.Id) || !CanHide(product, _catalog))
             .Select(product => new GogArchiveInventoryViewModel.ImportProductOption(product,
                 byId.GetValueOrDefault(product.BaseProductId ?? string.Empty), false, true))
             .Where(item => words.All(word => item.SearchText.Contains(word, StringComparison.CurrentCultureIgnoreCase)))
@@ -370,9 +374,13 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
 
     private static string StatusLabel(GogArchivePresenceState state) => GogArchiveStrings.Get("Presence." + state, state.ToString());
 
+    private bool IsPresent(GogArchiveUpdatePlan plan) => _offers is { } offers &&
+        _presence.Matches(offers.Overview) && _presence.HasCompleteOffer(plan);
+
     private GogArchiveUpdatePlan? SelectedDownload =>
         SelectedVariant is { Plan: { } plan, IsObsolete: false } &&
-            (_offers is not { } offers || !_presence.Matches(offers.Overview) || !_presence.HasCompleteOffer(plan)) ? plan : null;
+        (!IsPresent(plan) || plan.BaseProductId == null &&
+            _offers?.Comparison.AccountProducts.Any(product => product.BaseProductId == plan.ProductId) == true) ? plan : null;
 
     private async Task QueueAsync(CancellationToken ct)
     {
@@ -381,7 +389,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
             return;
         try
         {
-            var result = await _queue(offers, plan, ct);
+            var result = await _queue(offers, plan, IsPresent(plan), ct);
             ct.ThrowIfCancellationRequested();
             if (result.Cancelled) return;
             Status = result.Added == 0 && result.Present == 0 && result.Pending == 0
@@ -396,6 +404,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(Busy));
         OnPropertyChanged(nameof(IsQueueing));
+        OnPropertyChanged(nameof(QueueLabel));
         ReloadCatalog.NotifyCanExecuteChanged();
         Queue.NotifyCanExecuteChanged();
         Cancel.NotifyCanExecuteChanged();

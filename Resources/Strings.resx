@@ -5961,7 +5961,19 @@ The files and existing assignments remain in place.</value>
 Remaining download size: {4}</value>
   </data>
   <data name="GogArchive.Family.UnverifiedDlc" xml:space="preserve">
-    <value>{0} DLCs could not be verified and their download sizes are unknown.</value>
+    <value>Verification and download sizes are unavailable for {0} DLC offers.</value>
+  </data>
+  <data name="GogArchive.Family.ChooseDlc" xml:space="preserve">
+    <value>Choose DLCs…</value>
+  </data>
+  <data name="GogArchive.Family.AllDlcOnly" xml:space="preserve">
+    <value>All DLCs</value>
+  </data>
+  <data name="GogArchive.Family.SelectedDlcOnly" xml:space="preserve">
+    <value>Select individual DLCs…</value>
+  </data>
+  <data name="GogArchive.Family.NoDlc" xml:space="preserve">
+    <value>No additional matching DLC installers are available.</value>
   </data>
   <data name="GogArchive.Family.BaseOnly" xml:space="preserve">
     <value>Base game only</value>

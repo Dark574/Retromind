@@ -1,8 +1,8 @@
 using System;
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.Services.LocalArchive;
 
@@ -40,9 +40,7 @@ internal sealed record LocalArchiveGameLink
                 if (archive is null || archive == Guid.Empty || !GogInstallService.IsArchiveProductId(id)) return null;
                 break;
             case LocalArchiveGameKind.Itch:
-                if (archive is null || archive == Guid.Empty ||
-                    !long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0 ||
-                    id != number.ToString(CultureInfo.InvariantCulture)) return null;
+                if (archive is null || archive == Guid.Empty || !ItchArchiveMetadata.IsProductKey(id)) return null;
                 break;
             case LocalArchiveGameKind.Local:
                 if (archive is null || archive == Guid.Empty || !Guid.TryParseExact(id, "N", out var product) ||

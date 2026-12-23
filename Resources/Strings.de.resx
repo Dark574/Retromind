@@ -5963,7 +5963,19 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
 Verbleibende Downloadgröße: {4}</value>
   </data>
   <data name="GogArchive.Family.UnverifiedDlc" xml:space="preserve">
-    <value>{0} DLCs konnten nicht verifiziert werden, ihre Downloadgrößen sind unbekannt.</value>
+    <value>Für {0} DLC-Angebote fehlen verifizierbare Daten und Downloadgrößen.</value>
+  </data>
+  <data name="GogArchive.Family.ChooseDlc" xml:space="preserve">
+    <value>DLCs auswählen …</value>
+  </data>
+  <data name="GogArchive.Family.AllDlcOnly" xml:space="preserve">
+    <value>Alle DLCs</value>
+  </data>
+  <data name="GogArchive.Family.SelectedDlcOnly" xml:space="preserve">
+    <value>Einzelne DLCs auswählen …</value>
+  </data>
+  <data name="GogArchive.Family.NoDlc" xml:space="preserve">
+    <value>Es sind keine weiteren passenden DLC-Installer verfügbar.</value>
   </data>
   <data name="GogArchive.Family.BaseOnly" xml:space="preserve">
     <value>Nur Hauptspiel</value>

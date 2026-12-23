@@ -15,6 +15,69 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveCleanupTests
 {
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task F28G_DlcUsesTheExistingSetScopedBaseDirectory(bool setScoped, bool collision)
+    {
+        using var fixture = new Fixture();
+        var main = await fixture.AdoptInPlace(explicitBinding: setScoped);
+        var original = Assert.Single((await fixture.Store.LoadAsync(fixture.Settings)).Assignments);
+        var foreign = fixture.Root.CreateFile("Archive/" + original.RelativePath + (collision ? "/expansion.sh" : "/foreign.sh"), "unrelated");
+        var product = new GogArchiveProduct("22", "Expansion", original.ProductId);
+        var plan = await fixture.Store.PlanDirectoryAsync(fixture.Settings, product, implicitDestination: true);
+        Assert.Equal(new GogArchiveDirectoryPlan(GogArchiveDirectoryPlanKind.BaseProduct, original.RelativePath), plan);
+
+        var dlc = await fixture.Publish(product.Id, "1.0", "expansion", platform: GogInstallPlatform.Linux,
+            parent: original.ProductId, installerFileName: "expansion.sh");
+        var overview = await fixture.Store.LoadOverviewAsync(fixture.Settings);
+        Assert.Equal(original, overview.Manifest.Assignments.Single(a => a.ProductId == original.ProductId));
+        var assignment = overview.Manifest.Assignments.Single(a => a.ProductId == product.Id);
+        Assert.False(assignment.HasDirectoryScope);
+        Assert.Equal(new GogArchiveInstallerReference(dlc.SourceDirectory, "expansion.sh"), Assert.Single(assignment.BoundInstallers));
+        Assert.Equal(!collision, original.RelativePath == dlc.SourceDirectory);
+        Assert.Equal("unrelated", File.ReadAllText(foreign));
+        Assert.Equal("original", File.ReadAllText(fixture.PartPath(main)));
+        Assert.Empty(overview.Issues);
+        Assert.Equal(2, overview.Receipts.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F28G_FirstDlcPublicationResumesTheExactSetAfterInterruption(bool afterRegistration)
+    {
+        using var fixture = new Fixture();
+        await fixture.AdoptInPlace(explicitBinding: true);
+        var original = Assert.Single((await fixture.Store.LoadAsync(fixture.Settings)).Assignments);
+        var interrupted = new GogArchiveManifestStore((step, target) =>
+        {
+            if (!afterRegistration && step == GogArchiveManifestCheckpoint.BeforeRename && target == GogArchiveManifest.FileName)
+                throw new IOException("Interrupted before the new explicit assignment.");
+        });
+        await Assert.ThrowsAsync<IOException>(() => fixture.Publish("22", "1.0", "expansion", platform: GogInstallPlatform.Linux,
+            parent: original.ProductId, installerFileName: "expansion.sh", publisher: interrupted,
+            publicationCheckpoint: (step, _) =>
+            {
+                if (afterRegistration && step == GogArchivePublicationStep.PartPublished)
+                    throw new IOException("Interrupted after publishing the first part.");
+            }));
+        var existing = await fixture.Store.LoadOverviewAsync(fixture.Settings);
+        Assert.Equal(afterRegistration, existing.Manifest.Assignments.Any(entry => entry.ProductId == "22"));
+        var intent = Assert.Single(existing.Issues).Pending!;
+        Assert.False(intent.Assignment.HasDirectoryScope);
+        var result = await fixture.Publish("22", "1.0", "expansion", platform: GogInstallPlatform.Linux,
+            parent: original.ProductId, installerFileName: "expansion.sh", publisher: new GogArchiveManifestStore());
+        Assert.Equal(intent.GenerationId, result.GenerationId);
+        Assert.Equal(original.RelativePath, result.SourceDirectory);
+        var final = await fixture.Store.LoadOverviewAsync(fixture.Settings);
+        Assert.Empty(final.Issues);
+        Assert.Equal(2, final.Receipts.Count);
+        Assert.Equal(original, final.Manifest.Assignments.Single(entry => entry.ProductId == original.ProductId));
+        Assert.Equal(intent.Assignment, final.Manifest.Assignments.Single(entry => entry.ProductId == "22"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task F28F_GogRollbackObservationProtectsDeferredPredecessor(bool subsequentFailure)
@@ -285,7 +348,7 @@ public sealed partial class GogArchiveCleanupTests
         foreach (var part in json["files"]!.AsArray()) part!["fileIdentity"]!["mode"] = null;
     });
 
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         internal TemporaryDirectory Root { get; }
         internal GogArchiveManifestStore Store { get; }
@@ -330,6 +393,15 @@ public sealed partial class GogArchiveCleanupTests
             bool historicalReceipt = false)
         {
             var target = await Destination(id, parent);
+            if (legacyLayout && parent != null)
+            {
+                // Historical releases used a directory-wide DLC assignment. Recreate
+                // that manifest explicitly before converting the receipt to the old layout.
+                var before = await Store.LoadAsync(Settings);
+                if (before.Assignments.All(entry => entry.ProductId != id))
+                    Assert.Equal(GogArchiveManifestWriteStatus.Saved, (await Store.SaveAsync(Settings, before,
+                        new(id, target.Product.Title, target.RelativePath, parent))).Status);
+            }
             var entry = installerFileName ?? (platform == GogInstallPlatform.Windows ? "setup.exe" : "setup.sh");
             var parts = new List<(string Name, string Data)> { (entry, contents) };
             if (platform == GogInstallPlatform.Windows)
@@ -363,7 +435,8 @@ public sealed partial class GogArchiveCleanupTests
 
         internal async Task<GogArchivePackageReceipt> AdoptInPlace(string? subdirectory = null, string version = "old",
             string productId = "11", string title = "Game 11", string folder = "My custom game",
-            string installer = "setup.sh", bool explicitBinding = false)
+            string installer = "setup.sh", bool explicitBinding = false, GogInstallPlatform platform = GogInstallPlatform.Linux,
+            string group = "fixture-group")
         {
             var source = subdirectory == null ? folder : folder + "/" + subdirectory;
             var local = Root.CreateFile("Archive/" + source + "/" + installer, "original");
@@ -375,7 +448,7 @@ public sealed partial class GogArchiveCleanupTests
             using var dir = new LinuxFileSystemHelper.DirectoryHandle(directory, LinuxFileSystemHelper.ReadEntryIdentity(directory)!.Value);
             var bytes = File.ReadAllBytes(local);
             var metadata = new GogArchiveFileMetadata(null, installer, bytes.Length, Convert.ToHexString(MD5.HashData(bytes)));
-            var variant = new GogArchiveVariant(GogInstallPlatform.Linux, "en", "fixture-group", version, [metadata]);
+            var variant = new GogArchiveVariant(platform, "en", group, version, [metadata]);
             var package = new GogArchivePackageResult(new(productId, title, null), variant, GogArchiveEvidence.Current,
                 [new(installer, GogArchivePartStatus.Verified, Convert.ToHexString(SHA256.HashData(bytes)), dir.ObserveFile(installer))],
                 CheckedAt: DateTimeOffset.UtcNow);

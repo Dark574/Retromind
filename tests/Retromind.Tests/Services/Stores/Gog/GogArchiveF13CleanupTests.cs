@@ -6,6 +6,79 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveCleanupTests
 {
     [Theory]
+    [InlineData("dno_1.0.223_r", "dno_1.0.225_r", true)]
+    [InlineData("dno_1.0.225_r", "dno_1.0.223_r", false)]
+    [InlineData("game_1.9_release", "game_1.10_release", true)]
+    [InlineData("game_1.9_release", "game_1.9_release", false)]
+    [InlineData("game_1.9_release", "game_1.10_beta", false)]
+    [InlineData("game_1.9_release", "other_1.10_release", false)]
+    [InlineData("game_1.9_build_2", "game_1.10_build_3", false)]
+    [InlineData("game_1.9_release", "game_1.2147483648_release", false)]
+    [InlineData("game_1.9_release", "game_1..10_release", false)]
+    public async Task F28G_StableAffixesAllowOnlyUnambiguousVersionOrder(string previousVersion, string newVersion, bool ordered)
+    {
+        using var fixture = new Fixture();
+        var old = await fixture.Publish("11", previousVersion, "previous");
+        var next = await fixture.Publish("11", newVersion, "replacement", [old]);
+        Assert.Equal(ordered, next.Replacement?.Operation != null);
+        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
+        Assert.Equal(!ordered, File.Exists(fixture.PartPath(old)));
+        Assert.True(File.Exists(fixture.PartPath(next)));
+    }
+
+    [Theory]
+    [InlineData("forward")]
+    [InlineData("rollback")]
+    [InlineData("unverified")]
+    [InlineData("no-consent")]
+    public async Task F28G_ProviderOfferAndPublicationRequireBothVersionOrderAndConsent(string scenario)
+    {
+        using var fixture = new Fixture(enableCleanup: scenario != "no-consent", recordChecks: true);
+        var old = await fixture.Publish("11", "dno_1.0.225_r", "original", installerFileName: "setup-old.exe");
+        var version = scenario == "rollback" ? "dno_1.0.223_r" : "dno_1.0.227_r";
+        using var api = new GogArchiveInventoryTests.Fixture(["11"], ["11"], checkStore: fixture.Checks);
+        api.AddProduct("11", "Game 11", [], api.Group("windows", "en", "fixture-group", version,
+            api.Part("setup-new.exe", "replacement", checksum: scenario != "unverified"),
+            api.Part("setup-new-1.bin", "part replacement")));
+        await api.SignInAsync();
+        var overview = await fixture.Store.LoadOverviewAsync(fixture.Settings);
+        var comparison = await api.Inventory.CompareArchiveAsync(fixture.Store, fixture.Settings, overview, "11", onlySelected: true);
+        var variant = Assert.Single(comparison.Variants);
+        if (scenario == "unverified")
+        {
+            Assert.Null(variant.Plan);
+            await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
+            Assert.True(File.Exists(fixture.PartPath(old)));
+            return;
+        }
+        Assert.Equal(GogArchivePredecessor.From(old), variant.Plan!.Predecessor);
+        var prepared = Assert.Single(await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, fixture.Store,
+            new(fixture.Settings, overview, comparison), [variant.Plan], default));
+        var next = await fixture.Publish("11", version, "replacement", installerFileName: "setup-new.exe", orderOverride: prepared.Download);
+        Assert.Equal(scenario == "forward", next.Replacement?.Operation != null);
+        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
+        Assert.Equal(scenario != "forward", File.Exists(fixture.PartPath(old)));
+        Assert.True(File.Exists(fixture.PartPath(next)));
+    }
+
+    [Fact]
+    public async Task F28G_PreexistingOrderedPairDoesNotCreateRetroactiveCleanupAuthority()
+    {
+        using var fixture = new Fixture();
+        var old = await fixture.Publish("11", "dno_1.0.223_r", "original");
+        var current = await fixture.Publish("11", "dno_1.0.225_r", "replacement");
+        // The earlier comparator published this pair without an edge.
+        EditReceipt(fixture, current, json => json.AsObject().Remove("replacement"));
+        var review = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
+        Assert.Equal(GogArchiveCleanupReason.UnlinkedReplacement, Find(review, old).Reason);
+        Assert.False(Find(review, old).IsCandidate);
+        await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true);
+        Assert.True(File.Exists(fixture.PartPath(old)));
+        Assert.True(File.Exists(fixture.PartPath(current)));
+        Assert.Null((await fixture.Store.LoadOverviewAsync(fixture.Settings)).Receipts.Single(receipt => receipt.GenerationId == current.GenerationId).Replacement);
+    }
+
+    [Theory]
     [InlineData("5.44c+1.6ee", false)]
     [InlineData("5.45c+1.6ee", true)]
     public async Task F13_RealRtcwFamilyRequiresOrderedReplacementWithoutInstallation(string newVersion, bool ordered)

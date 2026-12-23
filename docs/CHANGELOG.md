@@ -115,6 +115,10 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Automatically archive newly installed GOG DLCs beside an already assigned base game, including assignments limited to individual installer sets. Retry retained DLC installers without downloading or installing them again.
+- Recognize ordered GOG version numbers with matching textual prefixes and suffixes, including explicit GOG revisions and release-candidate sequences. Protect installers when version formats, release channels or date-like labels make the order ambiguous. Existing installer pairs without a proven replacement relationship remain protected.
+- Show local patches and other additional packages at the archive product when their linked library game is subsequently connected to GOG or itch.io. The original library link remains intact when changing or removing the store connection.
+- Choose multiple DLC installers for an already fully archived GOG base game, with the remaining download size and existing or queued installers taken into account.
 - Keep an older GOG or itch.io installer when a later successful provider check offers it again, including after a failed follow-up check. Retain the last usable itch.io metadata backup if the archive manifest disappears.
 - Resume verified external copies into the local archive even when an already copied original changes. Preserve remaining copies during interrupted imports, and reject imports exceeding the archive's capacity before moving provider files.
 - Repair incomplete GOG installer sets with an explicit download, reusing verified remaining parts and preserving changed or unrelated files. Report provider errors and cancellation when retrying direct-install archives.

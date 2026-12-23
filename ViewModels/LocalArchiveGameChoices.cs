@@ -8,19 +8,22 @@ using Retromind.Resources;
 using Retromind.Services.Downloads;
 using Retromind.Services.LocalArchive;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.ViewModels;
 
 public sealed class LocalArchiveGameChoice
 {
-    internal LocalArchiveGameChoice(LocalArchiveGameLink link, string title, string details)
+    internal LocalArchiveGameChoice(LocalArchiveGameLink link, string title, string details, GameArchiveProductKey? archiveProduct = null)
     {
         Link = link;
         Title = title;
         Details = details;
+        ArchiveProduct = archiveProduct;
     }
 
     internal LocalArchiveGameLink Link { get; }
+    internal GameArchiveProductKey? ArchiveProduct { get; }
     public string Title { get; }
     public string Details { get; }
     public string Label => Title + " · " + Details;
@@ -37,11 +40,12 @@ internal static class LocalArchiveGameChoices
         _ => LocalArchiveStrings.Get("LinkInvalid")
     };
 
-    internal static LocalArchiveGameChoice? Create(LocalArchiveGameKind kind, Guid? archive, string id, string title, string detail)
+    internal static LocalArchiveGameChoice? Create(LocalArchiveGameKind kind, Guid? archive, string id, string title, string detail,
+        GameArchiveProductKey? archiveProduct = null)
     {
         var hint = title.Length > 256 ? title[..256] : title;
         var link = LocalArchiveGameLink.TryCreate(kind, archive, id, LocalArchiveManifest.IsLabel(hint, 256) ? hint : null);
-        return link == null ? null : new(link, title, string.IsNullOrWhiteSpace(detail) ? Source(kind) : Source(kind) + " · " + detail);
+        return link == null ? null : new(link, title, string.IsNullOrWhiteSpace(detail) ? Source(kind) : Source(kind) + " · " + detail, archiveProduct);
     }
 
     internal static IEnumerable<LocalArchiveGameChoice> Local(LocalArchiveManifest? manifest) =>
@@ -68,11 +72,21 @@ internal static class LocalArchiveGameChoices
                 var provider = StoreProviderBadgeHelper.GetBadgeText(item);
                 var path = item.GetPrimaryFile()?.Path;
                 var detail = string.Join(" · ", new[] { provider, category, path }.Where(value => !string.IsNullOrWhiteSpace(value)));
-                if (Create(LocalArchiveGameKind.Library, null, item.Id, item.Title, detail) is { } choice)
+                if (Create(LocalArchiveGameKind.Library, null, item.Id, item.Title, detail, StoreArchiveProduct(item)) is { } choice)
                     candidates.Add(choice);
             }
             foreach (var child in node.Children) Visit(child, category);
         }
+    }
+
+    private static GameArchiveProductKey? StoreArchiveProduct(MediaItem item)
+    {
+        if (DesktopItchWorkflow.ProductKey(item) is { } itch && ItchArchiveMetadata.IsProductKey(itch))
+            return new(GameArchiveSource.Itch, itch);
+        if (StoreGameIdentityHelper.TryGetIdentity(item, out var provider, out var product) &&
+            string.Equals(provider, StoreProviderIds.Gog, StringComparison.OrdinalIgnoreCase) && GogInstallService.IsArchiveProductId(product))
+            return new(GameArchiveSource.Gog, product);
+        return null;
     }
 
     internal static string Describe(LocalArchiveGameLink? link, IReadOnlyDictionary<LocalArchiveGameKey, LocalArchiveGameChoice>? choices)
@@ -90,15 +104,16 @@ internal static class LocalArchiveGameChoices
     {
         var keys = new HashSet<LocalArchiveGameKey>();
         Add(LocalArchiveGameKind.Library, null, item.Id);
-        if (StoreGameIdentityHelper.TryGetIdentity(item, out var provider, out var product))
+        if (StoreArchiveProduct(item) is { } product)
         {
-            if (string.Equals(provider, StoreProviderIds.Gog, StringComparison.OrdinalIgnoreCase) &&
+            if (product.Source == GameArchiveSource.Gog &&
                 GogArchiveVolume.TryReadConfirmedIdentity(settings, out var token, out _) && Guid.TryParseExact(token, "N", out var archive))
-                Add(LocalArchiveGameKind.Gog, archive, product);
-            if (string.Equals(provider, StoreProviderIds.Itch, StringComparison.OrdinalIgnoreCase))
-                Add(LocalArchiveGameKind.Itch, settings.ItchArchiveIdentity, product);
+                Add(LocalArchiveGameKind.Gog, archive, product.Id);
+            if (product.Source == GameArchiveSource.Itch)
+                Add(LocalArchiveGameKind.Itch, settings.ItchArchiveIdentity, product.Id);
         }
-        else if (StoreInstallationReceipt.ReadLocalArchive(item) is { Store: DownloadStore.Gog } installed &&
+        else if (!StoreGameIdentityHelper.TryGetIdentity(item, out _, out _) &&
+            StoreInstallationReceipt.ReadLocalArchive(item) is { Store: DownloadStore.Gog } installed &&
             GogArchiveVolume.TryReadConfirmedIdentity(settings, out var token, out _) && Guid.TryParseExact(token, "N", out var archive))
             Add(LocalArchiveGameKind.Gog, archive, installed.StoreGameId);
         if (item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveProduct) is { } local &&

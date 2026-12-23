@@ -18,8 +18,52 @@ internal sealed record GogManualArchiveChoice(GogArchivePlannedDownload Planned,
     internal bool NeedsQueue => !Present && !Pending;
 }
 
+internal sealed record GogManualArchiveFamily(GogArchiveOfferSnapshot Snapshot, GogManualArchiveChoice Main,
+    GogManualArchiveChoice[] Dlcs, int UnavailableDlc);
+
 internal static class GogArchiveDownloadPlanning
 {
+    internal static async Task<GogManualArchiveFamily?> PrepareManualFamilyAsync(GogArchiveInventory inventory,
+        GogArchiveManifestStore store, GogArchiveOfferSnapshot snapshot, GogArchiveUpdatePlan plan,
+        bool dlcOnly, Func<GogArchiveDownload, bool> isPending, CancellationToken ct)
+    {
+        var plans = new List<GogArchiveUpdatePlan> { plan };
+        var unavailableDlc = 0;
+        if (plan.BaseProductId == null && snapshot.Comparison.AccountProducts.Any(product => product.BaseProductId == plan.ProductId))
+        {
+            var comparison = await inventory.CompareArchiveAsync(store, snapshot.Settings, snapshot.Overview,
+                plan.ProductId, ct: ct, onlySelected: true, knownCatalog: snapshot.Comparison.AccountProducts,
+                includeCurrentDownload: true, selectedFamily: (plan.Offer.Platform, plan.Offer.Language)).ConfigureAwait(false);
+            if (!ReferenceEquals(snapshot.Comparison.AccountGeneration, comparison.AccountGeneration) ||
+                comparison.Status is not (GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial))
+                return null;
+            var basePlan = comparison.Variants.Select(row => row.Plan).FirstOrDefault(candidate => candidate != null &&
+                candidate.ProductId == plan.ProductId && GogArchiveOfferBasis.Revision(candidate.ProductId, candidate.Offer) ==
+                GogArchiveOfferBasis.Revision(plan.ProductId, plan.Offer));
+            if (basePlan == null) return null;
+            plans = [basePlan, .. comparison.Variants.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>()
+                .Where(candidate => candidate.BaseProductId == plan.ProductId)];
+            var children = comparison.AccountProducts.Where(product => product.BaseProductId == plan.ProductId)
+                .Select(product => product.Id).ToHashSet(StringComparer.Ordinal);
+            unavailableDlc = comparison.Variants.Where(row => children.Contains(row.ProductId) &&
+                row.Plan == null && row.Problem?.IsFailure == true).Select(row => row.ProductId).Distinct().Count();
+            snapshot = snapshot with { Comparison = comparison };
+        }
+        var prepared = await PrepareAsync(inventory, store, snapshot, plans, ct).ConfigureAwait(false);
+        if (!prepared.Any(candidate => candidate.Download.Product.Id == plan.ProductId)) return null;
+        var offerByProduct = plans.ToDictionary(candidate => candidate.ProductId);
+        var products = prepared.Select(candidate => candidate.Download.Product.Id).ToHashSet(StringComparer.Ordinal);
+        var presence = await Task.Run(() => store.ReadSelectedPresence(snapshot.Settings, snapshot.Overview, products, ct), ct).ConfigureAwait(false);
+        if (!presence.Available) return null;
+        var choices = prepared.Select(candidate => DescribeManualDownload(candidate, offerByProduct[candidate.Download.Product.Id], presence,
+            isPending(candidate.Download))).ToArray();
+        var main = choices.Single(candidate => candidate.Download.Product.Id == plan.ProductId);
+        if (dlcOnly && !main.Present) return null;
+        var dlcs = choices.Where(candidate => candidate != main).OrderBy(candidate => candidate.Download.Product.Title,
+            StringComparer.CurrentCultureIgnoreCase).ToArray();
+        return new(snapshot, main, dlcs, unavailableDlc);
+    }
+
     internal static async Task<IReadOnlyList<GogArchivePlannedDownload>> PrepareAsync(
         GogArchiveInventory inventory, GogArchiveManifestStore store, GogArchiveOfferSnapshot snapshot,
         IEnumerable<GogArchiveUpdatePlan> selected, CancellationToken ct, bool updateOnly = false)
@@ -32,28 +76,32 @@ internal static class GogArchiveDownloadPlanning
         var products = comparison.AccountProducts.ToDictionary(product => product.Id, StringComparer.Ordinal);
         var target = GogArchiveTarget.Capture(settings);
         var result = new List<GogArchivePlannedDownload>();
-        var plans = selected.ToArray();
-        foreach (var plan in plans)
+        var plans = selected.Where(plan => plan.Offer.GroupId is { Length: > 0 } &&
+            plan.ArchiveId == overview.Manifest.ArchiveId && products.TryGetValue(plan.ProductId, out var product) &&
+            plan.BaseProductId == product.BaseProductId && (!updateOnly || plan.Kind == GogArchivePlanKind.ReplaceDifferentPackage))
+            .Select(plan => (Plan: plan, Product: products[plan.ProductId],
+                Parent: plan.BaseProductId == null ? null : products.GetValueOrDefault(plan.BaseProductId))).ToArray();
+        if (plans.Length == 0) return result;
+        var directories = await store.PlanDirectoriesAsync(settings, overview.Manifest,
+            plans.Select(entry => (entry.Product, entry.Parent)), ct).ConfigureAwait(false);
+        var archivedProducts = overview.Receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Provider)
+            .Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+        foreach (var (plan, product, parent) in plans)
         {
             ct.ThrowIfCancellationRequested();
-            if (plan.Offer.GroupId is not { Length: > 0 } group ||
-                plan.ArchiveId != overview.Manifest.ArchiveId || !products.TryGetValue(plan.ProductId, out var product) ||
-                plan.BaseProductId != product.BaseProductId || updateOnly && plan.Kind != GogArchivePlanKind.ReplaceDifferentPackage)
-                continue;
-            var parent = plan.BaseProductId == null ? null : products.GetValueOrDefault(plan.BaseProductId);
-            var directory = await store.PlanDirectoryAsync(settings, product, parent, ct).ConfigureAwait(false);
-            if (directory.RelativePath is not { } path || plan.RelativeDirectory != null && plan.RelativeDirectory != path)
+            if (!directories.TryGetValue(product.Id, out var directory) || directory.RelativePath is not { } path ||
+                plan.RelativeDirectory != null && plan.RelativeDirectory != path)
                 continue;
 
             var offer = plan.Offer;
+            var group = offer.GroupId!;
             var revision = GogArchivePackageReceipt.CurrentRevision(product.Id, new(offer.Platform, offer.Language,
                 group, offer.VersionLabel, offer.Files.Select(part => new GogArchiveFileMetadata(null, part.Name, part.Size, part.Md5)).ToArray()));
             var reason = plan.Kind == GogArchivePlanKind.ReplaceDifferentPackage
                 ? GogArchiveDownloadReason.UpdateVariant :
                 plan.GenerationIds.Length != 0 ? GogArchiveDownloadReason.ArchiveOffer :
                 plan.RelativeDirectory == null ? GogArchiveDownloadReason.FirstArchive :
-                overview.Receipts.Any(receipt => receipt.Assignment.ProductId == product.Id &&
-                    receipt.Evidence == GogArchiveReceiptEvidence.Provider) ? GogArchiveDownloadReason.AdditionalVariant :
+                archivedProducts.Contains(product.Id) ? GogArchiveDownloadReason.AdditionalVariant :
                     GogArchiveDownloadReason.ArchiveOffer;
             var job = new GogArchiveDownload(target, account, product, parent, path, offer.Platform, offer.Language,
                 group, revision, plan.GenerationIds, reason,

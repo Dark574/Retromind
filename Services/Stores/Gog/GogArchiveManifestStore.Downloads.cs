@@ -247,7 +247,11 @@ internal sealed partial class GogArchiveManifestStore
             throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
         }
 
-        var assignment = snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == package.GameId) ??
+        var existingAssignment = snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == package.GameId);
+        var sharedParent = existingAssignment == null && plan.Kind == GogArchiveDirectoryPlanKind.BaseProduct
+            ? snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == destination.Product.BaseProductId)
+            : null;
+        var assignment = existingAssignment ??
             new GogArchiveAssignment(package.GameId, destination.Product.Title, target, destination.Product.BaseProductId);
         var receipts = new List<GogArchivePackageReceipt>();
         var issues = new List<GogArchiveReceiptIssue>();
@@ -263,7 +267,10 @@ internal sealed partial class GogArchiveManifestStore
             ? CreateNewDirectory()
             : archive.OpenDirectory(assignment.RelativePath) ??
                 throw new IOException("The registered GOG archive directory is missing.");
-        if (!snapshot.Assignments.Any(entry => entry.ProductId == assignment.ProductId))
+        if (existingAssignment == null && sharedParent == null)
+            RegisterAssignment();
+
+        void RegisterAssignment(Action? verifyPublication = null)
         {
             var entries = snapshot.Assignments.Append(assignment);
             if (plan.Kind == GogArchiveDirectoryPlanKind.New && destination.BaseProduct is { } parent &&
@@ -275,6 +282,7 @@ internal sealed partial class GogArchiveManifestStore
                     RequireCurrent();
                     if (archive.FindDirectory(assignment.RelativePath) != directory.Identity)
                         throw new IOException("The GOG archive directory changed during registration.");
+                    verifyPublication?.Invoke();
                 });
             snapshot = Read(archive);
         }
@@ -308,6 +316,20 @@ internal sealed partial class GogArchiveManifestStore
         var selected = prior ?? pendingReceipt;
         var source = selected?.SourceDirectory ?? SelectPublicationDirectory(snapshot, assignment, directory,
             package, payload.Revision, storedNames, receipts, pendingReceipts);
+        if (sharedParent != null)
+        {
+            // The base assignment proves the shared destination but does not
+            // grant ownership of the entire directory to a newly discovered DLC.
+            var reference = new GogArchiveInstallerReference(source, primary);
+            if (prior != null || pendingReceipt != null && (pendingReceipt.Assignment.HasDirectoryScope ||
+                    !pendingReceipt.Assignment.BoundInstallers.SequenceEqual([reference])))
+                throw new GogArchiveOfferChanged();
+            assignment = pendingReceipt?.Assignment ?? assignment with { InstallerSets = [reference] };
+            var proposed = snapshot.Assignments.Add(assignment);
+            if (!IncludesInstaller(proposed, assignment, source, names) ||
+                JsonSerializer.SerializeToUtf8Bytes(WithAssignments(snapshot, archive.Id, proposed), JsonOptions).Length > MaxManifestBytes)
+                throw new GogArchivePublicationDeferred(DownloadReason.ArchiveAssignmentRequired);
+        }
         var layout = selected?.Layout ?? (source == assignment.RelativePath
             ? GogArchivePublicationLayout.Flat : GogArchivePublicationLayout.SeparateDirectory);
         var allowHistoricalMountChange = selected != null && archive.Directory.ReadExtFileSystemBinding() != null;
@@ -332,13 +354,17 @@ internal sealed partial class GogArchiveManifestStore
         var pendingStamp = pendingReceipt == null ? null : directory.ObserveFile(pendingReceipt.FileName);
         if (pendingReceipt != null)
         {
-            if (pendingStamp == null || !freshPublication &&
+            if (pendingStamp == null || (!freshPublication || sharedParent != null) &&
                 !SamePendingReceipt(ReadPackage(archive, directory, assignment.RelativePath, pendingReceipt.FileName).Receipt, pendingReceipt))
                 throw new GogArchiveOfferChanged();
             // The previous run may have renamed the receipt without syncing its parent.
             if (!freshPublication)
                 SynchronizeExistingMetadata(directory, pendingReceipt.FileName, pendingStamp.Value, verifyLocation: RequirePending);
             RequirePending();
+            // Save the explicit assignment only once its exact publication intent is durable.
+            // A restart before registration can recover the same reference from that intent.
+            if (sharedParent != null)
+                RegisterAssignment(RequirePending);
             PublishParts(pendingReceipt);
         }
 
@@ -521,7 +547,8 @@ internal sealed partial class GogArchiveManifestStore
                 void VerifyPlan()
                 {
                     RequireDirectories();
-                    if (!IsCurrentAssignment(archive, registered, assignment) ||
+                    if (!IsCurrentAssignment(archive, registered, sharedParent ?? assignment) ||
+                        sharedParent != null && registered.PrimaryIdentity != snapshot.PrimaryIdentity ||
                         directory.ReadEntry(temporary, out _) != staging.Identity ||
                         parts.Any(part => missing == null || missing.Contains(part.RelativePath)
                             ? staging.ObserveFile(part.RelativePath) != part.FileIdentity

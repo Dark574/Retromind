@@ -19,6 +19,40 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveDownloadTests
 {
     [Fact]
+    public async Task F28G_QueuedDlcDownloadRegistersOnlyItsOwnSetBesideScopedBase()
+    {
+        using var fixture = new GogArchiveCleanupTests.Fixture();
+        var settings = fixture.Settings with { KeepGogInstallers = true };
+        var main = await fixture.AdoptInPlace(version: "1.0", explicitBinding: true);
+        using var api = new Api(["11", "22"], ["11"]);
+        api.AddProduct("11", "Game 11", ["22"], api.Group("linux", "en", "fixture-group", "1.0", api.Part("setup.sh", "original")));
+        api.AddProduct("22", "Expansion", [], api.Group("linux", "en", "fixture-group", "1.0", api.Part("dlc.sh", "dlc")));
+        Serve(api, 2, "dlc.sh", "dlc");
+        await api.SignInAsync();
+        var overview = await fixture.Store.LoadOverviewAsync(settings);
+        var comparison = await api.Inventory.CompareArchiveAsync(fixture.Store, settings, overview, "11", onlySelected: true, includeCurrentDownload: true);
+        var family = await GogArchiveDownloadPlanning.PrepareManualFamilyAsync(api.Inventory, fixture.Store,
+            new(settings, overview, comparison), Assert.Single(comparison.Variants).Plan!, true, _ => false, default);
+        Assert.NotNull(family);
+        Assert.True(family.Main.Present);
+        var plan = Assert.Single(family.Dlcs).Download;
+        var execution = Execution(settings, plan);
+        execution = execution with { Job = execution.Job with { ItemId = "archive-22", StoreGameId = "22" } };
+        var result = await new GogQueuedDownloadService(api.Installer).DownloadAsync(execution, "22", GogInstallPlatform.Linux, null, null, default);
+        Assert.Equal(DownloadState.Completed, result.State);
+        var final = await fixture.Store.LoadOverviewAsync(settings);
+        Assert.Empty(final.Issues);
+        Assert.Equal(main.Assignment, final.Manifest.Assignments.Single(assignment => assignment.ProductId == "11"));
+        var dlc = Assert.Single(final.Receipts, entry => entry.Assignment.ProductId == "22");
+        Assert.Equal(main.SourceDirectory, dlc.SourceDirectory);
+        Assert.False(dlc.Assignment.HasDirectoryScope);
+        Assert.Single(dlc.Assignment.BoundInstallers);
+        Assert.Equal("original", File.ReadAllText(fixture.PartPath(main)));
+        Assert.Equal("dlc", File.ReadAllText(fixture.PartPath(dlc)));
+        Assert.DoesNotContain("/files/1/setup.sh", api.RequestPaths);
+    }
+
+    [Fact]
     public async Task F28F_FamilySelectionIncludesOwnedDlcRegardlessOfArchiveFilters()
     {
         using var root = new TemporaryDirectory();

@@ -4,6 +4,7 @@ using System.Linq;
 using System.IO;
 using Retromind.Helpers;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Services.LocalArchive;
 
@@ -16,6 +17,9 @@ public sealed partial class GogArchiveInventoryViewModel
     private IReadOnlyDictionary<LocalArchiveGameKey, LocalArchiveGameChoice>? _gameLinkChoices;
     private ILookup<LocalArchiveGameKey, LocalArchivePackageRow> _linkedPackages =
         Array.Empty<LocalArchivePackageRow>().ToLookup(row => row.GameLink!.Key);
+    private ILookup<LocalArchiveGameKey, LocalArchiveGameKey> _derivedArchiveLinks =
+        Array.Empty<LocalArchiveGameKey>().ToLookup(key => key);
+    private IReadOnlyDictionary<string, string> _itchLinkProducts = new Dictionary<string, string>();
     private Services.Stores.Gog.GogArchiveOverview? _linkGogOverview;
     private IReadOnlyList<ItchArchivePackageRow>? _linkItchPackages;
     private LocalArchiveCatalog? _linkLocalCatalog;
@@ -27,12 +31,15 @@ public sealed partial class GogArchiveInventoryViewModel
         get
         {
             var link = SelectedLocalPackage?.GameLink;
+            if (link is { IsValid: true } && DisplayItchLink(link.Key) is { } display)
+                link = LocalArchiveGameLink.TryCreate(display.Kind, display.Archive, display.Id, link.TitleHint);
             return LocalArchiveGameChoices.Describe(link, link is { IsValid: true } ? GetGameLinkChoices() : null);
         }
     }
     public IReadOnlyList<LocalArchivePackageRow> LinkedLocalPackages => SelectedGameArchiveRow is { } row &&
         ArchiveGameKey(row.Key) is { } target
-        ? _linkedPackages[target].Where(package => target.Kind != LocalArchiveGameKind.Local ||
+        ? _linkedPackages[target].Concat(_derivedArchiveLinks[target].SelectMany(key => _linkedPackages[key]))
+            .Where(package => target.Kind != LocalArchiveGameKind.Local ||
             package.Key.Product.ToString("N") != target.Id).ToArray() : [];
     public bool HasLinkedLocalPackages => LinkedLocalPackages.Count != 0;
 
@@ -135,9 +142,34 @@ public sealed partial class GogArchiveInventoryViewModel
             ReferenceEquals(_linkGogOverview, _overview) && ReferenceEquals(_linkItchPackages, _itchPackages))
             return;
 
+        var itchChanged = _itchConnected != _linkConnections.Itch || !ReferenceEquals(_linkItchPackages, _itchPackages);
+        if (itchChanged)
+            _itchLinkProducts = _itchConnected ? _itchPackages.Where(package => ItchArchiveMetadata.IsLocalProduct(package.Entry.ProductKey))
+                .GroupBy(package => package.Entry.ProductKey, StringComparer.Ordinal)
+                .Select(group => (group.Key, Products: group.Select(package => package.Key.Product.Id).Distinct().Take(2).ToArray()))
+                .Where(group => group.Products.Length == 1).ToDictionary(group => group.Key, group => group.Products[0], StringComparer.Ordinal)
+                : new Dictionary<string, string>();
+
         if (localChanged)
+        {
             _linkedPackages = _localProducts.Values.SelectMany(product => product.Packages)
-                .Where(package => package.GameLink is { IsValid: true }).ToLookup(package => package.GameLink!.Key);
+                .Where(package => package.GameLink is { IsValid: true })
+                .ToLookup(package => package.GameLink!.Key);
+        }
+        if (force || localChanged || itchChanged || connections != _linkConnections ||
+            _linkGogOverview?.Manifest.ArchiveId != _overview?.Manifest.ArchiveId)
+        {
+            var library = _linkedPackages.Any(group => group.Key.Kind == LocalArchiveGameKind.Library)
+                ? _libraryGameChoices ??= _libraryGameChoiceProvider?.Invoke() ?? []
+                : [];
+            var libraryLinks = library.Where(choice => choice.ArchiveProduct != null && _linkedPackages.Contains(choice.Link.Key))
+                .Select(choice => (Original: choice.Link.Key, Archive: ArchiveGameKey(choice.ArchiveProduct!.Value)))
+                .Where(link => link.Archive != null)
+                .Select(link => (link.Original, Display: DisplayItchLink(link.Archive!.Value) ?? link.Archive.Value));
+            var itchLinks = _linkedPackages.Select(group => (Original: group.Key, Display: DisplayItchLink(group.Key)))
+                .Where(link => link.Display != null).Select(link => (link.Original, Display: link.Display!.Value));
+            _derivedArchiveLinks = libraryLinks.Concat(itchLinks).ToLookup(link => link.Display, link => link.Original);
+        }
         _linkLocalCatalog = _localCatalog;
         _linkGogOverview = _overview;
         _linkItchPackages = _itchPackages;
@@ -145,6 +177,10 @@ public sealed partial class GogArchiveInventoryViewModel
 
         _gameLinkChoices = null;
     }
+
+    private LocalArchiveGameKey? DisplayItchLink(LocalArchiveGameKey key) =>
+        key.Kind == LocalArchiveGameKind.Itch && _itchConnected && key.Archive == _itchTarget.Id &&
+        _itchLinkProducts.TryGetValue(key.Id, out var product) && product != key.Id ? key with { Id = product } : null;
 
     // Only materialize the searchable source choices when a user opens the
     // selector or views a linked package. Ordinary archive filtering uses the inverse index.

@@ -15,6 +15,46 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveManagerTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task F28G_CurrentBaseCanOpenItsOwnedDlcFamily(bool hasDlc)
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(hasDlc ? ["11", "22"] : ["11"], ["11"]);
+        api.AddProduct("11", "Game", hasDlc ? ["22"] : [], api.Group("linux", "en", "base", "1.0", api.Part("setup.sh", "base")));
+        if (hasDlc)
+            api.AddProduct("22", "Expansion", [], api.Group("linux", "en", "dlc", "1.0", api.Part("expansion.sh", "expansion")));
+        root.CreateFile("archive/Game/setup.sh", "base");
+        var context = await Prepare(root, api, new GogArchiveAssignment("11", "Game", "Game"));
+        Assert.Equal(GogArchiveAdoptionStatus.Saved, Assert.Single((await Adopt(api, context)).Items).Status);
+        var presence = (await context.Store.PreviewReviewedCleanupAsync(context.Settings, default)).InstallerPresence;
+        GogArchiveUpdatePlan? chosen = null;
+        bool dlcOnly = false;
+        using var picker = new GogInstallerPickerViewModel(
+            (catalog, id, ct) => DesktopDownloadWorkflow.ReadInstallerPickerAsync(api.Inventory, context.Store,
+                () => context.Settings, catalog, id, ct), (_, plan, onlyDlc, _) =>
+            {
+                chosen = plan;
+                dlcOnly = onlyDlc;
+                return Task.FromResult(new GogInstallerPickerViewModel.QueueResult(0));
+            }, (_, _) => Task.FromResult(true));
+        picker.SetInstallerPresence(presence);
+        picker.HideArchivedGames = hasDlc;
+        picker.OpenForProduct("11", null);
+        await picker.LoadingTask;
+        picker.SelectedVariant = Assert.Single(picker.Variants);
+        Assert.True(presence.HasCompleteOffer(picker.SelectedVariant.Plan!));
+        Assert.Equal(hasDlc, picker.Queue.CanExecute(null));
+        if (hasDlc)
+        {
+            await picker.Queue.ExecuteAsync(null);
+            Assert.Equal("11", chosen?.ProductId);
+            Assert.True(dlcOnly);
+        }
+        Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("missing", false, 0)]
     [InlineData("ready", true, 1)]
     [InlineData("empty", true, 0)]

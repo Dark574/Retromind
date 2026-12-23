@@ -34,28 +34,52 @@ internal sealed partial class GogArchiveManifestStore
             }
         }, ct);
 
+    internal Task<IReadOnlyDictionary<string, GogArchiveDirectoryPlan>> PlanDirectoriesAsync(DownloadSettings selection,
+        GogArchiveManifestSnapshot expected, IEnumerable<(GogArchiveProduct Product, GogArchiveProduct? Parent)> products,
+        CancellationToken ct) => Task.Run<IReadOnlyDictionary<string, GogArchiveDirectoryPlan>>(() =>
+        {
+            try
+            {
+                using var archive = Open(selection);
+                var snapshot = Read(archive);
+                if (!IsSameArchive(archive, expected) || snapshot.Status != expected.Status || snapshot.PrimaryIdentity != expected.PrimaryIdentity ||
+                    snapshot.Status is not (GogArchiveManifestStatus.Ready or GogArchiveManifestStatus.Missing) ||
+                    snapshot.Status == GogArchiveManifestStatus.Missing && HasOrphanedArchiveReceipts(archive, ct))
+                    return new Dictionary<string, GogArchiveDirectoryPlan>();
+                var assignments = snapshot.Assignments.ToDictionary(entry => entry.ProductId, StringComparer.Ordinal);
+                var reservedRoots = assignments.Values.Select(entry => entry.RelativePath.Split('/')[0]).ToHashSet(RootNameComparer(archive));
+                var result = new Dictionary<string, GogArchiveDirectoryPlan>(StringComparer.Ordinal);
+                foreach (var (product, parent) in products.DistinctBy(entry => entry.Product.Id))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try { result.Add(product.Id, Plan(archive, snapshot, product, parent, false, assignments, reservedRoots)); }
+                    catch (Exception ex) when (IsFileError(ex)) { result.Add(product.Id, new(GogArchiveDirectoryPlanKind.Unavailable)); }
+                }
+                archive.Verify();
+                return result;
+            }
+            catch (Exception ex) when (IsFileError(ex)) { return new Dictionary<string, GogArchiveDirectoryPlan>(); }
+        }, ct);
+
     private static GogArchiveDirectoryPlan Plan(Archive archive, GogArchiveManifestSnapshot snapshot,
-        GogArchiveProduct product, GogArchiveProduct? baseProduct, bool implicitDestination)
+        GogArchiveProduct product, GogArchiveProduct? baseProduct, bool implicitDestination,
+        IReadOnlyDictionary<string, GogArchiveAssignment>? assignments = null, IReadOnlySet<string>? reservedRoots = null)
     {
         if (!GogInstallService.IsArchiveProductId(product.Id) ||
             product.BaseProductId != null && (!GogInstallService.IsArchiveProductId(product.BaseProductId) ||
                                                product.BaseProductId == product.Id))
             return new(GogArchiveDirectoryPlanKind.Unavailable);
 
-        var registered = snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == product.Id);
+        var registered = Find(product.Id);
         if (registered != null)
             return new(GogArchiveDirectoryPlanKind.Registered, registered.RelativePath);
 
         var wantsBase = product.BaseProductId != null;
         if (wantsBase)
         {
-            var parent = snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == product.BaseProductId);
+            var parent = Find(product.BaseProductId!);
             if (parent != null)
-            {
-                if (implicitDestination && !parent.HasDirectoryScope)
-                    return new(GogArchiveDirectoryPlanKind.AssignmentRequired);
                 return new(GogArchiveDirectoryPlanKind.BaseProduct, parent.RelativePath);
-            }
             if (baseProduct == null || baseProduct.Id != product.BaseProductId || baseProduct.BaseProductId != null)
                 return new(GogArchiveDirectoryPlanKind.BaseProductNeeded);
             product = baseProduct;
@@ -67,10 +91,7 @@ internal sealed partial class GogArchiveManifestStore
         var name = ReadableComponent(product.Title, "Game");
         if (!IsRelativeDirectory(name))
             return new(GogArchiveDirectoryPlanKind.Unavailable);
-        var marker = archive.Directory.ReadEntry(GogArchiveVolume.MarkerName, out _);
-        var comparison = marker != null &&
-            archive.Directory.ReadEntry(GogArchiveVolume.MarkerName.ToUpperInvariant(), out _) == marker
-            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var comparer = reservedRoots == null ? RootNameComparer(archive) : null;
         if (IsAvailable(name))
             return new(GogArchiveDirectoryPlanKind.New, name);
         // An implicit install may create an unused name, but cannot select a
@@ -88,7 +109,17 @@ internal sealed partial class GogArchiveManifestStore
         bool IsAvailable(string candidate) =>
             // The mount itself answers whether the name is occupied, including case-folding.
             archive.Directory.ReadEntry(candidate, out _) == null &&
-            !snapshot.Assignments.Any(entry => string.Equals(entry.RelativePath.Split('/')[0], candidate, comparison));
+            !(reservedRoots?.Contains(candidate) ?? snapshot.Assignments.Any(entry => comparer!.Equals(entry.RelativePath.Split('/')[0], candidate)));
+
+        GogArchiveAssignment? Find(string id) => assignments != null ? assignments.GetValueOrDefault(id) :
+            snapshot.Assignments.FirstOrDefault(entry => entry.ProductId == id);
+    }
+
+    private static StringComparer RootNameComparer(Archive archive)
+    {
+        var marker = archive.Directory.ReadEntry(GogArchiveVolume.MarkerName, out _);
+        return marker != null && archive.Directory.ReadEntry(GogArchiveVolume.MarkerName.ToUpperInvariant(), out _) == marker
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     }
 
     private static GogArchiveManifestStatus Validate(Archive? archive, GogArchiveManifest manifest)

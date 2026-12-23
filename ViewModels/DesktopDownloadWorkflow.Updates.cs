@@ -211,47 +211,27 @@ internal sealed partial class DesktopDownloadWorkflow
                 model.SetInstallerPresence(archiveModel!.InstallerPresence);
         }
 
-        async Task<GogInstallerPickerViewModel.QueueResult> QueueAsync(GogArchiveOfferSnapshot snapshot, GogArchiveUpdatePlan plan, CancellationToken ct)
+        async Task<GogInstallerPickerViewModel.QueueResult> QueueAsync(GogArchiveOfferSnapshot snapshot, GogArchiveUpdatePlan plan,
+            bool dlcOnly, CancellationToken ct)
         {
             if (workspace.Settings.Downloads != snapshot.Settings || snapshot.Settings.GameArchiveDisabled)
                 return new(0);
-            var plans = new List<GogArchiveUpdatePlan> { plan };
-            var unavailableDlc = 0;
-            if (plan.BaseProductId == null && snapshot.Comparison.AccountProducts.Any(product => product.BaseProductId == plan.ProductId))
-            {
-                var comparison = await gogArchive.CompareArchiveAsync(_cleanupArchive, snapshot.Settings, snapshot.Overview,
-                    plan.ProductId, ct: ct, onlySelected: true, knownCatalog: snapshot.Comparison.AccountProducts,
-                    includeCurrentDownload: true, selectedFamily: (plan.Offer.Platform, plan.Offer.Language));
-                if (!ReferenceEquals(snapshot.Comparison.AccountGeneration, comparison.AccountGeneration) ||
-                    comparison.Status is not (GogArchiveComparisonStatus.Complete or GogArchiveComparisonStatus.Partial))
-                    return new(0);
-                var basePlan = comparison.Variants.Select(row => row.Plan).FirstOrDefault(candidate => candidate != null &&
-                    candidate.ProductId == plan.ProductId && GogArchiveOfferBasis.Revision(candidate.ProductId, candidate.Offer) ==
-                    GogArchiveOfferBasis.Revision(plan.ProductId, plan.Offer));
-                if (basePlan == null) return new(0);
-                plans = [basePlan, .. comparison.Variants.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>()
-                    .Where(candidate => candidate.BaseProductId == plan.ProductId)];
-                var children = comparison.AccountProducts.Where(product => product.BaseProductId == plan.ProductId)
-                    .Select(product => product.Id).ToHashSet(StringComparer.Ordinal);
-                unavailableDlc = comparison.Variants.Where(row => children.Contains(row.ProductId) &&
-                    row.Plan == null && row.Problem?.IsFailure == true).Select(row => row.ProductId).Distinct().Count();
-                snapshot = snapshot with { Comparison = comparison };
-            }
-            var prepared = await GogArchiveDownloadPlanning.PrepareAsync(gogArchive, _cleanupArchive, snapshot, plans, ct);
-            if (!prepared.Any(candidate => candidate.Download.Product.Id == plan.ProductId))
+            var family = await GogArchiveDownloadPlanning.PrepareManualFamilyAsync(gogArchive, _cleanupArchive, snapshot,
+                plan, dlcOnly, manager.IsManualArchiveDownloadPending, ct);
+            if (family == null)
                 return new(0);
-            var offerByProduct = plans.ToDictionary(candidate => candidate.ProductId);
-            var products = prepared.Select(candidate => candidate.Download.Product.Id).ToHashSet(StringComparer.Ordinal);
-            var presence = await Task.Run(() => _cleanupArchive.ReadSelectedPresence(snapshot.Settings, snapshot.Overview, products, ct), ct);
-            if (!presence.Available) return new(0);
-            var choices = prepared.Select(candidate => GogArchiveDownloadPlanning.DescribeManualDownload(candidate,
-                offerByProduct[candidate.Download.Product.Id], presence, manager.IsManualArchiveDownloadPending(candidate.Download))).ToArray();
-            var main = choices.Single(candidate => candidate.Download.Product.Id == plan.ProductId);
-            var dlcs = choices.Where(candidate => candidate != main).OrderBy(candidate => candidate.Download.Product.Title,
-                StringComparer.CurrentCultureIgnoreCase).ToArray();
+            var (preparedSnapshot, main, dlcs, unavailableDlc) = family;
             GogManualArchiveChoice[]? selected;
             if (dlcs.Length != 0)
                 selected = await GogArchiveDlcChoiceDialog.ChooseAsync(dialog, main, dlcs, ct, unavailableDlc);
+            else if (!main.NeedsQueue)
+            {
+                var message = GogArchiveDlcChoiceDialog.Summary([main], unavailableDlc);
+                if (main.Present)
+                    message += Environment.NewLine + GogArchiveStrings.Get("Family.NoDlc", "No additional matching DLC installers are available.");
+                await DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false);
+                return new(0, main.Present ? 1 : 0, main.Pending ? 1 : 0);
+            }
             else
             {
                 var prompt = GogArchiveDlcChoiceDialog.Summary([main], unavailableDlc) + Environment.NewLine +
@@ -263,7 +243,7 @@ internal sealed partial class DesktopDownloadWorkflow
             }
             if (selected == null) return new(0, Cancelled: true);
             if (ct.IsCancellationRequested || workspace.Settings.Downloads is not { } settings ||
-                !await GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, snapshot, settings, ct))
+                !await GogArchiveDownloadPlanning.IsCurrentAsync(gogArchive, _cleanupArchive, preparedSnapshot, settings, ct))
                 return new(0);
             return new(manager.EnqueueArchives(selected.Where(choice => choice.NeedsQueue).Select(choice => choice.Download), manualSelection: true),
                 selected.Count(choice => choice.Present), selected.Count(choice => choice.Pending));

@@ -36,11 +36,16 @@ internal static class GogArchiveDlcChoiceDialog
     internal static async Task<GogManualArchiveChoice[]?> ChooseAsync(Window owner, GogManualArchiveChoice main,
         IReadOnlyList<GogManualArchiveChoice> dlcs, CancellationToken ct, int unavailableDlc = 0)
     {
-        var baseOnly = new RadioButton { Content = GogArchiveStrings.Get("Family.BaseOnly", "Base game only"), GroupName = "family", IsChecked = true };
-        var all = new RadioButton { Content = GogArchiveStrings.Get("Family.AllDlc", "Base game and all DLCs"), GroupName = "family" };
-        var individual = new RadioButton { Content = GogArchiveStrings.Get("Family.SelectedDlc", "Base game and selected DLCs…"), GroupName = "family" };
+        var baseOnly = new RadioButton { Content = GogArchiveStrings.Get("Family.BaseOnly", "Base game only"), GroupName = "family",
+            IsChecked = !main.Present, IsVisible = !main.Present };
+        var all = new RadioButton { Content = main.Present ? GogArchiveStrings.Get("Family.AllDlcOnly", "All DLCs") :
+            GogArchiveStrings.Get("Family.AllDlc", "Base game and all DLCs"), GroupName = "family" };
+        var individual = new RadioButton { Content = main.Present ? GogArchiveStrings.Get("Family.SelectedDlcOnly", "Select individual DLCs…") :
+            GogArchiveStrings.Get("Family.SelectedDlc", "Base game and selected DLCs…"), GroupName = "family", IsChecked = main.Present };
+        var allPresentOrPending = main.Present && dlcs.All(choice => !choice.NeedsQueue);
         var picks = dlcs.Select(choice => (Choice: choice, Box: new CheckBox
         {
+            IsChecked = allPresentOrPending,
             Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = choice.Download.Product.Title + " · " +
                 (choice.Present ? GogArchiveStrings.Get("Family.Present", "Already present") :
                  choice.Pending ? GogArchiveStrings.Get("Family.Pending", "Already queued") : StoreDiskSpaceHelper.FormatByteSize(choice.DownloadBytes)) }
@@ -61,7 +66,8 @@ internal static class GogArchiveDlcChoiceDialog
         {
             Margin = new Thickness(18), Spacing = 8, Children =
             {
-                new TextBlock { Text = main.Download.Product.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = main.Download.Product.Title + (main.Present ? " · " + GogArchiveStrings.Get("Family.Present", "Already present") : ""),
+                    FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
                 new TextBlock { Text = $"{main.Download.Platform} · {main.Download.Language}" },
                 baseOnly, all, individual, scroll, summary, destination
             }
@@ -72,7 +78,8 @@ internal static class GogArchiveDlcChoiceDialog
         layout.Children.Add(new ScrollViewer { Content = contents });
         var window = new Window
         {
-            Title = GogArchiveStrings.DownloadInstaller, Width = 620, MinWidth = 390, MinHeight = 320, MaxHeight = 690,
+            Title = main.Present ? GogArchiveStrings.Get("Family.ChooseDlc", "Choose DLCs…") : GogArchiveStrings.DownloadInstaller,
+            Width = 620, MinWidth = 390, MinHeight = 320, MaxHeight = 690,
             SizeToContent = SizeToContent.Height, Content = layout, WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         GogManualArchiveChoice[] Selection() =>
@@ -81,6 +88,7 @@ internal static class GogArchiveDlcChoiceDialog
         {
             scroll.IsVisible = individual.IsChecked == true;
             var chosen = Selection();
+            confirm.IsEnabled = chosen.Any(choice => choice.NeedsQueue);
             summary.Text = Summary(chosen, unavailableDlc);
             destination.Text = string.Join(Environment.NewLine, chosen.Where(choice => choice.NeedsQueue).Select(choice => choice.Download.RelativeDirectory).Distinct());
         }
