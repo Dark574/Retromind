@@ -73,10 +73,21 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(LocalArchiveStrings.Get("LinkNone"), vm.SelectedLocalGameLink);
         vm.SelectedGameArchiveRow = vm.GameArchiveRows.Single(row => row.Key.Source == GameArchiveSource.Gog);
         Assert.Equal(expansion.Package, Assert.Single(vm.LinkedLocalPackages).Key.Package);
+        vm.OpenLinkedLocalPackage.Execute(Assert.Single(vm.LinkedLocalPackages));
+        Assert.Equal(expansion.Package, vm.SelectedLocalPackage?.Key.Package);
         vm.SelectedGameArchiveRow = vm.GameArchiveRows.Single(row => row.Key.Source == GameArchiveSource.Itch);
         Assert.Equal(otherPatch.Package, Assert.Single(vm.LinkedLocalPackages).Key.Package);
+        vm.OpenLinkedLocalPackage.Execute(Assert.Single(vm.LinkedLocalPackages));
+        Assert.Equal(otherPatch.Package, vm.SelectedLocalPackage?.Key.Package);
         vm.SelectedGameArchiveRow = vm.GameArchiveRows.Single(row => row.Key == new GameArchiveProductKey(GameArchiveSource.Local, game.Product.ToString("N")));
         Assert.Equal(localPatch.Package, Assert.Single(vm.LinkedLocalPackages).Key.Package);
+        var localRow = Assert.Single(vm.LinkedLocalPackages);
+        var compatiblePlatform = vm.OverviewPlatformOptions.Single(option => option.Key == localRow.Platform);
+        vm.PlatformFilter = compatiblePlatform;
+        vm.OpenLinkedLocalPackage.Execute(localRow);
+        Assert.Equal(localPatch.Package, vm.SelectedLocalPackage?.Key.Package);
+        Assert.Same(compatiblePlatform, vm.PlatformFilter);
+        vm.PlatformFilter = null;
         vm.SelectedGameArchiveRow = vm.GameArchiveRows.Single(row => row.Key.Id == patch.Product.ToString("N"));
         Assert.False(vm.HasLinkedLocalPackages);
 

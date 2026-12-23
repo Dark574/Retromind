@@ -40,7 +40,8 @@ public sealed partial class GogArchiveInventory
         GogArchiveOverview overview, string? extraProductId = null, IProgress<GogArchiveComparisonProgress>? progress = null,
         CancellationToken ct = default, bool onlySelected = false, IReadOnlyList<GogArchiveProduct>? knownCatalog = null,
         bool includeCurrentDownload = false, IReadOnlySet<string>? updateScope = null,
-        Func<GogArchiveComparison, Task>? productCompared = null)
+        Func<GogArchiveComparison, Task>? productCompared = null,
+        (GogInstallPlatform Platform, string Language)? selectedFamily = null)
     {
         var account = auth.CatalogAccountIdentity;
         return Task.Run(RunAsync, ct);
@@ -74,7 +75,7 @@ public sealed partial class GogArchiveInventory
                         problem: new(GogArchiveCheckIssue.RateLimited));
                 GogArchiveComparison result;
                 try { result = await comparison.RunAsync(extraProductId, onlySelected, knownCatalog, includeCurrentDownload, updateScope,
-                    productCompared != null ? ProductCompared : null).ConfigureAwait(false); }
+                    productCompared != null ? ProductCompared : null, selectedFamily).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     if (productCompared != null)
@@ -152,7 +153,7 @@ public sealed partial class GogArchiveInventory
 
         internal async Task<GogArchiveComparison> RunAsync(string? extraProductId, bool onlySelected,
             IReadOnlyList<GogArchiveProduct>? knownCatalog, bool includeCurrentDownload, IReadOnlySet<string>? updateScope,
-            Func<GogArchiveComparison, Task>? productCompared)
+            Func<GogArchiveComparison, Task>? productCompared, (GogInstallPlatform Platform, string Language)? selectedFamily)
         {
             CheckAccount();
             if (await auth.GetCatalogSessionAsync(ct).ConfigureAwait(false) is not { } session)
@@ -209,14 +210,22 @@ public sealed partial class GogArchiveInventory
                     titles[parent] = data.Title;
 
             if (onlySelected && extraProductId != null && _products.GetValueOrDefault(extraProductId) is { } selected)
+            {
+                if (selectedFamily != null)
+                {
+                    inspected.UnionWith(selected.DlcIds.Where(owned.Contains));
+                    _total = inspected.Count;
+                }
                 foreach (var child in selected.DlcIds.Where(owned.Contains).Order(StringComparer.Ordinal))
                 {
                     if (selected.DlcTitles?.GetValueOrDefault(child) is { } title &&
                         GogArchiveProduct.IsKnownTitle(child, title))
                         titles[child] = title;
-                    else if (!titles.ContainsKey(child) && await ProductAsync(child, TitleFor(child)).ConfigureAwait(false) is { } detail)
+                    if ((selectedFamily != null || !titles.ContainsKey(child)) && !publishing.Contains(child) &&
+                        await ProductAsync(child, TitleFor(child)).ConfigureAwait(false) is { } detail)
                         titles[child] = detail.Title;
                 }
+            }
 
             var parents = _products.Where(entry => entry.Value != null)
                 .SelectMany(entry => entry.Value!.DlcIds.Select(child => (Child: child, Parent: entry.Key))
@@ -277,7 +286,8 @@ public sealed partial class GogArchiveInventory
                         _productProblems.GetValueOrDefault(assignment.BaseProductId) ?? new(GogArchiveCheckIssue.UnconfirmedRelationship));
                 else
                     await CompareProductAsync(id, assignment, candidates.SingleOrDefault(), metadata, history,
-                        extraProductId == id, includeCurrentDownload, archivedOnly: productCompared != null).ConfigureAwait(false);
+                        extraProductId == id || selectedFamily != null, includeCurrentDownload, archivedOnly: productCompared != null,
+                        selectedFamily).ConfigureAwait(false);
                 _partial |= _results.Skip(start).Any(row => row.Problem?.IsFailure == true);
                 _processed++;
                 _currentProductId = null;
@@ -309,7 +319,8 @@ public sealed partial class GogArchiveInventory
 
         private async Task CompareProductAsync(string id, GogArchiveAssignment? assignment, string? parent,
             GogInstallService.ArchiveProductMetadata data, IReadOnlyList<GogArchivePackageReceipt> receipts,
-            bool explicitOffer, bool includeCurrentDownload, bool archivedOnly)
+            bool explicitOffer, bool includeCurrentDownload, bool archivedOnly,
+            (GogInstallPlatform Platform, string Language)? selectedFamily)
         {
             var exact = receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Provider &&
                 !receipt.HasRemoval).ToLookup(
@@ -319,6 +330,11 @@ public sealed partial class GogArchiveInventory
                 .Select(receipt => receipt.Platform).ToHashSet();
             var keys = exact.Select(group => group.Key).Concat(current.Select(group => group.Key)
                 .Where(key => explicitOffer || !exact.Any() || historicalPlatforms.Contains(key.Platform))).Distinct().ToArray();
+            if (selectedFamily is { } requested)
+            {
+                var language = current.Contains((requested.Platform, requested.Language)) ? requested.Language : "neutral";
+                keys = keys.Where(key => key.Platform == requested.Platform && key.Language == language).ToArray();
+            }
             if (archivedOnly)
                 keys = keys.Where(key => receipts.Any(receipt => !receipt.HasRemoval &&
                     receipt.Platform == key.Platform && receipt.Language == key.Language)).ToArray();

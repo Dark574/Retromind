@@ -1721,6 +1721,25 @@ using their own current handles, package receipts and approval documents.
   An unsupported operation stops removal before any payload is moved; no overwrite fallback
   is permitted. Filesystem identity and recovery proofs remain independently required.
 
+  The archive and Download Manager presentation have independent default-enabled options in
+  download settings. Archive identity and paths remain available for backups, safe path
+  containment and recovery when the archive is disabled. The queue pauses outstanding archive
+  writes and stops provider retirement while disabled. Explicit itch.io installs use the same
+  persisted job and execution service in either presentation, with a direct progress window
+  when the manager interface is disabled. Existing GOG and Epic direct installation
+  workflows continue to own their interactive installer configuration.
+  Manually supplied itch.io installations can carry no account, upload or build identifier.
+  An installed receipt's archive generation, SHA-256 and platform authenticate the inherited
+  display version. Library metadata stores its last value and an optional independent override.
+  Version changes do not modify technical revisions or authorize removal. GOG manual family
+  archive planning uses the existing owned-product catalog, comparison and queue; identical
+  complete receipts and active matching orders are recognized before requesting another download.
+  A missing GOG installer part may be repaired under a durable pending publication of the
+  same generation while retaining the other verified files. A successful provider rollback
+  can protect a predecessor from automatic GOG or itch.io retirement after a failed follow-up.
+  An unchanged itch.io manifest and removal journal reuse their reference index during a
+  cleanup sweep. Actual removals retain the current lease and evidence checks.
+
   The Download Manager opens one Game archive for GOG, itch.io and local sources. Its compact table projects provider
   metadata into source-qualified product and package identities. GOG's variant filters, DLC grouping and
   installer details retain their existing commands. The itch.io panel uses recorded packages and

@@ -47,30 +47,30 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             throw new ItchException(ItchFailure.ArchiveChanged);
         var directory = Capture(selectedPath, settings);
         using var root = new DirectoryHandle(directory.Path, directory.Entry);
-        if (!importExisting && root.ReadRegularFile(MarkerName) == null && root.EnumerateNames().Any(name => name != LockName))
+        if (!importExisting && root.ReadRegularFile(MarkerName) == null && root.EnumerateNames().Any(name => name != LockName && name != ManifestName))
             throw new ItchException(ItchFailure.TargetOccupied);
         using var lease = Lock(directory);
         var marker = Read<Marker>(directory, MarkerName);
         if (marker == null)
         {
-            if (!importExisting && root.EnumerateNames().Any(name => name != LockName))
+            if (!importExisting && root.EnumerateNames().Any(name => name != LockName && name != ManifestName))
                 throw new ItchException(ItchFailure.TargetOccupied);
             marker = new(Version, Guid.NewGuid());
             if (root.ReadEntry(ManifestName, out _) != null)
             {
                 // Finish a confirmed initialization interrupted between writing the empty manifest and the marker.
                 var initial = Read<ItchArchiveManifest>(directory, ManifestName, MaxManifestBytes);
-                if (!importExisting || initial is not { Version: ManifestVersion or AssociationManifestVersion or PreviousManifestVersion or 1 or 2, Packages.Length: 0 } || initial.Archive == Guid.Empty)
+                if (initial is not { Version: ManifestVersion or AssociationManifestVersion or PreviousManifestVersion or 1 or 2, Packages.Length: 0 } || initial.Archive == Guid.Empty)
                     throw new ItchException(ItchFailure.TargetOccupied);
+                ValidateManifest(initial, initial.Archive);
                 marker = new(Version, initial.Archive);
             }
-            else if (importExisting)
+            else
                 Write(directory, ManifestName, new ItchArchiveManifest(ManifestVersion, marker.Id, []));
             Write(directory, MarkerName, marker);
         }
         if (marker.Version != Version || marker.Id == Guid.Empty)
             throw new ItchException(ItchFailure.ArchiveChanged);
-        // A missing manifest is safe only while the archive is still empty.
         _ = ReadManifest(directory, marker.Id);
         return new(StoreInstallPathHelper.ToStoredPath(directory.Path, portable, dataRoot), marker.Id,
             root.Identity.Inode, PositionBinding(root));
@@ -213,11 +213,12 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
                 .Select(candidate => new Entry(order.Target, candidate,
                     ObserveAvailability(root, candidate, manifest.FileBindings?.GetValueOrDefault(candidate.Generation)) == Availability.Available)
                     { Snapshot = manifest }).Where(entry => ItchArchiveVariant.From(entry) == check.Variant).ToArray();
-            var decision = ItchArchiveUpdate.Evaluate(check.Variant, variants, check);
+            var decision = EvaluateOrder(check, variants);
             if (decision.Status == ItchArchiveUpdateStatus.Current)
             {
                 var covered = variants.FirstOrDefault(entry => entry.Available && entry.Receipt.Sha256 == package.Sha256 &&
-                    entry.Receipt.Length == package.Length && ItchArchiveUpdate.Compare(entry, offered).Status == ItchArchiveUpdateStatus.Current);
+                    entry.Receipt.Length == package.Length && ItchArchiveUpdate.Compare(entry, offered).Status == ItchArchiveUpdateStatus.Current &&
+                    (offered.Build != null || offered.Validator == null || HasValidator(entry, offered.Validator)));
                 if (covered == null) throw new ItchException(ItchFailure.ArchiveChanged);
                 var (publication, _) = await VerifyPublishedSourceAsync(root, manifest, covered.Receipt, ct).ConfigureAwait(false);
                 return publication with { ManualVersion = VersionFor(manifest, covered.Receipt), CleanupPending = manifest.Cleanup != null };
@@ -233,7 +234,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         var receipt = new ItchArchiveReceipt(job.Id, providerGame, order.Title, plan.UploadId, plan.BuildId,
             job.Platform!, ItchArchiveMetadata.PackagePath(order.Title, product, job.Id, format), format, package.Length,
             package.Sha256, origin, evidence, DateTimeOffset.UtcNow,
-            Product: ItchArchiveMetadata.ProviderId(product) != providerGame || ItchArchiveMetadata.IsLocalProduct(product) ? product : null, ManualVersion: order.ManualVersion, ProviderTitle: order.Association?.Title);
+            Product: ItchArchiveMetadata.ProviderId(product) != providerGame || ItchArchiveMetadata.IsLocalProduct(product) ? product : null, ManualVersion: order.ManualVersion ?? plan.LocalSource?.DisplayVersion, ProviderTitle: order.Association?.Title);
         if (!receipt.IsValid)
             throw new ItchException(ItchFailure.InvalidPackage);
         var reservation = ReadReservation(root, job, product);
@@ -530,16 +531,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         stamp = handle.ObserveFile(ManifestName);
         var manifest = Read<ItchArchiveManifest>(root, ManifestName, MaxManifestBytes);
         if (manifest == null)
-        {
-            if (handle.ReadEntry("Games", out _) != null || handle.ReadEntry(ArchiveManifestJournal.Name, out _) != null)
-                throw new ItchException(ItchFailure.ArchiveChanged);
-            manifest = new(ManifestVersion, id, []);
-            if (initialize)
-            {
-                Write(root, ManifestName, manifest);
-                stamp = handle.ObserveFile(ManifestName);
-            }
-        }
+            throw new ItchException(ItchFailure.ArchiveChanged);
         ValidateManifest(manifest, id);
         var journal = new ArchiveManifestJournal(handle, JournalJson);
         try

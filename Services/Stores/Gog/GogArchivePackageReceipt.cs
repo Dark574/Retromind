@@ -16,7 +16,8 @@ internal enum GogArchiveReceiptOrigin { Unspecified, Downloaded, Adopted, Restor
 internal enum GogArchivePublicationLayout { InPlace, Flat, SeparateDirectory }
 
 internal sealed record GogArchivePendingPublication(string DirectoryName, LinuxFileSystemHelper.EntryIdentity DirectoryIdentity,
-    LinuxFileSystemHelper.FileStamp? LocalPayload = null);
+    LinuxFileSystemHelper.FileStamp? LocalPayload = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Repair = false);
 
 internal sealed record GogArchivePredecessor(string GenerationId, string PackageRevision, string PayloadRevision)
 {

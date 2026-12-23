@@ -179,10 +179,22 @@ public partial class EditMediaViewModel
                 result[pair.Key] = pair.Value;
         }
 
-        if (CanEditInstalledItchVersion && InstalledItchVersion != _initialItchVersion)
+        if (CanEditInstalledItchVersion && (_resetItchVersion || InstalledItchVersion != _initialItchVersion))
         {
-            var version = ItchArchiveMetadata.NormalizeVersion(InstalledItchVersion);
-            if (version == null) result.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
+            var version = _resetItchVersion ? null : ItchArchiveMetadata.NormalizeVersion(InstalledItchVersion);
+            if (result.ContainsKey(CustomFieldKeyHelper.StoreItchArchiveVersionGeneration) || _itchVersionEvidence?.ArchiveGeneration != null)
+            {
+                if (!result.ContainsKey(CustomFieldKeyHelper.StoreItchArchiveVersionGeneration) &&
+                    _itchVersionEvidence is { ArchiveGeneration: { } generation } evidence)
+                {
+                    result[CustomFieldKeyHelper.StoreItchArchiveVersionGeneration] = generation.ToString("N");
+                    if (evidence.DisplayVersion == null) result.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
+                    else result[CustomFieldKeyHelper.StoreItchDisplayVersion] = evidence.DisplayVersion;
+                }
+                if (version == null) result.Remove(CustomFieldKeyHelper.StoreItchVersionOverride);
+                else result[CustomFieldKeyHelper.StoreItchVersionOverride] = version;
+            }
+            else if (version == null) result.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
             else result[CustomFieldKeyHelper.StoreItchDisplayVersion] = version;
             if (_itchVersionEvidence?.ProviderVersion is { } providerVersion)
                 result[CustomFieldKeyHelper.StoreItchProviderVersion] = providerVersion;

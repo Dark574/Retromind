@@ -112,7 +112,7 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
                 set.State == GogArchivePresenceState.Complete))).OrderByDescending(receipt => receipt.VerifiedUtc).FirstOrDefault();
     }
 
-    private static bool MatchesOffer(GogArchivePackageReceipt receipt, GogArchiveOfferObservation row) =>
+    internal static bool MatchesOffer(GogArchivePackageReceipt receipt, GogArchiveOfferObservation row) =>
         receipt.PackageRevision == row.Revision || row.Offer is { } offer &&
         receipt.Files.Length == offer.Files.Length && offer.Files.All(part => receipt.Files.Any(file =>
             file.RelativePath == part.Name && file.Size == part.Size &&

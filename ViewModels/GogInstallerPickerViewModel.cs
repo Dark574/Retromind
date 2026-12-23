@@ -14,7 +14,8 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
 {
     private static readonly TimeSpan SelectionDelay = TimeSpan.FromMilliseconds(160);
     private readonly Func<GogArchiveOfferSnapshot?, string?, CancellationToken, Task<GogArchiveOfferSnapshot?>> _load;
-    private readonly Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<int>> _queue;
+    private readonly Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<QueueResult>> _queue;
+    internal sealed record QueueResult(int Added, int Present = 0, int Pending = 0, bool Cancelled = false);
     private readonly Func<GogArchiveOfferSnapshot, CancellationToken, Task<bool>> _isCurrent;
     private readonly Dictionary<string, GogArchiveOfferSnapshot> _loadedOffers = new(StringComparer.Ordinal);
     private GogArchiveOfferSnapshot? _catalog;
@@ -35,6 +36,12 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
     internal GogInstallerPickerViewModel(
         Func<GogArchiveOfferSnapshot?, string?, CancellationToken, Task<GogArchiveOfferSnapshot?>> load,
         Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<int>> queue,
+        Func<GogArchiveOfferSnapshot, CancellationToken, Task<bool>> isCurrent)
+        : this(load, async (snapshot, plan, ct) => new QueueResult(await queue(snapshot, plan, ct)), isCurrent) { }
+
+    internal GogInstallerPickerViewModel(
+        Func<GogArchiveOfferSnapshot?, string?, CancellationToken, Task<GogArchiveOfferSnapshot?>> load,
+        Func<GogArchiveOfferSnapshot, GogArchiveUpdatePlan, CancellationToken, Task<QueueResult>> queue,
         Func<GogArchiveOfferSnapshot, CancellationToken, Task<bool>> isCurrent)
     {
         _load = load;
@@ -374,10 +381,13 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
             return;
         try
         {
-            var count = await _queue(offers, plan, ct);
+            var result = await _queue(offers, plan, ct);
             ct.ThrowIfCancellationRequested();
-            Status = count == 0 ? GogArchiveStrings.Get("Queue.DestinationUnavailable", "The archive destination or installer offer needs review.")
-                : string.Format(GogArchiveStrings.Get("Queue.Added", "{0} installer sets queued · {1} skipped"), count, 0);
+            if (result.Cancelled) return;
+            Status = result.Added == 0 && result.Present == 0 && result.Pending == 0
+                ? GogArchiveStrings.Get("Queue.DestinationUnavailable", "The archive destination or installer offer needs review.")
+                : string.Format(GogArchiveStrings.Get("Family.QueueResult", "{0} installer sets queued · {1} already present · {2} already queued"),
+                    result.Added, result.Present, result.Pending);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }

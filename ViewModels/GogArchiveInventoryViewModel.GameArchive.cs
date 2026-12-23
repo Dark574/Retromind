@@ -221,6 +221,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 await RemovalReady;
                 var catalog = await Task.Run(() => store.SetVersion(settings, package.Entry, version));
                 if (_disposed || SettingsTarget(_settings()) != SettingsTarget(settings)) return;
+                ItchVersionChanged?.Invoke(package.Entry, package.Entry with { Catalog = catalog });
                 // The metadata write changes the manifest stamp but does not touch any payload.
                 var associationsChanged = _itchPackages.Any(row =>
                 {
@@ -511,7 +512,7 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private void RebuildGameArchiveRows(GameArchiveProductKey? desired = null, Guid? packageId = null)
     {
-        var selectedGeneration = SelectedItchPackage?.Entry.Receipt.Generation;
+        var selectedGeneration = desired == null ? SelectedItchPackage?.Entry.Receipt.Generation : null;
         var priorIndex = IndexOfRow(GameArchiveRows, SelectedGameArchiveRow);
         GameArchiveProductKey? selection = desired ??
             (_itchArchiveStore == null && SelectedGameArchiveRow?.Key.Source != GameArchiveSource.Local && SelectedArchiveRow is { } gog

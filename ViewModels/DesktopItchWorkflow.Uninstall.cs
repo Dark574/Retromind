@@ -294,14 +294,11 @@ internal sealed partial class DesktopItchWorkflow
         fields.Remove(CustomFieldKeyHelper.StoreInstalledVersion);
         fields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
         fields.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
+        fields.Remove(CustomFieldKeyHelper.StoreItchArchiveVersionGeneration);
+        fields.Remove(CustomFieldKeyHelper.StoreItchVersionOverride);
         fields.Remove(CustomFieldKeyHelper.StoreItchProviderVersion);
         fields.Remove(CustomFieldKeyHelper.StoreItchBuild);
-        fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
-        fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
-        fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
-        fields.Remove(CustomFieldKeyHelper.StoreItchArchivedUpdate);
-        fields.Remove(CustomFieldKeyHelper.StoreItchOfferedBuild);
-        fields.Remove(CustomFieldKeyHelper.StoreItchUpdateContext);
+        CustomFieldKeyHelper.ClearItchUpdateFields(fields);
         item.CustomFields = fields;
     }
 

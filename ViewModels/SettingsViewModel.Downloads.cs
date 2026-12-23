@@ -34,6 +34,39 @@ public partial class SettingsViewModel
         set => _appSettings.Downloads = value;
     }
 
+    public bool EnableGameArchive
+    {
+        get => !DownloadOptions.GameArchiveDisabled;
+        set
+        {
+            if (value == EnableGameArchive) return;
+            var options = DownloadOptions with { GameArchiveDisabled = !value };
+            DownloadOptions = value ? options : options.ProtectExistingInstallers().ProtectItchPackages();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CanConfigureGogArchive));
+            OnPropertyChanged(nameof(CanConfigureItchCleanup));
+            OnPropertyChanged(nameof(AutomaticGogCleanupEnabled));
+            OnPropertyChanged(nameof(ImportedGogCleanupEnabled));
+            OnPropertyChanged(nameof(AutomaticItchCleanupEnabled));
+        }
+    }
+
+    public bool EnableDownloadManager
+    {
+        get => !DownloadOptions.DownloadManagerDisabled;
+        set
+        {
+            if (value == EnableDownloadManager) return;
+            DownloadOptions = DownloadOptions with { DownloadManagerDisabled = !value };
+            OnPropertyChanged();
+        }
+    }
+
+    public string EnableGameArchiveLabel => T("Downloads.EnableGameArchive", "Enable game archive");
+    public string EnableDownloadManagerLabel => T("Downloads.EnableDownloadManager", "Enable Download Manager");
+    public string DownloadModeHint => T("Downloads.FeatureModeHint",
+        "Existing archives are preserved when disabled. Automatic removal must be authorized again after reactivation. Existing download orders remain accessible when action is required.");
+
     public int DownloadUpdateModeIndex
     {
         get => (int)DownloadOptions.AutomaticUpdates;
@@ -160,7 +193,7 @@ public partial class SettingsViewModel
     public string GogRetentionStatus => _archiveRetentionStatus;
     public bool AutomaticGogCleanupEnabled => DownloadOptions.ConfirmedGogCleanupConsent != null;
     public bool ImportedGogCleanupEnabled => DownloadOptions.ConfirmedGogImportedCleanupConsent != null;
-    public bool CanConfigureItchCleanup => DownloadOptions.ItchArchiveIdentity != null && !DownloadOptions.ArchiveRemovalLimited;
+    public bool CanConfigureItchCleanup => !DownloadOptions.GameArchiveDisabled && DownloadOptions.ItchArchiveIdentity != null && !DownloadOptions.ArchiveRemovalLimited;
     public bool AutomaticItchCleanupEnabled => DownloadOptions.ConfirmedItchCleanupConsent != null;
 
     [RelayCommand]

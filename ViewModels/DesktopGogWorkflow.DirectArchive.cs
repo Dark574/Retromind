@@ -25,28 +25,51 @@ internal sealed partial class DesktopGogWorkflow
     internal bool CanRetryDirectArchive(MediaItem? item) => !IsLaunchInProgress &&
         !IsAdditionalInstallerReserved(item) && HasPendingDirectArchive(item);
 
-    internal Task RetryDirectArchiveAsync(MediaItem? item) => item != null && CurrentWindow is { } owner
-        ? RetryDirectArchivesAsync(item, owner) : Task.CompletedTask;
+    internal async Task RetryDirectArchiveAsync(MediaItem? item, CancellationToken ct)
+    {
+        if (item == null || CurrentWindow is not { } owner || !CanRetryDirectArchive(item)) return;
+        var log = new ProcessLogViewModel(T("Gog.Archive.RetryTitle", "Retry archiving") + " · " + item.Title);
+        var dialog = new ProcessLogView { DataContext = log };
+        dialog.Show(owner);
+        log.EnableCancel();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, log.Token);
+        try { await RetryDirectArchivesAsync(item, dialog, cancellation.Token, log); }
+        finally
+        {
+            log.MarkFinished();
+            log.IsRunning = false;
+            AttachDirectArchiveRetry(item, dialog, log);
+        }
+    }
 
     private void AttachDirectArchiveRetry(MediaItem item, Window owner, ProcessLogViewModel log)
     {
-        if (!HasPendingDirectArchive(item))
+        if (!owner.IsVisible || !HasPendingDirectArchive(item))
             return;
-        log.RetryArchiveCommand = new AsyncRelayCommand(async () =>
+        log.RetryArchiveCommand = new AsyncRelayCommand(async ct =>
         {
-            await RetryDirectArchivesAsync(item, owner);
-            if (!HasPendingDirectArchive(item))
+            if (!log.BeginRetry()) return;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, log.Token);
+            try { await RetryDirectArchivesAsync(item, owner, cancellation.Token, log); }
+            finally
             {
-                log.RetryArchiveCommand = null;
-                AppendProcessLog(log, T("Gog.Archive.RetrySucceeded", "The retained installer was archived."));
+                log.MarkFinished();
+                log.IsRunning = false;
+                if (!HasPendingDirectArchive(item))
+                    log.RetryArchiveCommand = null;
             }
         });
     }
 
-    private async Task RetryDirectArchivesAsync(MediaItem item, Window owner)
+    private async Task RetryDirectArchivesAsync(MediaItem item, Window owner, CancellationToken ct, ProcessLogViewModel log)
     {
         if (DirectArchiveManager is not { } manager || !CanRetryDirectArchive(item))
             return;
+        if (Workspace.Settings.Downloads.GameArchiveDisabled)
+        {
+            AppendProcessLog(log, GogArchiveVolume.Message(DownloadReason.GameArchiveDisabled));
+            return;
+        }
         using var operation = TryBeginStoreOperation();
         if (operation == null)
             return;
@@ -56,6 +79,7 @@ internal sealed partial class DesktopGogWorkflow
         {
             try
             {
+                ct.ThrowIfCancellationRequested();
                 var direct = release.Direct!;
                 var installed = StoreInstallationReceipt.Read(item);
                 var dlc = direct.IsDlc ? ReadInstalledDlcs(item).SingleOrDefault(state => state.ProductId == release.GameId) : null;
@@ -74,6 +98,7 @@ internal sealed partial class DesktopGogWorkflow
                     item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion) : null;
                 var language = exactInstall ? item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage) : null;
                 var title = dlc?.Title ?? item.Title;
+                AppendProcessLog(log, title + " · " + T("Gog.Archive.RetryChecking", "Checking the retained installer…"));
                 var baseTitle = item.Title;
                 var success = await Task.Run(() => manager.RetryDirectGogArchiveAsync(release, (pending, settings, current) =>
                     _gogInstallerWorkflowService.RetryDirectArchiveAsync(pending, settings, title, baseTitle, version, language,
@@ -82,20 +107,25 @@ internal sealed partial class DesktopGogWorkflow
                             string.Format(T("Gog.Archive.NewFolderRetryFormat",
                                 "The archive folder for this game is occupied. Create a new folder instead?\n{0}\nYou can also assign an existing installer in the game archive and retry later."), folder),
                             preferCancel: true, confirmLabel: T("Gog.Archive.CreateRetryFolder", "Create archive folder"),
-                            cancelLabel: T("Gog.Archive.RetryLater", "Archive later"))).Unwrap(), CancellationToken.None)));
+                            cancelLabel: T("Gog.Archive.RetryLater", "Archive later"))).Unwrap(), ct)));
                 messages.Add(title + " · " + (success
                     ? T("Gog.Archive.RetrySucceeded", "The retained installer was archived.")
                     : GogArchiveVolume.Message(DownloadReason.GogArchiveStagingProtected)));
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                messages.Add(T("Gog.Archive.RetryCancelled", "Archiving cancelled. Retained installer files are kept."));
+                break;
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or ArgumentException)
             {
-                messages.Add(string.Format(T("Gog.Archive.RetryFailedFormat", "The retained installer could not be archived. {0}"),
+                messages.Add((release.Direct!.IsDlc ? release.ProductTitle ?? release.GameId : item.Title) + " · " +
+                    string.Format(T("Gog.Archive.RetryFailedFormat", "The retained installer could not be archived. {0}"),
                     GogArchiveVolume.Message(GogArchivePublication.FailureReason(ex))) + Environment.NewLine + release.Path);
             }
         }
         item.NotifyStorePresentationChanged();
-        if (messages.Count > 0)
-            await ShowInfoDialog(owner, string.Join(Environment.NewLine + Environment.NewLine, messages), showCopyButton: false);
+        foreach (var message in messages) AppendProcessLog(log, message);
     }
 
     private static string ArchiveCompletionMessage(GogInstallerWorkflowResult result) =>

@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Itch;
@@ -101,7 +102,8 @@ internal sealed partial class DesktopItchWorkflow
             var external = false;
             var selected = await ItchChoiceDialog.ChooseAsync(owner,
                 T("Itch.Replace.Title", "Update or reinstall itch.io game"), choices,
-                T("Itch.Replace.Enqueue", "Queue replacement"), initial, details,
+                Workspace.Settings.Downloads.DownloadManagerDisabled ? DownloadStrings.Install :
+                    T("Itch.Replace.Enqueue", "Queue replacement"), initial, details,
                 canConfirm: choice => choice.Upload.Supported,
                 extraActions: archived == null ?
                 [
@@ -113,7 +115,7 @@ internal sealed partial class DesktopItchWorkflow
                                 Workspace.Settings.PreferPortableLaunchPaths, message => error.Text = message);
                             return local != null;
                         }),
-                    new(T("Itch.Install.QueueExternal", "Check and queue external download"), choice => choice.Upload.CanProbeExternal,
+                    new(ExternalInstallationActionLabel, choice => choice.Upload.CanProbeExternal,
                         async (dialog, choice) =>
                         {
                             try
@@ -146,10 +148,17 @@ internal sealed partial class DesktopItchWorkflow
                 archived == null && local == null && accountRevision != provider?.AccountRevision)
                 throw new ItchException(ItchFailure.AccountChanged);
             var plan = await Task.Run(() => BuildPlan(selection, older, local, external), ct);
+            var jobId = Guid.NewGuid();
             if (downloads.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Update, platform: previous.Platform,
-                    storeGameId: previous.ProductKey, itch: plan))
+                    storeGameId: previous.ProductKey, itch: plan, requestedId: jobId))
+            {
+                if (Workspace.Settings.Downloads.DownloadManagerDisabled)
+                    DirectDownloadProgress.Show(owner, downloads, jobId, item.Title);
                 return true;
-            await ShowInfoDialog(owner, T("Itch.Install.QueueUnavailable", "The installation could not be queued. Check the Download Manager for an existing order."));
+            }
+            await ShowInfoDialog(owner, Workspace.Settings.Downloads.DownloadManagerDisabled
+                ? T("Downloads.DirectInstallUnavailable", "The installation could not start. Check the outstanding download orders.")
+                : T("Itch.Install.QueueUnavailable", "The installation could not be queued. Check the Download Manager for an existing order."));
             return false;
 
             bool IsProvenNewer(ItchPackageSelection choice) => archived != null
@@ -280,6 +289,11 @@ internal sealed partial class DesktopItchWorkflow
             fields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
         else
             fields[CustomFieldKeyHelper.StoreItchPackageOrigin] = receipt.PackageOrigin.ToString();
+        fields.Remove(CustomFieldKeyHelper.StoreItchVersionOverride);
+        if (receipt.ArchiveGeneration is { } generation)
+            fields[CustomFieldKeyHelper.StoreItchArchiveVersionGeneration] = generation.ToString("N");
+        else
+            fields.Remove(CustomFieldKeyHelper.StoreItchArchiveVersionGeneration);
         if (receipt.DisplayVersion == null) fields.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
         else fields[CustomFieldKeyHelper.StoreItchDisplayVersion] = receipt.DisplayVersion;
         if (receipt.ProviderVersion == null) fields.Remove(CustomFieldKeyHelper.StoreItchProviderVersion);
@@ -289,12 +303,7 @@ internal sealed partial class DesktopItchWorkflow
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedReceipt);
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedPath);
         fields.Remove(CustomFieldKeyHelper.StoreItchRetainedRevision);
-        fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
-        fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
-        fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
-        fields.Remove(CustomFieldKeyHelper.StoreItchArchivedUpdate);
-        fields.Remove(CustomFieldKeyHelper.StoreItchOfferedBuild);
-        fields.Remove(CustomFieldKeyHelper.StoreItchUpdateContext);
+        CustomFieldKeyHelper.ClearItchUpdateFields(fields);
         item.CustomFields = fields;
     }
 }

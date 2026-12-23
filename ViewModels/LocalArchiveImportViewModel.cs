@@ -147,11 +147,11 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         Import = new AsyncRelayCommand(ImportAsync, CanImport);
         ReturnTransfer = new AsyncRelayCommand(ct => PerformAsync(async () =>
         {
-            await _store.ReturnTransferAsync(ct);
+            var retained = await _store.ReturnTransferAsync(ct);
             PendingTransfer = null;
             CanReturn = false;
             ClearSelection();
-            Status = Get("Returned");
+            Status = retained == null ? Get("Returned") : string.Format(Get("ReturnedCopiesRetained"), retained);
         }), () => !Busy && CanReturn && PendingTransfer != null);
         CancelImport = new RelayCommand(Import.Cancel, () => Import.CanBeCanceled);
         Import.PropertyChanged += (_, _) => CancelImport.NotifyCanExecuteChanged();

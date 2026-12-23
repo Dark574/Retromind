@@ -86,6 +86,7 @@ internal sealed partial class GogArchiveManifestStore
             var completedProducts = receipts.Where(CompletedRemoval).Select(r => r.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
             if (retry != null && receipts.FirstOrDefault(r => r.GenerationId == retry) is { } retried)
                 completedProducts.Add(retried.Assignment.ProductId);
+            IReadOnlySet<string>? rollbacks = null;
             try
             {
                 if (handoff != null && completedJobs.Count != 0)
@@ -107,7 +108,10 @@ internal sealed partial class GogArchiveManifestStore
                     finally { scope = null; }
                 }
                 if (!completionOnly)
-                    RecordInterruptedCleanup(archive, selection, receipts, canRebind, SaveReceipt, path => TrackDirectory(path), ct);
+                {
+                    rollbacks = ReadRollbackGenerations(selection, overview with { Receipts = receipts });
+                    RecordInterruptedCleanup(archive, selection, receipts, canRebind, SaveReceipt, path => TrackDirectory(path), ct, rollbacks);
+                }
             }
             catch
             {
@@ -129,7 +133,7 @@ internal sealed partial class GogArchiveManifestStore
             try
             {
                 var importedDecisions = ReadCleanupSuppressions(archive);
-                var preview = BuildCleanupPreview(selection, overview, clock, ct, importedDecisions);
+                var preview = BuildCleanupPreview(selection, overview, clock, ct, importedDecisions, rollbacks);
                 deferred = preview.Rows.Any(row => row.Reason == GogArchiveCleanupReason.ReplacementInUse && row.Replacement != null);
                 ActiveCleanup[archive.Id] = interruptOriginals;
                 var candidates = preview.Rows.Where(row => row.Replacement != null && row.Reason == GogArchiveCleanupReason.None &&
@@ -276,6 +280,8 @@ internal sealed partial class GogArchiveManifestStore
                                 indices.Length != previous.Files.Length - previous.RemovedPartIndices.Count()) continue;
                         }
 
+                        if (CurrentRollback(selection, overview.CheckBinding, previous, row.Replacement!))
+                            continue;
                         if (state.Workspace is { } saved && saved.Progress.Parts.Any(p =>
                         {
                             var part = previous.Files.SingleOrDefault(f => f.RelativePath == p.Name);
@@ -288,6 +294,8 @@ internal sealed partial class GogArchiveManifestStore
                             {
                                 RequireCurrent();
                                 RequireSnapshot();
+                                if (CurrentRollback(selection, overview.CheckBinding, previous, row.Replacement!))
+                                    throw new OperationCanceledException();
                                 ArchiveRemovalExecutor.Require(replacement.IsCurrent() &&
                                     archive.FindDirectory(previous.SourceDirectory) == source.Identity &&
                                     (reserveCleanup != null || installerDirectoryInUse?.Invoke(archive.Id, previous.SourceDirectory) != true) &&

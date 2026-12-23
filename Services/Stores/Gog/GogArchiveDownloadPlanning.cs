@@ -11,6 +11,13 @@ internal sealed record GogArchiveOfferSnapshot(DownloadSettings Settings, GogArc
 
 internal sealed record GogArchivePlannedDownload(GogArchiveDownload Download, bool CreatesDirectory);
 
+internal sealed record GogManualArchiveChoice(GogArchivePlannedDownload Planned, bool Present, bool Pending,
+    long DownloadBytes, bool EstimateIsUpperBound)
+{
+    internal GogArchiveDownload Download => Planned.Download;
+    internal bool NeedsQueue => !Present && !Pending;
+}
+
 internal static class GogArchiveDownloadPlanning
 {
     internal static async Task<IReadOnlyList<GogArchivePlannedDownload>> PrepareAsync(
@@ -57,6 +64,41 @@ internal static class GogArchiveDownloadPlanning
                 result.Add(new(job, directory.Kind == GogArchiveDirectoryPlanKind.New));
         }
         return result;
+    }
+
+    internal static GogManualArchiveChoice DescribeManualDownload(GogArchivePlannedDownload planned,
+        GogArchiveUpdatePlan offer, GogArchivePresence presence, bool pending)
+    {
+        var download = planned.Download;
+        if (download.Reason == GogArchiveDownloadReason.UpdateVariant)
+            planned = planned with { Download = download with { Reason = GogArchiveDownloadReason.ManualVariantUpdate,
+                CleanupConsent = null, ImportedCleanupConsent = null } };
+        var parts = offer.Offer.Files;
+        var sets = presence[download.Product.Id].ToArray();
+        var identical = sets.Where(set => set.Receipt is { } receipt && !receipt.HasRemoval &&
+            receipt.Evidence == GogArchiveReceiptEvidence.Provider && receipt.Assignment.BaseProductId == offer.BaseProductId &&
+            receipt.Platform == offer.Offer.Platform && receipt.Language == offer.Offer.Language &&
+            receipt.Files.Length == parts.Length && parts.All(part => receipt.Files.Any(file =>
+                file.RelativePath == part.Name && file.Size == part.Size &&
+                string.Equals(file.ProviderMd5, part.Md5, StringComparison.OrdinalIgnoreCase)))).ToArray();
+        if (identical.Any(set => set.State == GogArchivePresenceState.Complete))
+            return new(planned, true, false, 0, false);
+        if (pending)
+            return new(planned, false, true, 0, false);
+        var bytes = parts.Aggregate(0L, (total, part) => StoreDiskSpaceHelper.SaturatingAdd(total, part.Size));
+        var estimate = !presence.Available || sets.Any(set => set.State is GogArchivePresenceState.Unknown or GogArchivePresenceState.Unassessable);
+        // Missing parts of a documented generation can be repaired in place.
+        // Confirm every retained part against its recorded file identity first.
+        foreach (var set in identical.Where(set => set.State == GogArchivePresenceState.Incomplete &&
+            set.MissingParts is { Count: > 0 } && set.Receipt!.PackageRevision == download.ProviderRevision))
+        {
+            if (set.CheckedParts == null || set.Receipt!.Files.Any(file => !set.MissingParts!.Contains(file.RelativePath) &&
+                (set.CheckedParts.GetValueOrDefault(file.RelativePath) is not { } stamp || !file.RecordedFileIdentity.MatchesLocalObservation(stamp))))
+                continue;
+            bytes = Math.Min(bytes, parts.Where(part => set.MissingParts!.Contains(part.Name))
+                .Aggregate(0L, (total, part) => StoreDiskSpaceHelper.SaturatingAdd(total, part.Size)));
+        }
+        return new(planned, false, false, bytes, estimate);
     }
 
     // A streaming comparison has already established the assignment and checked the

@@ -152,7 +152,7 @@ internal sealed partial class ItchArchiveStore
         receipt.BuildId == observation.BuildId && ItchProvider.SameRevision(receipt.Evidence.Offer, observation.Evidence.Offer, receipt.BuildId, receipt.Platform) &&
         receipt.Evidence.Offer.Architecture(receipt.Platform) == observation.Evidence.Offer.Architecture(receipt.Platform);
 
-    // A check begun after publication can disprove the old retirement basis.
+    // A successful observation after publication can disprove the old retirement basis.
     // The usual pre-publication check is older than the new receipt, so there
     // is no additional read of the optional check cache in the common case.
     private static bool ContradictoryCleanupObservation(StoreDirectoryDeletionHelper.DirectoryIdentity directory,
@@ -165,12 +165,15 @@ internal sealed partial class ItchArchiveStore
         try
         {
             var checks = Read<UpdateFile>(directory, UpdateFileName, MaxManifestBytes);
-            var checkedAt = checks?.Version == UpdateFileVersion && checks.Archive == target.Id ? checks.Checks?.FirstOrDefault(check =>
-                check?.Variant == ItchArchiveVariant.From(previous) && check.IsValid && check.Failure == null &&
-                check.StartedAt >= replacement.ArchivedAt) : null;
+            if (checks?.Version != UpdateFileVersion || checks.Archive != target.Id || checks.Checks == null ||
+                checks.Checks.Any(check => check?.IsValid != true))
+                return true;
+            var checkedAt = checks.Checks.FirstOrDefault(check =>
+                check?.Variant == ItchArchiveVariant.From(previous) && check.IsValid &&
+                check.SucceededAt >= replacement.ArchivedAt);
             return checkedAt != null && (checkedAt.Offer == null || !IsSuccessor(previous, checkedAt.Offer));
         }
-        catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is ItchException or IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static Dictionary<Guid, ItchPendingCleanup>? WithoutCleanup(ItchArchiveManifest manifest, Guid generation)
@@ -215,13 +218,19 @@ internal sealed partial class ItchArchiveStore
         return evidence.Stamp == preview;
     }
 
-    private RemovalCatalog? LoadCleanupCatalog(DownloadSettings settings, ItchArchiveTarget target)
+    private RemovalCatalog? LoadCleanupCatalog(DownloadSettings settings, ItchArchiveTarget target, RemovalCatalog? previous = null)
     {
         var directory = Open(target, settings);
         ItchArchiveManifest manifest;
         FileStamp? stamp, journal;
         using (var reader = ReaderLease(directory, exclusive: false))
+        {
+            using var root = new DirectoryHandle(directory.Path, directory.Entry);
+            if (previous != null && root.ObserveFile(ManifestName) == previous.Stamp &&
+                root.ObserveFile(ArchiveManifestJournal.Name) == previous.JournalStamp)
+                return previous;
             manifest = ReadManifest(directory, target.Id, out stamp, out journal, initialize: false, allowRemoval: true);
+        }
         if (journal != null && manifest.Removal == null && manifest.CompletedRemoval != null)
         {
             // A crash after the metadata commit can leave a completed journal.
@@ -267,7 +276,7 @@ internal sealed partial class ItchArchiveStore
         {
             var (successor, pending) = outstanding[index];
             if (!queue.IsItchCleanupCurrent(settings, requireConsent: false)) return true;
-            if (index != 0) catalog = LoadCleanupCatalog(settings, target);
+            if (index != 0) catalog = LoadCleanupCatalog(settings, target, catalog);
             if (catalog == null) break;
             if (catalog.Manifest.Cleanup?.GetValueOrDefault(successor) != pending) continue;
             var journal = catalog.Manifest.Removal;
@@ -317,7 +326,7 @@ internal sealed partial class ItchArchiveStore
             }
             // A new journal may have been published before a failure. Never
             // edit the manifest under it; its exact transaction is recoverable.
-            var current = LoadCleanupCatalog(settings, target);
+            var current = LoadCleanupCatalog(settings, target, result.Catalog ?? catalog);
             if (current?.Manifest.Removal != null || TemporaryBlock(result.Block)) deferred = true;
             else deferred |= !DiscardCleanup(settings, target, successor, pending, queue);
             if (!TemporaryBlock(result.Block) && result.Block != ArchiveRemovalBlock.StaleMetadata) failure(result.Block);

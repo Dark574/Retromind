@@ -216,7 +216,7 @@ internal sealed partial class LocalArchiveStore
         return pending == null ? null : new LocalTransferPending(
             pending.Request.Name + " → " + Path.Combine(ArchiveFolder, pending.Target),
             archive!.Index.Products.GetValueOrDefault(pending.Product)?.Packages.Any(p => p.Id == pending.Package) == true,
-            pending.Returning);
+            pending.Returning && !CompleteExternalCopy(pending));
     }, ct);
 
     internal Task<LocalArchiveImportResult> ResumeTransferAsync(IProgress<LocalArchiveProgress>? progress,
@@ -225,7 +225,7 @@ internal sealed partial class LocalArchiveStore
         using var volume = OpenVolume(false)!;
         using var archive = OpenMetadata(volume, true, allowTransfer: true)!;
         var pending = ReadTransfer(archive) ?? throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails);
-        if (pending.Returning) throw new LocalArchiveException(LocalArchiveFailure.Busy);
+        if (pending.Returning && !CompleteExternalCopy(pending)) throw new LocalArchiveException(LocalArchiveFailure.Busy);
         return await ContinueTransferAsync(volume, archive, pending, progress, ct).ConfigureAwait(false);
     }, ct);
 
@@ -242,8 +242,11 @@ internal sealed partial class LocalArchiveStore
         if (groupAdditional) request = ResolveAdditionalGroup(archive, request);
         if (request.Product is { } product && !archive.Index.Products.ContainsKey(product))
             throw new LocalArchiveException(LocalArchiveFailure.UnknownProduct);
-        using var root = new DirectoryHandle(source.Root, source.Identity);
         var files = request.Companions.Prepend(request.Selection.Entry).ToArray();
+        if (request.Product == null && archive.Manifest.Products.Length >= MaxProducts ||
+            archive.Index.Entries.Count >= MaxPackages || archive.Manifest.Files.Length + files.Length > MaxFiles)
+            throw new LocalArchiveException(LocalArchiveFailure.ArchiveTooLarge);
+        using var root = new DirectoryHandle(source.Root, source.Identity);
         foreach (var file in files)
         {
             if (ObserveSource(root, source, file.Path) != file)
@@ -298,13 +301,42 @@ internal sealed partial class LocalArchiveStore
             ClearTransfer(archive, journal.Operation);
             return completed;
         }
+        if (CompleteExternalCopy(journal))
+        {
+            journal = RestoreTransferBinding(volume, journal, localOnly: true);
+            return await ExecuteTransferAsync(volume, archive, journal, null, progress, ct).ConfigureAwait(false);
+        }
         var restored = RestoreTransferBinding(volume, journal);
+        if (registered != null)
+        {
+            // The provider guard is installed before moving any parts and cleared only
+            // after the local registration and provider acknowledgement. A later source
+            // file can already belong to an independent operation; it is not our source.
+            using var provider = new DirectoryHandle(restored.Source.Root, restored.Source.Identity);
+            if (ArchiveTransferGuard.Read(provider, out _) == null)
+            {
+                var identity = restored.Source.Kind == LocalTransferKind.Gog
+                    ? GogArchiveVolume.Validate(_transferSettings!).ArchiveId
+                    : new ItchArchiveStore(_profile).Current(_transferSettings!).Id.ToString("N");
+                if (identity != restored.Source.ArchiveId || ReadEntryIdentity(restored.Source.Root) != provider.Identity)
+                    throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
+                var completed = ConfirmRegisteredTransfer(volume, archive, restored, registered);
+                if (ArchiveTransferGuard.Read(provider, out _) != null)
+                    throw new LocalArchiveException(LocalArchiveFailure.Busy);
+                ClearTransfer(archive, restored.Operation);
+                return restored.Source.Kind == LocalTransferKind.Gog
+                    ? completed with { MovedGogPaths = restored.Parts.Select(part => part.Source).ToArray() } : completed;
+            }
+        }
         using var reservation = ReserveTransfer(restored);
         using var lease = OpenTransferSource(restored, registered != null, ct);
         if (!ReferenceEquals(restored, journal))
             SaveTransfer(archive, restored);
         return await ExecuteTransferAsync(volume, archive, restored, lease, progress, ct).ConfigureAwait(false);
     }
+
+    private static bool CompleteExternalCopy(TransferJournal journal) => journal.Source.Kind == LocalTransferKind.External &&
+        journal.Parts.All(part => part.Transferred != null && ValidTransferDigest(part.Digest));
 
     private TransferJournal RestoreTransferBinding(Volume volume, TransferJournal journal, bool localOnly = false)
     {
@@ -419,11 +451,11 @@ internal sealed partial class LocalArchiveStore
     }
 
     private async Task<LocalArchiveImportResult> ExecuteTransferAsync(Volume volume, Metadata archive, TransferJournal journal,
-        LocalTransferLease source, IProgress<LocalArchiveProgress>? progress, CancellationToken ct)
+        LocalTransferLease? source, IProgress<LocalArchiveProgress>? progress, CancellationToken ct)
     {
         if (archive.Manifest.Archive != journal.Archive || volume.Root.Identity != journal.LocalRoot)
             throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);
-        if (journal.Source.Kind != LocalTransferKind.External && source.Root.Identity.MountId != volume.Root.Identity.MountId)
+        if (journal.Source.Kind != LocalTransferKind.External && source!.Root.Identity.MountId != volume.Root.Identity.MountId)
             throw new LocalArchiveException(LocalArchiveFailure.UnsupportedFileSystem);
         var stageName = ".retromind-local-transfer-" + journal.Operation.ToString("N");
         using var parent = OpenParent(volume.Root, journal.Target, out var targetName);
@@ -437,7 +469,7 @@ internal sealed partial class LocalArchiveStore
         // The provider guard outlives the process. It is installed only after the
         // local journal has been saved, under the provider's writer lease.
         if (journal.Source.Kind != LocalTransferKind.External)
-            ArchiveTransferGuard.Mark(source.Root, journal.Operation, Verify);
+            ArchiveTransferGuard.Mark(source!.Root, journal.Operation, Verify);
 
         using var stage = published ? parent.OpenChildDirectory(targetName, journal.Stage!.Value) :
             volume.Root.ReadEntry(stageName, out _) is { } existing ? volume.Root.OpenChildDirectory(stageName, existing) :
@@ -464,15 +496,25 @@ internal sealed partial class LocalArchiveStore
             Verify();
             var part = journal.Parts[i];
             using var destination = OpenParent(stage, part.Target, out var name, create: !published);
-            using var original = OpenParent(source.Root, part.Source, out var originalName);
-            if (original.Identity != part.Parent)
+            var originalName = string.Empty;
+            using var original = copied && part.Transferred != null ? null : OpenParent(source!.Root, part.Source, out originalName);
+            if (original != null && original.Identity != part.Parent)
                 throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, part.Source);
-            var before = original.ObserveFile(originalName);
+            var before = original?.ObserveFile(originalName);
             var after = destination.ObserveFile(name);
             if (part.Transferred is { } saved)
             {
-                if (after != saved || (copied ? before != part.Original : before != null))
+                if (after != saved || !copied && before != null)
                     throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, part.Source);
+                if (copied)
+                {
+                    using var input = destination.OpenRegularFile(name, FileMode.Open, FileAccess.Read, saved.Identity, out _);
+                    if (Convert.ToHexString(await SHA256.HashDataAsync(input, ct).ConfigureAwait(false)) != part.Digest ||
+                        destination.ObserveOpenedFile(input) != saved || destination.ObserveFile(name) != saved)
+                        throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, part.Target);
+                    copiedFiles++;
+                    copiedBytes += saved.Size;
+                }
             }
             else if (published)
                 throw new LocalArchiveException(LocalArchiveFailure.Damaged);
@@ -481,7 +523,7 @@ internal sealed partial class LocalArchiveStore
                 if (before != part.Original || after != null && after.Value.Identity != part.Created &&
                     !(part.Created == null && after.Value.Size == 0))
                     throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, part.Source);
-                using var input = original.OpenRegularFile(originalName, FileMode.Open, FileAccess.Read, before.Value.Identity, out _);
+                using var input = original!.OpenRegularFile(originalName, FileMode.Open, FileAccess.Read, before.Value.Identity, out _);
                 using var output = destination.OpenRegularFile(name, after == null ? FileMode.CreateNew : FileMode.Open,
                     FileAccess.Write, after?.Identity, out var created);
                 if (part.Created != created)
@@ -528,7 +570,7 @@ internal sealed partial class LocalArchiveStore
             {
                 if (after == null && before == part.Original)
                 {
-                    using var pin = original.PinFile(originalName, part.Original);
+                    using var pin = original!.PinFile(originalName, part.Original);
                     Verify();
                     original.MoveEntryTo(originalName, destination, name);
                     _transferCheckpoint?.Invoke(LocalTransferCheckpoint.MovedBeforeSave);
@@ -551,7 +593,7 @@ internal sealed partial class LocalArchiveStore
                     throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, part.Source);
                 if (!ArchiveRemovalExecutor.SameAfterMove(part.Original, after!.Value))
                     throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, part.Source);
-                original.Flush();
+                original!.Flush();
                 destination.Flush();
                 Update(part with { Transferred = after });
             }
@@ -600,10 +642,10 @@ internal sealed partial class LocalArchiveStore
         }
         // The registration is now durable. Ignore metadata may only change here.
         _transferCheckpoint?.Invoke(LocalTransferCheckpoint.Registered);
-        source.Complete();
+        source?.Complete();
         _transferCheckpoint?.Invoke(LocalTransferCheckpoint.ProviderCompleted);
         if (journal.Source.Kind != LocalTransferKind.External)
-            ArchiveTransferGuard.Clear(source.Root, journal.Operation, source.Verify);
+            ArchiveTransferGuard.Clear(source!.Root, journal.Operation, source.Verify);
         _transferCheckpoint?.Invoke(LocalTransferCheckpoint.GuardCleared);
         ClearTransfer(archive, journal.Operation);
         return journal.Source.Kind == LocalTransferKind.Gog
@@ -612,7 +654,7 @@ internal sealed partial class LocalArchiveStore
         void Verify()
         {
             archive.Verify();
-            source.Verify();
+            source?.Verify();
             using var currentParent = OpenParent(volume.Root, journal.Target, out _);
             if (volume.Root.Identity != journal.LocalRoot || currentParent.Identity != journal.TargetParent)
                 throw new LocalArchiveException(LocalArchiveFailure.DifferentArchive);

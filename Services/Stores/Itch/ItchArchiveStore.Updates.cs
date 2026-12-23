@@ -76,8 +76,12 @@ internal sealed partial class ItchArchiveStore
             entry.Receipt.UploadId == plan.UploadId && entry.Receipt.Platform == platform &&
             entry.Receipt.Origin == (plan.BuildId == null ? ItchArchiveOrigin.Classic : ItchArchiveOrigin.Wharf) &&
             entry.Receipt.Evidence.Offer.Channel == offered.Metadata.Channel &&
-            ItchArchiveUpdate.Compare(entry, offered).Status == ItchArchiveUpdateStatus.Current).ToArray();
+            ItchArchiveUpdate.Compare(entry, offered).Status == ItchArchiveUpdateStatus.Current &&
+            (offered.Build != null || offered.Validator == null || HasValidator(entry, offered.Validator))).ToArray();
     }
+
+    internal static bool HasValidator(Entry entry, ItchPackageTransfer.PartialIdentity identity) =>
+        (entry.Observation?.Evidence ?? entry.Receipt.Evidence).Validator == identity && entry.Receipt.Length == identity.Length;
 
     internal ItchArchiveUpdate CheckOrder(DownloadSettings settings, ItchArchiveOrder order, CancellationToken ct)
     {
@@ -85,7 +89,16 @@ internal sealed partial class ItchArchiveStore
         var check = order.Update!;
         var entries = ListProduct(settings, check.Variant.Product, ct, includeAssociated: true)
             .Where(entry => ItchArchiveVariant.From(entry) == check.Variant).ToArray();
-        return ItchArchiveUpdate.Evaluate(check.Variant, entries, check);
+        return EvaluateOrder(check, entries);
+    }
+
+    private static ItchArchiveUpdate EvaluateOrder(ItchArchiveCheck check, IReadOnlyList<Entry> entries)
+    {
+        var decision = ItchArchiveUpdate.Evaluate(check.Variant, entries, check);
+        if (decision.Status == ItchArchiveUpdateStatus.Current && check.Offer is { Build: null, Validator: { } identity } &&
+            !entries.Any(entry => entry.Available && !entry.RemovalPending && HasValidator(entry, identity)))
+            return decision with { Status = ItchArchiveUpdateStatus.UpdateAvailable, Reason = ItchArchiveUpdateReason.ChangedValidator };
+        return decision;
     }
 
     internal async Task CheckUpdatesAsync(DownloadSettings settings, ItchProvider provider, string? product,
@@ -96,7 +109,6 @@ internal sealed partial class ItchArchiveStore
         var known = entries.FirstOrDefault()?.Catalog?.Manifest;
         var scope = known?.Packages.Select(receipt => ItchArchiveVariant.From(new Entry(target, receipt, false)
             { Catalog = entries[0].Catalog })).ToHashSet() ?? [];
-        var entryGroups = entries.GroupBy(ItchArchiveVariant.From).ToDictionary(group => group.Key, group => group.ToArray());
         var pending = new List<ItchArchiveCheck>();
         var interval = Stopwatch.StartNew();
         var context = provider.ArchiveAccountContext;
@@ -166,14 +178,12 @@ internal sealed partial class ItchArchiveStore
                     if (previous.StartedAt > check.StartedAt) continue;
                     if (check.SucceededAt == null && previous.SucceededAt != null)
                     {
-                        if (entryGroups.TryGetValue(check.Variant, out var currentEntries) &&
-                            ItchArchiveUpdate.Evaluate(check.Variant, currentEntries, previous).Status != ItchArchiveUpdateStatus.Unchecked)
-                        {
-                            var preserved = previous with { StartedAt = check.StartedAt, Failure = check.Failure, FailedAt = check.FailedAt, RetryAt = check.RetryAt };
-                            saved[check.Variant] = preserved;
-                            changed.Add(preserved);
-                            continue;
-                        }
+                        // Keep the last successful observation (and its own basis/date),
+                        // even if the current projection no longer uses it for display.
+                        var preserved = previous with { StartedAt = check.StartedAt, Failure = check.Failure, FailedAt = check.FailedAt, RetryAt = check.RetryAt };
+                        saved[check.Variant] = preserved;
+                        changed.Add(preserved);
+                        continue;
                     }
                 }
                 saved[check.Variant] = check;

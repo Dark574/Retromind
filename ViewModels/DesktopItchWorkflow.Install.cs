@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Models.Stores;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores;
@@ -62,6 +63,7 @@ internal sealed partial class DesktopItchWorkflow
 
             ItchChoiceDialog.Choice<ItchPackageSelection>[] choices;
             Uri? storePage = null;
+            var manualOnly = false;
             if (archived != null)
                 choices = [new(archived.Selection, ArchiveEntryText(archived), archived.Available)];
             else
@@ -72,7 +74,9 @@ internal sealed partial class DesktopItchWorkflow
                 ItchPackageList packages;
                 using (BeginBusyCursor(owner))
                     packages = await provider.GetPackagesAsync(long.Parse(GameId(item)!, CultureInfo.InvariantCulture), timeout.Token);
-                if (packages.Uploads.Length == 0)
+                manualOnly = !packages.Uploads.Any(upload => upload.CanTransfer || upload.CanUseLocalPackage) &&
+                    !packages.RequiresClaim && packages.StorePage != null;
+                if (packages.Uploads.Length == 0 && !manualOnly)
                 {
                     var message = packages.RequiresClaim
                         ? T("Itch.Install.ClaimOnSite", "Claim this bundle game on itch.io before installing it.")
@@ -84,17 +88,16 @@ internal sealed partial class DesktopItchWorkflow
                         await ShowInfoDialog(owner, message);
                     return false;
                 }
-                choices = UploadChoices(packages).ToArray();
+                choices = manualOnly ? ManualPackageChoices() : UploadChoices(packages).ToArray();
                 storePage = packages.StorePage;
             }
 
             var hosted = choices.Where(choice => choice.Value.Upload.Supported).ToArray();
             var available = hosted.Length > 0 ? hosted : choices.Where(choice => choice.Value.Upload.CanUseLocalPackage).ToArray();
-            var platform = item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchRetainedReceipt)
-                ? item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform) : "linux";
+            var platform = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform) ?? "linux";
             var preferred = available.Where(choice => choice.Value.Platform == platform).ToArray();
             var (selected, destination) = await ChooseInstallationAsync(owner, item, id, storePage, choices,
-                preferred.Length == 1 ? preferred[0] : available.Length == 1 ? available[0] : null, archived);
+                preferred.Length == 1 ? preferred[0] : available.Length == 1 ? available[0] : null, archived, manualOnly);
             if (selected == null || destination == null)
                 return false;
 
@@ -121,14 +124,21 @@ internal sealed partial class DesktopItchWorkflow
                 if (!await SaveData())
                     throw new ItchException(ItchFailure.Storage);
             }
-            if (archived == null && revision != provider?.AccountRevision ||
+            if (archived == null && !manualOnly && revision != provider?.AccountRevision ||
                 Workspace.FindParentNode(item) == null || ProductKey(item) != id || !ShouldOfferInstall(item))
                 throw new ItchException(ItchFailure.AccountChanged);
             var plan = destination with { RunnerId = runnerId };
+            var jobId = Guid.NewGuid();
             if (downloads.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Installation, platform: package.Platform,
-                    storeGameId: id, itch: plan))
+                    storeGameId: id, itch: plan, requestedId: jobId))
+            {
+                if (Workspace.Settings.Downloads.DownloadManagerDisabled)
+                    DirectDownloadProgress.Show(owner, downloads, jobId, item.Title);
                 return true;
-            await ShowInfoDialog(owner, T("Itch.Install.QueueUnavailable", "The installation could not be queued. Check the Download Manager for an existing order."));
+            }
+            await ShowInfoDialog(owner, Workspace.Settings.Downloads.DownloadManagerDisabled
+                ? T("Downloads.DirectInstallUnavailable", "The installation could not start. Check the outstanding download orders.")
+                : T("Itch.Install.QueueUnavailable", "The installation could not be queued. Check the Download Manager for an existing order."));
         }
         catch (ItchException exception)
         {
@@ -148,7 +158,7 @@ internal sealed partial class DesktopItchWorkflow
     internal async Task<(ItchChoiceDialog.Choice<ItchPackageSelection>? Selection, ItchDownloadPlan? Destination)>
         ChooseInstallationAsync(Window owner, MediaItem item, string gameId, Uri? storePage,
             ItchChoiceDialog.Choice<ItchPackageSelection>[] choices, ItchChoiceDialog.Choice<ItchPackageSelection>? initial,
-            ItchArchiveStore.Entry? archived = null)
+            ItchArchiveStore.Entry? archived = null, bool manualOnly = false)
     {
         var dataRoot = AppPaths.DataRoot;
         var preferPortable = Workspace.Settings.PreferPortableLaunchPaths;
@@ -176,10 +186,20 @@ internal sealed partial class DesktopItchWorkflow
         var archivePath = new TextBlock { Text = Workspace.Settings.Downloads.EffectiveItchArchiveDirectory ??
             T("Itch.Archive.ChooseInDownloads", "Choose an itch.io archive folder in the Download Manager first."),
             TextWrapping = TextWrapping.Wrap };
-        alsoArchive.IsEnabled = Workspace.Settings.Downloads.ItchArchiveIdentity != null;
-        alsoArchive.IsVisible = archivePath.IsVisible = archived == null;
+        alsoArchive.IsEnabled = !Workspace.Settings.Downloads.GameArchiveDisabled && Workspace.Settings.Downloads.ItchArchiveIdentity != null;
+        alsoArchive.IsVisible = archivePath.IsVisible = archived == null && !Workspace.Settings.Downloads.GameArchiveDisabled;
         details.Children.Insert(4, alsoArchive);
         details.Children.Insert(5, archivePath);
+        var version = new TextBox { MaxLength = 200, PlaceholderText = T("Itch.Archive.ImportVersion", "Version (optional)") };
+        if (manualOnly)
+        {
+            details.Children.Insert(0, new TextBlock
+            {
+                Text = T("Itch.Install.ManualDownloadInstructions", "No direct download is available for this game. Download it on itch.io and select the downloaded package."),
+                TextWrapping = TextWrapping.Wrap
+            });
+            details.Children.Insert(1, version);
+        }
         StoreDirectoryDeletionHelper.DirectoryIdentity? pickedParent = null;
         ItchDownloadPlan? destination = null;
         string Occupied() => T("Itch.Install.DestinationOccupied", "This path is already in use. Choose a new game folder.");
@@ -210,7 +230,7 @@ internal sealed partial class DesktopItchWorkflow
             }
         };
         var selected = await ItchChoiceDialog.ChooseAsync(owner, T("Itch.Install.ChoosePackage", "Select an itch.io package"),
-            choices, T("Itch.Install.Enqueue", "Queue installation"), initial, details,
+            choices, InstallationActionLabel, initial, details,
             choice => ConfirmDestinationAsync(choice, null), canConfirm: choice => choice.Upload.Supported,
             extraActions: archived == null ?
             [
@@ -221,7 +241,7 @@ internal sealed partial class DesktopItchWorkflow
                             await ShowInfoDialog(dialog, T("Itch.Auth.BrowserFailed", "Could not open the system browser."));
                         return false;
                     }, ClosesOnSuccess: false),
-                new(T("Itch.Install.QueueExternal", "Check and queue external download"), choice => choice.Upload.CanProbeExternal,
+                new(ExternalInstallationActionLabel, choice => !manualOnly && choice.Upload.CanProbeExternal,
                     async (dialog, choice) =>
                     {
                         if (provider == null || !await ConfirmDestinationAsync(choice, null, external: true))
@@ -245,12 +265,23 @@ internal sealed partial class DesktopItchWorkflow
                         destination = null;
                         return false;
                     }),
-                new(T("Itch.Install.LocalPackage", "Install local package…"), choice => choice.Upload.CanUseLocalPackage,
+                new(manualOnly ? T("Itch.Install.SelectDownloadedPackage", "Select downloaded package…") :
+                    T("Itch.Install.LocalPackage", "Install local package…"), choice => choice.Upload.CanUseLocalPackage,
                     async (dialog, choice) =>
                     {
                         error.IsVisible = false;
                         var source = await ChooseLocalPackageAsync(dialog, item.Title, gameId, choice.Value, preferPortable, ShowError);
-                        return source != null && await ConfirmDestinationAsync(choice, source);
+                        if (source == null) return false;
+                        if (manualOnly)
+                        {
+                            try { source = source with { DisplayVersion = ItchArchiveMetadata.NormalizeVersion(version.Text) }; }
+                            catch (ArgumentException)
+                            {
+                                ShowError(GameArchiveStrings.Get("VersionInvalid", "Enter up to 200 characters without control characters."));
+                                return false;
+                            }
+                        }
+                        return await ConfirmDestinationAsync(choice, source);
                     })
             ] : null);
         return (selected, destination);
@@ -349,8 +380,12 @@ internal sealed partial class DesktopItchWorkflow
                 ? T("Itch.Archive.ConfirmLocal", "Archive ‘{0}’ for ‘{1}’?\n\nGame ID {2} · Upload ID {3} · {4}{5}\n\nYou confirm the association. itch.io has not verified the package.")
                 : T("Itch.Install.ConfirmLocalPackage",
                     "Install the local archive ‘{0}’ for ‘{1}’?\n\nGame ID {2} · Upload ID {3} · {4}{5}\n\nYou confirm this association. itch.io has not verified that the file matches the selected upload.");
-            var message = string.Format(CultureInfo.CurrentCulture, template,
-                Path.GetFileName(path), title, gameId, upload.Id, platform, build);
+            var message = upload.Id == null
+                ? string.Format(CultureInfo.CurrentCulture, T("Itch.Install.ConfirmManualDownload",
+                    "Install ‘{0}’ for ‘{1}’ ({2})? You confirm the association. itch.io has not verified the package."),
+                    Path.GetFileName(path), title, platform)
+                : string.Format(CultureInfo.CurrentCulture, template,
+                    Path.GetFileName(path), title, gameId, upload.Id, platform, build);
             return await ShowConfirmDialog(dialog, message) ? source : null;
         }
         catch (ItchException exception)
@@ -363,6 +398,19 @@ internal sealed partial class DesktopItchWorkflow
         }
         return null;
     }
+
+    private string InstallationActionLabel => Workspace.Settings.Downloads.DownloadManagerDisabled
+        ? DownloadStrings.Install : T("Itch.Install.Enqueue", "Queue installation");
+
+    private string ExternalInstallationActionLabel => Workspace.Settings.Downloads.DownloadManagerDisabled
+        ? T("Itch.Install.DirectExternal", "Check and install external download")
+        : T("Itch.Install.QueueExternal", "Check and queue external download");
+
+    internal static ItchChoiceDialog.Choice<ItchPackageSelection>[] ManualPackageChoices() =>
+    [
+        new(new(0, Guid.Empty, new(null, null, "", 0, null, true, false, ItchUploadStatus.External), "linux"), "Linux"),
+        new(new(0, Guid.Empty, new(null, null, "", 0, null, false, true, ItchUploadStatus.External), "windows"), "Windows")
+    ];
 
     internal static IEnumerable<ItchChoiceDialog.Choice<ItchPackageSelection>> UploadChoices(ItchPackageList packages)
     {
@@ -430,7 +478,7 @@ internal sealed partial class DesktopItchWorkflow
         }
         var preferred = item.RunnerVersionId ?? Workspace.FindInheritedEmulator(item)?.DefaultRunnerVersionId;
         return await ItchChoiceDialog.ChooseAsync(owner, T("Itch.Install.ChooseRunner", "Select a Windows runner"), choices,
-            T("Itch.Install.Enqueue", "Queue installation"), choices.FirstOrDefault(choice => choice.Value == preferred) ??
+            InstallationActionLabel, choices.FirstOrDefault(choice => choice.Value == preferred) ??
             (choices.Count == 1 ? choices[0] : null));
     }
 
@@ -638,7 +686,7 @@ internal sealed partial class DesktopItchWorkflow
             return (await OpenArchivedInputAsync(recovered, metadata), metadata with { DisplayVersion = recovered.ManualVersion, ArchiveGeneration = recovered.Receipt.Generation });
         }
         if (operation.Plan.TechnicalSourceKey(operation.ProductKey, execution.Job.Platform!) != null &&
-            execution.Settings.ItchArchiveIdentity != null)
+            !execution.Settings.GameArchiveDisabled && execution.Settings.ItchArchiveIdentity != null)
         {
             var store = archive ?? new ItchArchiveStore(AppPaths.DataRoot);
             ItchArchiveStore.Entry[] candidates;
@@ -655,7 +703,7 @@ internal sealed partial class DesktopItchWorkflow
                 var identity = provider == null ? null : await provider.ReadDownloadValidatorAsync(
                     operation.GameId!.Value, operation.Plan, execution.Job.Platform!, ct);
                 candidates = candidates.Where(entry => identity != null &&
-                    (entry.Observation?.Evidence ?? entry.Receipt.Evidence).Validator == identity).ToArray();
+                    ItchArchiveStore.HasValidator(entry, identity)).ToArray();
             }
             if (candidates.FirstOrDefault() is { } available)
             {
@@ -702,11 +750,13 @@ internal sealed partial class DesktopItchWorkflow
         try
         {
             var package = await Task.Run(() => input.HashAsync(downloaded, local ? execution.Progress : null, ct), ct);
+            if (local && operation.Plan.LocalSource!.DisplayVersion is { } manualVersion)
+                package = package with { DisplayVersion = manualVersion };
             if (!local && !await provider!.IsDownloadSessionCurrentAsync(operation.Plan, ct))
                 throw new ItchException(ItchFailure.AccountChanged);
             if (archive == null)
             {
-                if (!local && downloads.PendingItchArchive(execution.Job, package) is { } order)
+                if (!execution.Settings.GameArchiveDisabled && !local && downloads.PendingItchArchive(execution.Job, package) is { } order)
                 {
                     var store = new ItchArchiveStore(AppPaths.DataRoot);
                     try

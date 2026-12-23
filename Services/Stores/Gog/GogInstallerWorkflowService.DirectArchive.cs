@@ -111,8 +111,28 @@ public sealed partial class GogInstallerWorkflowService
             if (GogInstallerArchive.GetRevision(historical) == release.Revision)
                 package = historical;
         }
-        package ??= await _installService.ResolveInstallerPackageAsync(release.GameId, platform, installedLanguage, ct)
-            .ConfigureAwait(false) ?? throw new GogArchiveOfferChanged();
+        if (package == null)
+        {
+            try
+            {
+                package = await _installService.ResolveInstallerPackageAsync(release.GameId, platform, installedLanguage, ct)
+                    .ConfigureAwait(false) ?? throw new GogArchiveOfferChanged();
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException)
+            {
+                throw new GogArchivePublicationDeferred(DownloadReason.ProviderCheckFailed);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new GogArchivePublicationDeferred(DownloadReason.NetworkFailure);
+            }
+            catch (System.Net.Http.HttpRequestException ex)
+            {
+                throw new GogArchivePublicationDeferred(ex is GogArchiveRateLimit ? DownloadReason.GogRateLimited :
+                    GogInstallService.IsLikelyAuthenticationIssue(ex) ? DownloadReason.SignIn :
+                    ex.StatusCode == System.Net.HttpStatusCode.NotFound ? DownloadReason.GogOfferChanged : DownloadReason.NetworkFailure);
+            }
+        }
         if (GogInstallerArchive.GetRevision(package) != release.Revision || package.GameId != release.GameId ||
             package.Platform != platform || !evidence.MatchesPackage(package) || package.Files.Count != digests.Count)
             throw new GogArchiveOfferChanged();

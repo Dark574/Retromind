@@ -25,7 +25,7 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long? Uplo
     private sealed record TargetMarker(Guid Id);
     internal bool IsValid => (SelectedOffer == null || SelectedOffer.IsValid) && (AccountId > 0 && Session != Guid.Empty ||
                              AccountId == 0 && Session == Guid.Empty &&
-                             (ArchivedSource != null || LocalSource != null && (Replacement != null || Archive?.Only == true))) && (UploadId > 0 || UploadId == null && OfflineManual) &&
+                             (ArchivedSource != null || LocalSource != null && (Replacement != null || Archive?.Only == true || UploadId == null && BuildId == null))) && (UploadId > 0 || UploadId == null && OfflineManual) &&
                              (BuildId == null || BuildId > 0 && UploadId > 0) &&
                              (Archive?.Only == true ? SharedStagingOnly && TargetId == Guid.Empty && TargetInode == 0 &&
                                 InstallPath == null && Replacement == null && RunnerId == null : TargetId != Guid.Empty && TargetInode != 0) &&
@@ -45,7 +45,7 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long? Uplo
 
     internal bool OfflineManual => AccountId == 0 && Session == Guid.Empty &&
         (Archive?.Import == true || ArchivedSource?.Origin == ItchArchiveOrigin.Manual ||
-            LocalSource != null && Replacement != null);
+            LocalSource != null && (Replacement != null || UploadId == null && BuildId == null));
 
     internal bool ValidProduct(string? product) => ItchArchiveMetadata.IsProductKey(product) &&
         (ItchArchiveMetadata.ProviderId(product) != null || OfflineManual) &&

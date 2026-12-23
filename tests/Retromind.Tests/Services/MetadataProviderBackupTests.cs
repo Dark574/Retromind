@@ -5,6 +5,7 @@ using Retromind.Models;
 using Retromind.Services;
 using Retromind.Services.LocalArchive;
 using Retromind.Services.Stores;
+using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Itch;
 using Retromind.Tests.Services.Stores.Gog;
 using Retromind.Tests.Services.Stores.Itch;
@@ -205,6 +206,96 @@ public sealed class MetadataProviderBackupTests
         time = time.AddSeconds(1);
         Assert.True((await service.CreateBackupAsync(Content(settings), MetadataBackupReason.OnStartup)).IsComplete);
         Assert.False(File.Exists(full.FilePath));
+    }
+
+    [Fact]
+    public async Task F28F_InPlaceArchiveManifestLossCannotReplaceLastCompleteBackup()
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = ItchArchiveStoreTests.Configure(root);
+        var path = ItchArchiveStoreTests.CreateZip(root.CreateDirectory("archive/manual"), "installer", "game.zip");
+        var plan = ItchArchiveStoreTests.ImportPlan(root, target, path);
+        using var input = plan.LocalSource!.Open(root.RootPath);
+        var published = await store.PublishAsync(ItchArchiveStoreTests.Order(plan), input,
+            await input.HashAsync(null, null, default), settings, default);
+        Assert.True(published.Receipt.InPlace);
+        Assert.False(Directory.Exists(root.GetPath("archive/Games")));
+        var time = DateTimeOffset.UtcNow;
+        var service = new MetadataBackupService(root.RootPath, () => time);
+        var full = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.OnStartup);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, full.ItchArchive.Status);
+        File.Delete(root.GetPath("archive", ItchArchiveStore.ManifestName));
+        for (var index = 0; index < 12; index++)
+        {
+            time = time.AddSeconds(1);
+            var backup = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.OnStartup);
+            Assert.NotEqual(MetadataArchiveBackupStatus.Complete, backup.ItchArchive.Status);
+            Assert.False(File.Exists(root.GetPath("archive", ItchArchiveStore.ManifestName)));
+        }
+        Assert.True(File.Exists(full.FilePath));
+        var review = Assert.IsType<PreparedProviderRestore>(await service.PreviewProviderRestoreAsync(full.FilePath, settings, true));
+        Assert.Equal(1, await service.RestoreProviderMetadataAsync(review, settings, true));
+        Assert.Equal(published.Receipt, Assert.Single(store.List(settings)).Receipt);
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task F28F_GogAndLocalManifestLossCannotReplaceLastCompleteBackup()
+    {
+        using var root = new TemporaryDirectory();
+        var gog = GogArchiveBackupTests.MakeFixture(root);
+        var (local, _) = await AddLocal(root);
+        var time = DateTimeOffset.UtcNow;
+        var service = new MetadataBackupService(root.RootPath, () => time);
+        var full = await service.CreateBackupAsync(Content(gog.Settings), MetadataBackupReason.OnStartup);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, full.Archive.Status);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, full.LocalArchive.Status);
+        var gogManifest = root.GetPath("archive", GogArchiveManifest.FileName);
+        var localManifest = Path.Combine(local.ArchiveFolder, LocalArchiveManifest.MetadataDirectory, LocalArchiveStore.ManifestName);
+        File.Delete(gogManifest);
+        File.Delete(localManifest);
+        for (var index = 0; index < 12; index++)
+        {
+            time = time.AddSeconds(1);
+            var backup = await service.CreateBackupAsync(Content(gog.Settings), MetadataBackupReason.OnStartup);
+            Assert.NotEqual(MetadataArchiveBackupStatus.Complete, backup.Archive.Status);
+            Assert.NotEqual(MetadataArchiveBackupStatus.Complete, backup.LocalArchive.Status);
+            Assert.False(File.Exists(gogManifest));
+            Assert.False(File.Exists(localManifest));
+        }
+        Assert.True(File.Exists(full.FilePath));
+        var gogReview = Assert.IsType<PreparedArchiveRestore>(await service.PreviewArchiveRestoreAsync(full.FilePath, gog.Settings));
+        var restored = await service.RestoreArchiveMetadataAsync(gogReview, gog.Settings,
+            gogReview.Plan.Entries.Where(entry => entry.CanSelect).Select(entry => entry.Key).ToArray());
+        Assert.Equal(GogArchiveRestoreStatus.Finished, restored.Status);
+        Assert.True(File.Exists(gogManifest));
+        var review = Assert.IsType<PreparedProviderRestore>(await service.PreviewProviderRestoreAsync(full.FilePath, gog.Settings, false));
+        Assert.Equal(1, await service.RestoreProviderMetadataAsync(review, gog.Settings, false));
+        Assert.True(File.Exists(localManifest));
+    }
+
+    [Theory]
+    [InlineData("clear-after")]
+    [InlineData("clear-before")]
+    [InlineData("unchanged")]
+    public async Task F28F_ExplicitlyClearedItchVersionIsVisibleToBackupReview(string scenario)
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = ItchArchiveStoreTests.Configure(root);
+        var zip = ItchArchiveStoreTests.CreateZip(root.CreateDirectory("archive/manual"), "installer", "game.zip");
+        var plan = ItchArchiveStoreTests.ImportPlan(root, target, zip);
+        plan = plan with { Archive = plan.Archive! with { ManualVersion = "1.3 Beta" } };
+        using var input = plan.LocalSource!.Open(root.RootPath);
+        var published = await store.PublishAsync(ItchArchiveStoreTests.Order(plan), input,
+            await input.HashAsync(null, null, default), settings, default);
+        if (scenario == "clear-before") store.SetVersion(settings, store.List(settings).Single(), null);
+        var service = new MetadataBackupService(root.RootPath);
+        var backup = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        if (scenario == "clear-after") store.SetVersion(settings, store.List(settings).Single(), null);
+        if (scenario == "clear-before") store.SetVersion(settings, store.List(settings).Single(), "1.3 Beta");
+        var review = Assert.IsType<PreparedProviderRestore>(await service.PreviewProviderRestoreAsync(backup.FilePath, settings, true));
+        Assert.Equal(scenario == "unchanged" ? ProviderRestoreState.Identical : ProviderRestoreState.Protected,
+            review.Review.Entries.Single(entry => entry.Id == published.Receipt.Generation).State);
     }
 
     [Theory]

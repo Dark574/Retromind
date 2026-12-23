@@ -11,6 +11,34 @@ namespace Retromind.Tests.Services.Stores.Itch;
 public sealed partial class ItchArchiveStoreTests
 {
     [Theory]
+    [InlineData("missing")]
+    [InlineData("changed-resource")]
+    [InlineData("changed-length")]
+    [InlineData("identical")]
+    public async Task F28F_ClassicSourceReuseRequiresTheCurrentHttpIdentity(string scenario)
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        var work = Work(root, "classic");
+        CreateZip(work.Path, "original bytes");
+        using var input = ItchPackageFile.Open(work, "package");
+        var digest = await input.HashAsync(null, null, default);
+        var plan = Plan(target);
+        var offer = plan.Archive!.Offer with { UpdatedAt = F24Date, CatalogLength = digest.Length };
+        plan = plan with { Archive = plan.Archive with { Offer = offer } };
+        var original = new ItchPackageTransfer.PartialIdentity(new string('A', 64), new string('B', 64), digest.Length);
+        await store.PublishAsync(Order(plan), input, digest with { ArchiveEvidence = new(offer, scenario == "missing" ? null : original) }, settings, default);
+        var offered = scenario switch
+        {
+            "changed-resource" => original with { Resource = new string('C', 64) },
+            "changed-length" or "missing" => original with { Length = digest.Length + 100 },
+            _ => original
+        };
+        plan = plan with { Archive = plan.Archive with { Validator = offered } };
+        Assert.Equal(scenario == "identical" ? 1 : 0, store.FindSourceCandidates(settings, "2", "linux", plan, default).Length);
+    }
+
+    [Theory]
     [InlineData(90, 10, 5, 6, 1, false)]
     [InlineData(10, 90, 5, 4, 0, false)]
     [InlineData(90, 10, 5, 6, 0, true)]

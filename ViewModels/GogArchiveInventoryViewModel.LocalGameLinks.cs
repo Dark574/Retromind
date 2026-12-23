@@ -42,17 +42,25 @@ public sealed partial class GogArchiveInventoryViewModel
         RefreshLibraryGameLinks();
         OpenLinkedLocalPackage = new RelayCommand<LocalArchivePackageRow>(package =>
         {
-            if (_disposed || IsTargetLocked || package == null || !_localProducts.ContainsKey(package.Key.Product)) return;
+            if (_disposed || IsTargetLocked || package == null || !_localProducts.TryGetValue(package.Key.Product, out var product)) return;
             var target = new GameArchiveProductKey(GameArchiveSource.Local, package.Key.Product.ToString("N"));
             if (!GameArchiveRows.Any(row => row.Key == target && row.LocalPackages.Any(part => part.Key == package.Key)))
             {
-                ArchiveSourceFilter = null;
-                TitleSearch = "";
-                StatusFilter = null;
-                LocalStatusFilter = null;
-                PlatformFilter = null;
-                LanguageFilter = null;
-                CleanupFilter = null;
+                if (!IncludesSource(GameArchiveSource.Local)) SetProperty(ref _archiveSourceFilter, null, nameof(ArchiveSourceFilter));
+                var search = TitleSearch.Trim();
+                if (search.Length != 0 && !product.Product.Title.Contains(search, StringComparison.CurrentCultureIgnoreCase) &&
+                    !product.Packages.Any(part => part.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)))
+                    SetProperty(ref _titleSearch, "", nameof(TitleSearch));
+                if (StatusFilter?.Key != null) SetProperty(ref _statusFilter, null, nameof(StatusFilter));
+                if (CleanupFilter?.Key != null) SetProperty(ref _cleanupFilter, null, nameof(CleanupFilter));
+                var state = _localConnected ? product.LocalState : GameArchiveLocalState.Unavailable;
+                if (LocalStatusFilter?.Key is { } local && local != state.ToString())
+                    SetProperty(ref _localStatusFilter, null, nameof(LocalStatusFilter));
+                if (PlatformFilter?.Key is { } platform && platform != package.Platform)
+                    SetProperty(ref _platformFilter, null, nameof(PlatformFilter));
+                if (LanguageFilter?.Key is { } language && !string.Equals(language, package.RawLanguage, StringComparison.OrdinalIgnoreCase))
+                    SetProperty(ref _languageFilter, null, nameof(LanguageFilter));
+                FilterOverview();
             }
             RebuildGameArchiveRows(target, package.Key.Package);
         }, package => !_disposed && !IsTargetLocked && package != null && _localProducts.ContainsKey(package.Key.Product));

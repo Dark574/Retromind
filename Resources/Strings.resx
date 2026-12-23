@@ -4128,6 +4128,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Install.SelectLocalArchive" xml:space="preserve"><value>Select a downloaded archive</value></data>
     <data name="Itch.Install.LocalPackage" xml:space="preserve"><value>Install local package…</value></data>
     <data name="Itch.Install.QueueExternal" xml:space="preserve"><value>Check and queue external download</value></data>
+    <data name="Itch.Install.DirectExternal" xml:space="preserve"><value>Check and install external download</value></data>
     <data name="Itch.Install.Destination" xml:space="preserve"><value>Installation path</value></data>
     <data name="Itch.Install.DestinationOccupied" xml:space="preserve"><value>This path is already in use. Choose a new game folder.</value></data>
     <data name="Itch.Install.DestinationUnavailable" xml:space="preserve"><value>Enter a full path with an available parent folder.</value></data>
@@ -5778,6 +5779,7 @@ The files and existing assignments remain in place.</value>
   <data name="LocalArchive.TransferSelected" xml:space="preserve"><value>Move to local archive …</value></data>
   <data name="LocalArchive.ReturnTransfer" xml:space="preserve"><value>Return files</value></data>
   <data name="LocalArchive.Returned" xml:space="preserve"><value>The import was rolled back.</value></data>
+  <data name="LocalArchive.ReturnedCopiesRetained" xml:space="preserve"><value>The import was cancelled. Copies whose originals could not be verified were kept without registration in: {0}</value></data>
   <data name="LocalArchive.InsufficientSpace" xml:space="preserve"><value>There is insufficient free space in the local archive for the copy.</value></data>
   <data name="LocalArchive.TransferFailed" xml:space="preserve"><value>The import could not be completed.</value></data>
   <data name="LocalArchive.PendingRegistered" xml:space="preserve"><value>The local package has been saved. The import still needs to be finalized.</value></data>
@@ -5918,4 +5920,80 @@ The files and existing assignments remain in place.</value>
   <data name="MetadataBackup.PackageCount" xml:space="preserve"><value>{0} packages</value></data>
   <data name="MetadataBackup.InterruptedAreas" xml:space="preserve"><value>A previous metadata restore was interrupted. Open metadata backups and review the current archive state before continuing.</value></data>
   <data name="MetadataBackup.CreationCancelled" xml:space="preserve"><value>Backup creation was cancelled.</value></data>
+  <data name="Gog.Archive.RetryCancelled" xml:space="preserve">
+    <value>Archiving cancelled. Retained installer files are kept.</value>
+  </data>
+  <data name="Itch.Install.ManualDownloadInstructions" xml:space="preserve">
+    <value>No direct download is available for this game. Download it on itch.io and select the downloaded package.</value>
+  </data>
+  <data name="Itch.Install.SelectDownloadedPackage" xml:space="preserve">
+    <value>Select downloaded package…</value>
+  </data>
+  <data name="Itch.Install.ConfirmManualDownload" xml:space="preserve">
+    <value>Install ‘{0}’ for ‘{1}’ ({2})? You confirm the association. itch.io has not verified the package.</value>
+  </data>
+  <data name="Itch.Install.VersionIndividual" xml:space="preserve">
+    <value>Individual version</value>
+  </data>
+  <data name="Itch.Install.VersionInherited" xml:space="preserve">
+    <value>Inherited from the archive</value>
+  </data>
+  <data name="Downloads.EnableGameArchive" xml:space="preserve">
+    <value>Enable game archive</value>
+  </data>
+  <data name="Downloads.EnableDownloadManager" xml:space="preserve">
+    <value>Enable Download Manager</value>
+  </data>
+  <data name="Downloads.FeatureModeHint" xml:space="preserve">
+    <value>Existing archives are preserved when disabled. Automatic removal must be authorized again after reactivation. Existing download orders remain accessible when action is required.</value>
+  </data>
+  <data name="Downloads.Reason.GameArchiveDisabled" xml:space="preserve">
+    <value>The game archive is disabled. Enable it to resume this order.</value>
+  </data>
+  <data name="Downloads.ActiveOrders" xml:space="preserve">
+    <value>Download orders</value>
+  </data>
+  <data name="GogArchive.Family.SizeUpperBound" xml:space="preserve">
+    <value>up to {0}; unverified local files may be reusable</value>
+  </data>
+  <data name="GogArchive.Family.Summary" xml:space="preserve">
+    <value>{0} selected · {1} already present · {2} already queued · {3} downloads
+Remaining download size: {4}</value>
+  </data>
+  <data name="GogArchive.Family.UnverifiedDlc" xml:space="preserve">
+    <value>{0} DLCs could not be verified and their download sizes are unknown.</value>
+  </data>
+  <data name="GogArchive.Family.BaseOnly" xml:space="preserve">
+    <value>Base game only</value>
+  </data>
+  <data name="GogArchive.Family.AllDlc" xml:space="preserve">
+    <value>Base game and all DLCs</value>
+  </data>
+  <data name="GogArchive.Family.SelectedDlc" xml:space="preserve">
+    <value>Base game and selected DLCs…</value>
+  </data>
+  <data name="GogArchive.Family.Present" xml:space="preserve">
+    <value>Already present</value>
+  </data>
+  <data name="GogArchive.Family.Pending" xml:space="preserve">
+    <value>Already queued</value>
+  </data>
+  <data name="GogArchive.Family.QueueResult" xml:space="preserve">
+    <value>{0} installer sets queued · {1} already present · {2} already queued</value>
+  </data>
+  <data name="Gog.Archive.RetryTitle" xml:space="preserve">
+    <value>Retry archiving</value>
+  </data>
+  <data name="Gog.Archive.RetryChecking" xml:space="preserve">
+    <value>Checking the retained installer…</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.ProviderRollback" xml:space="preserve">
+    <value>The provider has offered this older installer again. Automatic removal is protected.</value>
+  </data>
+  <data name="Itch.Install.VersionReset" xml:space="preserve">
+    <value>Use archive version</value>
+  </data>
+  <data name="Downloads.DirectInstallUnavailable" xml:space="preserve">
+    <value>The installation could not start. Check the outstanding download orders.</value>
+  </data>
 </root>

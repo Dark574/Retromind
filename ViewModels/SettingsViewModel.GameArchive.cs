@@ -89,7 +89,7 @@ public partial class SettingsViewModel
     public bool ArchiveRootConfirmed => DownloadOptions.GameArchiveRoot != null;
     public bool ShowLegacyGogConfirmation => HasLegacyGameArchive && DownloadOptions.GogArchiveIdentity == null &&
         _legacyGogTarget;
-    public bool CanConfigureGogArchive => HasLegacyGameArchive || ArchiveRootConfirmed;
+    public bool CanConfigureGogArchive => !DownloadOptions.GameArchiveDisabled && (HasLegacyGameArchive || ArchiveRootConfirmed);
     public string LegacyArchiveLocations => string.Join(Environment.NewLine,
         "GOG · " + (StoreInstallPathHelper.TryResolveStoredPath(DownloadOptions.EffectiveGogArchiveDirectory, out var gog) ? gog : GogInstallerArchive.DefaultRoot),
         "itch.io · " + (DownloadOptions.EffectiveItchArchiveDirectory ?? GameArchiveStrings.Get("NotConfigured", "Not configured")),

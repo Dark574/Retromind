@@ -65,7 +65,7 @@ internal sealed partial class DesktopDownloadWorkflow
             id => titles.GetValueOrDefault(id) ?? AllItems().FirstOrDefault(item => item.Id == id)?.Title,
             selected, () => selected == null || workspace.FindParentNode(selected) == null ? null : StoreFor(selected),
             IsExcluded, SetExcluded, message => DesktopDialogs.ShowConfirmAsync(dialog, message),
-            ShowGameArchive, () => ShowUpdates(dialog), GetPreparedDlcProducts,
+            workspace.Settings.Downloads.GameArchiveDisabled ? null : ShowGameArchive, () => ShowUpdates(dialog), GetPreparedDlcProducts,
             () => selected != null && workspace.FindParentNode(selected) != null && ItchUpdateTarget.Capture(selected) != null,
             async job =>
             {
@@ -92,7 +92,7 @@ internal sealed partial class DesktopDownloadWorkflow
 
     internal void ShowGameArchive(Window owner, bool showLocalCheck = false)
     {
-        if (!CanShowDownloadWindow(owner))
+        if (workspace.Settings.Downloads.GameArchiveDisabled || !CanShowDownloadWindow(owner))
             return;
         if (_gameArchiveWindow is { } existing)
         {
@@ -182,6 +182,7 @@ internal sealed partial class DesktopDownloadWorkflow
         ApplyLocalCheck(model, showLocalCheck);
         model.ConfigureArchiveUpdates(StartArchiveUpdates, () => _archiveUpdateCancellation?.Cancel());
         model.ItchArchiveChanged = OnItchArchiveChanged;
+        model.ItchVersionChanged = (prior, entry) => _ = RefreshItchVersionsAsync(entry, prior: prior);
         model.ConfigureItchUpdates(itch?.UpdateProvider, StartItchArchiveUpdates, () => _itchArchiveUpdateCancellation?.Cancel(), StartItchArchiveUpdates, StartDetectedItchUpdate);
         model.SetArchiveUpdateProgress(_archiveUpdateCancellation != null || _itchArchiveUpdateCancellation != null,
             _archiveUpdateCancellation != null || _itchArchiveUpdateText.Length == 0 ? _archiveUpdateText : _itchArchiveUpdateText,
@@ -335,12 +336,7 @@ internal sealed partial class DesktopDownloadWorkflow
                 fields[CustomFieldKeyHelper.StoreAutomaticUpdatesExcluded] = "true";
             else
                 fields.Remove(CustomFieldKeyHelper.StoreAutomaticUpdatesExcluded);
-            fields.Remove(CustomFieldKeyHelper.StoreUpdateAvailable);
-            fields.Remove(CustomFieldKeyHelper.StoreUpdateLastCheckedUtc);
-            fields.Remove(CustomFieldKeyHelper.StoreUpdateLastStatus);
-            fields.Remove(CustomFieldKeyHelper.StoreItchArchivedUpdate);
-            fields.Remove(CustomFieldKeyHelper.StoreItchOfferedBuild);
-            fields.Remove(CustomFieldKeyHelper.StoreItchUpdateContext);
+            CustomFieldKeyHelper.ClearItchUpdateFields(fields);
             item.CustomFields = fields;
             workspace.MarkLibraryDirtyAndSaveSoon();
             workspace.RefreshActions();

@@ -44,7 +44,7 @@ internal sealed partial class DesktopItchWorkflow
         Func<IReadOnlyList<ItchArchiveStore.Entry>, ItchArchiveStore.Entry?>? preferred = null)
     {
         var settings = Workspace.Settings.Downloads;
-        if (settings.ItchArchiveIdentity == null)
+        if (settings.GameArchiveDisabled || settings.ItchArchiveIdentity == null)
             return (allowOnline || allowLocalReplacement, null);
         ItchArchiveStore.Entry[] entries;
         try { entries = await Task.Run(() => new ItchArchiveStore(AppPaths.DataRoot).ListProduct(settings, product, includeAssociated: true)); }

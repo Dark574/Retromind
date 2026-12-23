@@ -238,6 +238,96 @@ public sealed partial class LocalArchiveStoreTests
         Assert.True(File.Exists(file));
     }
 
+    [Theory]
+    [InlineData(nameof(LocalTransferCheckpoint.PartSaved), false)]
+    [InlineData(nameof(LocalTransferCheckpoint.PartSaved), true)]
+    [InlineData(nameof(LocalTransferCheckpoint.Published), false)]
+    [InlineData(nameof(LocalTransferCheckpoint.Published), true)]
+    public async Task F28F_ConfirmedExternalCopyCanResumeAfterOriginalChanges(string phase, bool remove)
+    {
+        using var root = new TemporaryDirectory();
+        var main = LocalGameInstallerTests.MakePe(root, "Downloads/setup.exe");
+        var original = File.ReadAllBytes(main);
+        var bin = root.CreateFile("Downloads/setup-1.bin", "data");
+        var local = Existing(root);
+        await TerminateTransferProcess(root, local, Enum.Parse<LocalTransferCheckpoint>(phase), main, null);
+        if (remove) File.Delete(main);
+        else File.AppendAllText(main, "changed source");
+        var result = await local.ResumeTransferAsync(null);
+        Assert.Null(await local.PendingTransferAsync());
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(local.ArchiveFolder, "Fixture/setup.exe")));
+        Assert.Equal("data", File.ReadAllText(bin));
+        Assert.Equal(result.Package, Assert.Single(Assert.Single((await local.BrowseAsync())!.Products).Packages).Id);
+        Assert.Equal(!remove, File.Exists(main));
+    }
+
+    [Fact]
+    public async Task F28F_ReturnOfIncompleteExternalCopyRetainsLastCopiedPartAndReleasesJournal()
+    {
+        using var root = new TemporaryDirectory();
+        var main = LocalGameInstallerTests.MakePe(root, "Downloads/setup.exe");
+        var original = File.ReadAllBytes(main);
+        var bin = root.CreateFile("Downloads/setup-1.bin", "data");
+        var local = Existing(root);
+        await TerminateTransferProcess(root, local, LocalTransferCheckpoint.PartSaved, main, null);
+        File.Delete(main);
+        File.WriteAllText(bin, "changed");
+        await Fails(ChangedFile, () => local.ResumeTransferAsync(null));
+        await local.ReturnTransferAsync();
+        Assert.Null(await local.PendingTransferAsync());
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(local.ArchiveFolder, "Fixture/setup.exe")));
+        Assert.Equal("changed", File.ReadAllText(bin));
+        Assert.Empty((await local.BrowseAsync())!.Products);
+        await AddAsync(local, Native(root, "Archive/independent.sh"));
+    }
+
+    [Fact]
+    public async Task F28F_RegisteredGogTransferDoesNotReclaimReoccupiedSourceAfterGuardCleared()
+    {
+        using var root = new TemporaryDirectory();
+        var main = LocalGameInstallerTests.MakePe(root, "archive/Game/setup.exe");
+        var settings = GogArchiveManifestTests.Confirm(root);
+        var gog = new GogArchiveManifestStore();
+        await SeedTransferIgnores(root, settings, gog, [new("Game", ["setup.exe"])], []);
+        await TerminateTransferProcess(root, Existing(root), LocalTransferCheckpoint.GuardCleared, main, settings);
+        File.WriteAllText(main, "new independent file");
+        await SeedTransferIgnores(root, settings, gog, [new("Game", ["setup.exe"])], []);
+        await using var q = new RemovalQueue(root.RootPath, settings);
+        var local = TransferStore(root, settings, q, gog);
+        var result = await local.ResumeTransferAsync(null);
+        Assert.Null(await local.PendingTransferAsync());
+        Assert.Equal("new independent file", File.ReadAllText(main));
+        Assert.Equal(new[] { "setup.exe" }, Assert.Single((await gog.LoadAsync(settings)).IgnoredImports).Files);
+        Assert.Equal(result.Package, Assert.Single(Assert.Single((await local.BrowseAsync())!.Products).Packages).Id);
+        Assert.False(File.Exists(root.GetPath("archive", Retromind.Services.ArchiveRemoval.ArchiveTransferGuard.Name)));
+    }
+
+    [Fact]
+    public async Task F28F_TransferCapacityRejectedBeforeProviderGuardOrMove()
+    {
+        using var root = new TemporaryDirectory();
+        var main = Native(root, "archive/Game/setup.sh");
+        var settings = GogArchiveManifestTests.Confirm(root);
+        var gog = new GogArchiveManifestStore();
+        await SeedTransferIgnores(root, settings, gog, [new("Game", ["setup.sh"])], []);
+        await using var q = new RemovalQueue(root.RootPath, settings);
+        var local = TransferStore(root, settings, q, gog);
+        await AddAsync(local, Native(root, "Archive/baseline.sh"));
+        var initial = (await local.BrowseAsync())!;
+        var files = Enumerable.Range(0, LocalArchiveManifest.MaxProducts).Select(i =>
+            new LocalArchiveFile($"fixture/{i}.sh", 1, new string('A', 64))).ToArray();
+        var products = files.Select((file, i) => new LocalArchiveProduct(Guid.NewGuid(), $"Product {i}",
+            [new(Guid.NewGuid(), LocalArchivePackageType.MainGame, $"Package {i}", LocalInstallPlatform.Linux,
+                file.Path, [], DateTimeOffset.UtcNow)])).ToArray();
+        File.WriteAllText(ManifestPath(local), JsonSerializer.Serialize(initial with { Products = products, Files = files }, LocalArchiveManifest.Json));
+        var selection = await local.InspectImportAsync(main);
+        await Fails(ArchiveTooLarge, () => local.ImportAsync(Request(selection) with { TargetFolder = "Fixture" }));
+        Assert.True(File.Exists(main));
+        Assert.Null(await local.PendingTransferAsync());
+        Assert.False(File.Exists(root.GetPath("archive", Retromind.Services.ArchiveRemoval.ArchiveTransferGuard.Name)));
+        Assert.Equal(new[] { "setup.sh" }, Assert.Single((await gog.LoadAsync(settings)).IgnoredImports).Files);
+    }
+
     [Fact]
     public async Task TransferProtectsGogV6ReceiptAndLeavesItUnchangedWhenMovingBonus()
     {

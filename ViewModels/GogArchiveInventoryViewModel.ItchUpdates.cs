@@ -16,6 +16,7 @@ public sealed partial class GogArchiveInventoryViewModel
     private Action<string?, bool>? _startItchDownload;
     private Action<string?>? _downloadDetected;
     internal Action<string?>? ItchArchiveChanged { get; set; }
+    internal Action<ItchArchiveStore.Entry, ItchArchiveStore.Entry>? ItchVersionChanged { get; set; }
     private string? _itchCheckContext;
     private Dictionary<ItchArchiveVariant, ItchArchiveCheck> _itchChecks = [];
     private Dictionary<ItchArchiveVariant, ItchArchivePackageRow[]> _itchVariants = [];

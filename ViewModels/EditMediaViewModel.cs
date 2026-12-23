@@ -897,7 +897,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         LoadPlayStatistics();
         MediaType = _originalItem.MediaType;
         InitializeCustomFieldsFromItem();
-        InstalledItchVersion = _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion);
+        InstalledItchVersion = CustomFieldKeyHelper.ItchDisplayVersion(_originalItem.CustomFields);
         _itchVersionReceipt = _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallationReceipt);
         _itchVersionRevision = _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion);
         _initialItchVersion = InstalledItchVersion;
@@ -972,6 +972,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     public string InstalledItchDirectoryLabel => T("Itch.InstalledDirectory", "itch.io installation folder");
     public bool HasInstalledItchDirectory => InstalledItchDirectory != null;
     private string? _itchVersionReceipt, _itchVersionRevision, _initialItchVersion;
+    private bool _resetItchVersion;
     private ItchInstallReceipt? _itchVersionEvidence;
     private bool _editorDisposed;
     [ObservableProperty] private string? _installedItchVersion;
@@ -986,17 +987,49 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
 
     private async Task LoadItchVersionEvidenceAsync()
     {
-        if (_originalItem.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchProviderVersion) ||
-            _originalItem.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchBuild) || ItchUpdateTarget.Capture(_originalItem) is not { } target) return;
+        if (ItchUpdateTarget.Capture(_originalItem) is not { } target) return;
         var receipt = await Task.Run(() => target.ReadReceipt(AppPaths.DataRoot));
         if (_editorDisposed || target != ItchUpdateTarget.Capture(_originalItem)) return;
         _itchVersionEvidence = receipt;
         OnPropertyChanged(nameof(InstalledItchVersionFallback));
+        OnPropertyChanged(nameof(InstalledItchVersionOrigin));
+        OnPropertyChanged(nameof(CanResetItchVersion));
     }
 
-    private bool IsItchVersionEditValid() => !CanEditInstalledItchVersion || InstalledItchVersion == _initialItchVersion ||
+    private bool HasInheritedItchVersion => _originalItem.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchArchiveVersionGeneration) ||
+        _itchVersionEvidence?.ArchiveGeneration != null;
+    private bool HasIndividualItchVersion => _originalItem.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchVersionOverride) ||
+        !_originalItem.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchArchiveVersionGeneration) &&
+        _itchVersionEvidence is { ArchiveGeneration: not null } evidence && _initialItchVersion != evidence.DisplayVersion;
+    public string? InstalledItchVersionOrigin => HasInheritedItchVersion
+        ? !_resetItchVersion && (InstalledItchVersion != _initialItchVersion ? !string.IsNullOrWhiteSpace(InstalledItchVersion) : HasIndividualItchVersion)
+            ? T("Itch.Install.VersionIndividual", "Individual version")
+            : T("Itch.Install.VersionInherited", "Inherited from the archive")
+        : null;
+    public bool CanResetItchVersion => HasInheritedItchVersion && !_resetItchVersion &&
+        (HasIndividualItchVersion || InstalledItchVersion != _initialItchVersion);
+    public string ResetItchVersionLabel => T("Itch.Install.VersionReset", "Use archive version");
+
+    [RelayCommand]
+    private void ResetItchVersion()
+    {
+        InstalledItchVersion = _originalItem.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchArchiveVersionGeneration)
+            ? _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion) : _itchVersionEvidence?.DisplayVersion;
+        _resetItchVersion = true;
+        OnPropertyChanged(nameof(InstalledItchVersionOrigin));
+        OnPropertyChanged(nameof(CanResetItchVersion));
+    }
+
+    partial void OnInstalledItchVersionChanged(string? value)
+    {
+        _resetItchVersion = false;
+        OnPropertyChanged(nameof(InstalledItchVersionOrigin));
+        OnPropertyChanged(nameof(CanResetItchVersion));
+    }
+
+    private bool IsItchVersionEditValid() => !CanEditInstalledItchVersion || InstalledItchVersion == _initialItchVersion && !_resetItchVersion ||
         ItchArchiveMetadata.ValidVersion(string.IsNullOrWhiteSpace(InstalledItchVersion) ? null : InstalledItchVersion.Trim()) &&
-        _initialItchVersion == _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion) &&
+        _initialItchVersion == CustomFieldKeyHelper.ItchDisplayVersion(_originalItem.CustomFields) &&
         _itchVersionReceipt == _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallationReceipt) &&
         _itchVersionRevision == _originalItem.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion);
     public string ItchVersionLabel => T("Itch.Archive.InstalledVersion", "Installed version");

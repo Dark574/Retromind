@@ -43,6 +43,54 @@ public sealed partial class ItchArchiveStoreTests
         List<string>? changed = null, List<ArchiveRemovalBlock>? failures = null) => store.RunCleanupAsync(settings, queue,
             product => changed?.Add(product), failure => failures?.Add(failure));
 
+    [Fact]
+    public async Task F28F_BlockedCleanupReusesUnchangedLargeCatalog()
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        settings = store.AllowFutureCleanup(settings);
+        var old = await F26Publish(root, store, settings, F26Plan(target, 90, 5), "old");
+        var next = await F26Publish(root, store, settings,
+            store.AuthorizeSelectedCleanup(settings, "2", "linux", F26Plan(target, 10, 6)), "new");
+        var manifest = store.Browse(settings);
+        var packages = manifest.Packages.ToList();
+        var cleanup = new Dictionary<Guid, ItchPendingCleanup>(manifest.Cleanup!);
+        for (var i = 3; i <= 101; i++)
+        {
+            var previous = Clone(old.Receipt, i);
+            var successor = Clone(next.Receipt, i);
+            packages.Add(previous);
+            packages.Add(successor);
+            cleanup.Add(successor.Generation, new(settings.ConfirmedItchCleanupConsent!.Value,
+                previous.Generation, ItchArchiveUpdate.Basis([new ItchArchiveStore.Entry(target, previous, true)])[0]));
+        }
+        for (var i = 102; i <= 10001; i++)
+            packages.Add(Clone(old.Receipt, i));
+        var path = root.GetPath("archive", ItchArchiveStore.ManifestName);
+        File.WriteAllText(path, JsonSerializer.Serialize(manifest with { Packages = packages.ToArray(), Cleanup = cleanup }));
+        var entry = store.ListProduct(settings, "2", default).Single(package => package.Receipt.Generation == old.Receipt.Generation);
+        await using var q = new RemovalQueue(root.RootPath, settings);
+        using var reader = store.OpenSource(entry.Source, 2, 17, 90, "linux", settings).Input;
+        using var monitor = new GogArchiveManifestTests.OpenMonitor([path, F26Path(root, old), F26Path(root, next)]);
+        var allocation = GC.GetTotalAllocatedBytes(true);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(await F26Cleanup(store, settings, q.Manager));
+        timer.Stop();
+        var allocated = GC.GetTotalAllocatedBytes(true) - allocation;
+        var opens = monitor.CountOpens();
+        Console.WriteLine($"F28F blocked=100 products=10000 packages={packages.Count} manifest opens={opens[path]} allocated={allocated} elapsed_ms={timer.Elapsed.TotalMilliseconds:F1}");
+        Assert.Equal(0, opens[F26Path(root, old)] + opens[F26Path(root, next)]);
+        Assert.Equal(100, store.Browse(settings).Cleanup!.Count);
+        Assert.InRange(opens[path], 1, 2);
+
+        static ItchArchiveReceipt Clone(ItchArchiveReceipt receipt, int game)
+        {
+            var generation = Guid.NewGuid();
+            return receipt with { Generation = generation, GameId = game, ReadablePath = false,
+                PackagePath = ItchArchiveMetadata.PackagePath(receipt.Title, game, generation, receipt.Format) };
+        }
+    }
+
     [Theory]
     [InlineData("disabled", false)]
     [InlineData("enabled", true)]
@@ -461,8 +509,10 @@ public sealed partial class ItchArchiveStoreTests
         Assert.True(File.Exists(root.GetPath("detached", old.Receipt.PackagePath)));
     }
 
-    [Fact]
-    public async Task F26_ConfirmedOlderProviderOfferCancelsDeferredRetirement()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F26_ConfirmedOlderProviderOfferCancelsDeferredRetirement(bool subsequentFailure)
     {
         using var root = new TemporaryDirectory();
         var (store, settings, target) = Configure(root);
@@ -471,9 +521,25 @@ public sealed partial class ItchArchiveStoreTests
         var next = await F26Publish(root, store, settings, store.AuthorizeSelectedCleanup(settings, "2", "linux",
             F26Plan(target, 10, 6, architecture: "amd64", version: "1.3")), "new");
         using var http = new HttpClient(new F24Http(_ => throw new InvalidOperationException("Unexpected payload.")));
-        var provider = F24Provider(root, http, (_, _) => Task.FromResult(F24Uploads(F24Wharf(17, 90, 5))));
-        await store.CheckUpdatesAsync(settings, provider, "2", _ => { }, default);
+        var fail = false;
+        var provider = F24Provider(root, http, (_, _) => fail ? throw new ItchException(ItchFailure.Forbidden) :
+            Task.FromResult(F24Uploads(F24Wharf(17, 90, 5))));
         await using var q = new RemovalQueue(root.RootPath, settings);
+        var predecessor = store.List(settings).Single(entry => entry.Receipt.Generation == old.Receipt.Generation);
+        using (var reader = store.OpenSource(predecessor.Source, 2, 17, 90, "linux", settings).Input)
+        {
+            Assert.True(await F26Cleanup(store, settings, q.Manager));
+            await store.CheckUpdatesAsync(settings, provider, "2", _ => { }, default);
+            if (subsequentFailure)
+            {
+                fail = true;
+                await store.CheckUpdatesAsync(settings, provider, "2", _ => { }, default);
+                var check = Assert.Single(F24Statuses(store, settings, provider)).Value;
+                Assert.Equal(ItchFailure.Forbidden, check.Failure);
+                Assert.Equal(90L, check.Offer!.Build);
+            }
+        }
+        store = new ItchArchiveStore(root.RootPath);
         Assert.False(await F26Cleanup(store, settings, q.Manager));
         Assert.True(File.Exists(F26Path(root, old)));
         Assert.True(File.Exists(F26Path(root, next)));

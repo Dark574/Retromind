@@ -20,7 +20,11 @@ public partial class MainWindowViewModel
     private volatile IReadOnlySet<(string ItemId, string? StoreGameId)> _pendingGogInstallations =
         ImmutableHashSet<(string, string?)>.Empty;
 
+    private bool _hasOutstandingDownloads;
     public bool HasDownloadRecovery => _hasDownloadRecovery;
+    public bool ShowDownloadManagerButton => !_currentSettings.Downloads.DownloadManagerDisabled || _hasOutstandingDownloads;
+    public string DownloadManagerLabel => _currentSettings.Downloads.DownloadManagerDisabled
+        ? T("Downloads.ActiveOrders", "Download orders") : DownloadStrings.Title;
     internal bool HasPendingGogArchive(MediaItem item) => _gogWorkflow.HasPendingDirectArchive(item);
     public bool IsGameArchiveConfigured => _isGameArchiveConfigured;
     public IReadOnlySet<(string ItemId, string? StoreGameId)> PendingGogInstallations => _pendingGogInstallations;
@@ -31,14 +35,15 @@ public partial class MainWindowViewModel
         DownloadState.Installing => T("Downloads.State.Installing", "Installing"),
         _ when HasDownloadRecovery =>
             T("Downloads.RecoveryAvailable", "A game installation may need repair. Open the download manager."),
-        _ => DownloadStrings.Title
+        _ => DownloadManagerLabel
     };
 
     private void OnDownloadQueueChanged()
     {
         var status = _downloads.GetQueueStatus();
         if (status.Activity.GetValueOrDefault() != _downloadActivity || status.NeedsRepair != _hasDownloadRecovery ||
-            !ReferenceEquals(status.PendingGogInstallations, _pendingGogInstallations))
+            !ReferenceEquals(status.PendingGogInstallations, _pendingGogInstallations) ||
+            _hasOutstandingDownloads != _downloads.HasOutstandingDownloads)
             UiThreadHelper.Post(RefreshDownloadQueueStatus);
     }
 
@@ -46,6 +51,11 @@ public partial class MainWindowViewModel
     {
         var status = _downloads.GetQueueStatus();
         var activity = status.Activity.GetValueOrDefault();
+        if (_hasOutstandingDownloads != _downloads.HasOutstandingDownloads)
+        {
+            _hasOutstandingDownloads = _downloads.HasOutstandingDownloads;
+            OnPropertyChanged(nameof(ShowDownloadManagerButton));
+        }
         if (activity != _downloadActivity || status.NeedsRepair != _hasDownloadRecovery)
         {
             _downloadActivity = activity;
@@ -69,7 +79,10 @@ public partial class MainWindowViewModel
 
     private void RefreshGameArchiveVisibility()
     {
-        var configured = GameArchiveConfiguration.IsConfigured(_currentSettings.Downloads ?? new DownloadSettings(), AppPaths.DataRoot);
+        OnPropertyChanged(nameof(ShowDownloadManagerButton));
+        OnPropertyChanged(nameof(DownloadManagerLabel));
+        var settings = _currentSettings.Downloads ?? new DownloadSettings();
+        var configured = !settings.GameArchiveDisabled && GameArchiveConfiguration.IsConfigured(settings, AppPaths.DataRoot);
         if (configured == _isGameArchiveConfigured)
             return;
         _isGameArchiveConfigured = configured;

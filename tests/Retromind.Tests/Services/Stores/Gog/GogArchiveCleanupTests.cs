@@ -14,6 +14,40 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F28F_GogRollbackObservationProtectsDeferredPredecessor(bool subsequentFailure)
+    {
+        using var fixture = new Fixture(recordChecks: true);
+        var previous = await fixture.Publish("11", "1.0", "original", platform: GogInstallPlatform.Linux);
+        var replacement = await fixture.Publish("11", "2.0", "replacement", [previous], platform: GogInstallPlatform.Linux);
+        var path = Path.Combine(fixture.Archive, previous.SourceDirectory, previous.Files[0].RelativePath);
+        var inUse = true;
+        var store = new GogArchiveManifestStore(checks: fixture.Checks, installerDirectoryInUse: (_, _) => inUse);
+        await store.RunCleanupAsync(fixture.Settings, [], () => true);
+        Assert.True(File.Exists(path));
+        using var api = new GogArchiveInventoryTests.Fixture(["11"], ["11"], checkStore: fixture.Checks);
+        api.AddProduct("11", "Game 11", [], api.Group("linux", "en", "fixture-group", "1.0",
+            api.Part("setup.sh", "original")));
+        await api.SignInAsync();
+        var overview = await store.LoadOverviewAsync(fixture.Settings);
+        var offer = await api.Inventory.CompareArchiveAsync(store, fixture.Settings, overview, "11");
+        Assert.Equal(previous.GenerationId, Assert.Single(offer.Variants).MatchingGeneration);
+        if (subsequentFailure)
+        {
+            api.Responses["/products/11"] = () => new(System.Net.HttpStatusCode.Forbidden);
+            _ = await api.Inventory.CompareArchiveAsync(store, fixture.Settings, overview, "11");
+        }
+        var observations = fixture.Checks.ReadOffers(GogArchiveTarget.Capture(fixture.Settings), new HashSet<string> { "11" });
+        Assert.Equal(previous.GenerationId, Assert.Single(observations).MatchingGeneration);
+        Assert.True(Assert.Single(observations).SucceededAt >= replacement.VerifiedUtc);
+        inUse = false;
+        await new GogArchiveManifestStore(checks: new GogArchiveCheckStore(fixture.Root.RootPath))
+            .RunCleanupAsync(fixture.Settings, [], () => true);
+        Assert.True(File.Exists(path));
+    }
+
     [Fact]
     public async Task CurrentManagedSetHasNoCleanupWarningWhenItHasNoReplacement()
     {

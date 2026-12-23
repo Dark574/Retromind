@@ -100,6 +100,7 @@
                        </StackPanel>
                    </Button>
                    <Button Command="{Binding OpenDownloadsCommand}"
+                           IsVisible="{Binding ShowDownloadManagerButton}"
                            ToolTip.Tip="{Binding DownloadManagerToolTip}"
                            Background="Transparent" BorderThickness="0" Height="30" Padding="8,0"
                            VerticalContentAlignment="Stretch" Foreground="{Binding TextColor}">
@@ -110,7 +111,7 @@
                                    <Ellipse Width="7" Height="7" Fill="Orange" HorizontalAlignment="Right"
                                             VerticalAlignment="Top" IsVisible="{Binding HasDownloadRecovery}" />
                                </Grid>
-                               <TextBlock Text="{x:Static p:DownloadStrings.Title}" VerticalAlignment="Center" />
+                               <TextBlock Text="{Binding DownloadManagerLabel}" VerticalAlignment="Center" />
                            </StackPanel>
                            <!-- The underline must never participate in the button's desired size. -->
                            <Canvas IsHitTestVisible="False">

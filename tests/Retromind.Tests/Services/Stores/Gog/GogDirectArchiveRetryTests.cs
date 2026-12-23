@@ -27,7 +27,14 @@ public sealed partial class GogInstallerWorkflowServiceTests
     [InlineData(false, "ownership-lost")]
     [InlineData(false, "reconfirmed")]
     [InlineData(false, "multiple")]
+    [InlineData(false, "multiple-dlc-failure")]
     [InlineData(true, "offer-changed")]
+    [InlineData(true, "offer-json")]
+    [InlineData(true, "offer-timeout")]
+    [InlineData(true, "offer-link")]
+    [InlineData(true, "offer-unauthorized")]
+    [InlineData(true, "offer-cancelled")]
+    [InlineData(false, "staging-nochange")]
     public async Task F28D_DirectArchiveRetrySurvivesProcessRestart(bool legacy, string scenario)
     {
         using var root = new TemporaryDirectory();
@@ -98,6 +105,34 @@ public sealed partial class GogInstallerWorkflowServiceTests
             revisions.Add(laterRevision);
             expectedContents = "game two";
         }
+        if (scenario == "multiple-dlc-failure")
+        {
+            var dlcSource = CreateInstallerScript(root.CreateDirectory("dlc-fixture"));
+            File.WriteAllText(dlcSource, File.ReadAllText(dlcSource).Replace("game.x86_64", "dlc.x86_64"));
+            var dlcPackage = package with { GameId = "124", BaseProductId = "123", ProductTitle = "DLC",
+                Files = [VerifiedInstallerFile("https://unused.invalid/dlc.sh", dlcSource)] };
+            var dlcRevision = GogInstallerArchive.GetRevision(dlcPackage);
+            var dlcStage = Path.Combine(target, ".retromind-gog-installers", "dlc", "124", "linux", dlcRevision);
+            using var dlcHttp = new HttpClient(new DlcDownloadHandler(File.ReadAllBytes(dlcSource)));
+            // Install with the archive detached so that the retained DLC is a genuine pending component.
+            var detached = settings with { GogArchiveDirectory = "DetachedArchive" };
+            var dlc = await CreateService(root.RootPath, dlcHttp).RunAsync(new(item, "123", target, GogInstallPlatform.Linux,
+                dlcPackage, dlcStage, GogWindowsInstallerPreference.AutoPrefer64, false, false, false, false, true,
+                detached), _ => { });
+            Assert.True(dlc.Success, dlc.ErrorMessage);
+            Assert.True(dlc.ArchivePending);
+            var state = new GogDlcInstallationState { ProductId = "124", Title = "DLC", Platform = "linux",
+                InstalledVersion = dlcPackage.Version, InstalledProviderSignature = GogInstallerFingerprint.BuildSignature(dlcPackage),
+                InstallationReceipt = Guid.NewGuid().ToString("N") };
+            item.GogDlcInstallations = [state];
+            secondUse = dlc.StagingUse!;
+            var dlcRelease = Assert.IsType<GogQueuedStagingRelease>(secondUse.CaptureRelease(item, "123", target,
+                StoreInstallationReceipt.ReadDlc(item, state)!.Receipt!, settings, true, true));
+            releases.Insert(0, dlcRelease with { Direct = dlcRelease.Direct! with { Published = true } });
+            revisions.Add(dlcRevision);
+            stages.Add(dlcStage);
+            File.AppendAllText(dlc.DownloadedPackage!.EntryFilePath, "changed DLC installer");
+        }
         var queuePath = root.GetPath("State", "downloads.json");
         using (var queue = new DownloadQueueStore(queuePath))
         {
@@ -147,10 +182,17 @@ public sealed partial class GogInstallerWorkflowServiceTests
         Assert.Equal("unrelated historical installer", File.ReadAllText(historical));
         Assert.Equal(revisions.Count, Directory.GetFiles(root.GetPath("installer-logs"), "retromind-install.log", SearchOption.AllDirectories).Length);
         if (scenario is "changed" or "missing" or "declined" or "busy" or "space" or "readonly" or
-            "medium-missing" or "medium-different" or "ownership-lost" or "offer-changed")
+            "medium-missing" or "medium-different" or "ownership-lost" or "staging-nochange" || scenario.StartsWith("offer-", StringComparison.Ordinal))
         {
             Assert.Equal(scenario != "missing", File.Exists(result.DownloadedPackage!.EntryFilePath));
             Assert.Empty((await new GogArchiveManifestStore().LoadOverviewAsync(settings)).Receipts);
+            return;
+        }
+        if (scenario == "multiple-dlc-failure")
+        {
+            Assert.Equal("game", File.ReadAllText(Path.Combine(target, "dlc.x86_64")));
+            Assert.Equal("123", Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings)).Receipts).Assignment.ProductId);
+            Assert.True(Directory.Exists(stages[1]));
             return;
         }
         var overview = await new GogArchiveManifestStore().LoadOverviewAsync(settings);
@@ -185,12 +227,32 @@ public sealed partial class GogInstallerWorkflowServiceTests
         var settings = JsonSerializer.Deserialize<DownloadSettings>(File.ReadAllText(Path.Combine(profile, "retry-settings.json")))!;
         var item = JsonSerializer.Deserialize<MediaItem>(File.ReadAllText(Path.Combine(profile, "retry-item.json")))!;
         var queuePath = Path.Combine(profile, "State", "downloads.json");
-        var manager = new DownloadManagerService(queuePath, new RecordingErrorService(), TimeProvider.System);
+        var synced = 0;
+        var checks = new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true, SingleWriter = true };
+        var work = System.Threading.Channels.Channel.CreateUnbounded<int>(checks);
+        var manager = new DownloadManagerService(queuePath, new RecordingErrorService(), TimeProvider.System,
+            queueCheckpoint: stage => { if (stage == DownloadQueueCheckpoint.Synced) Interlocked.Increment(ref synced); });
         try
         {
             manager.Start(settings, (_, _) => throw new InvalidOperationException("No transfer or installation expected."),
-                gogStagingTransfer: mode == "cleanup" ? action => { action(); return Task.CompletedTask; } : null);
-            manager.SetPublishedInstallations([StoreInstallationReceipt.Read(item)!]);
+                gogStagingTransfer: mode is "cleanup" or "staging-nochange" ? action =>
+                {
+                    var before = Volatile.Read(ref synced);
+                    action();
+                    work.Writer.TryWrite(Volatile.Read(ref synced) - before);
+                    return Task.CompletedTask;
+                } : null);
+            manager.SetPublishedInstallations([StoreInstallationReceipt.Read(item)!, .. (item.GogDlcInstallations ?? [])
+                .Select(state => StoreInstallationReceipt.ReadDlc(item, state)).OfType<InstalledGameVersion>()]);
+            if (mode == "staging-nochange")
+            {
+                var first = await work.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+                manager.RequestArchiveCleanup();
+                var second = await work.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(0, first + second);
+                Assert.Single(manager.PendingDirectArchives(item.Id));
+                return 0;
+            }
             if (mode == "cleanup")
             {
                 for (var attempt = 0; attempt < 100; attempt++)
@@ -202,6 +264,20 @@ public sealed partial class GogInstallerWorkflowServiceTests
                 return 1;
             }
             var pendingArchives = manager.PendingDirectArchives(item.Id);
+            if (mode == "multiple-dlc-failure")
+            {
+                Assert.Equal(2, pendingArchives.Length);
+                var multipleWorkflow = CreateService(profile);
+                Task<bool> RetryComponent(GogQueuedStagingRelease component) => manager.RetryDirectGogArchiveAsync(component,
+                    (release, selection, current) => multipleWorkflow.RetryDirectArchiveAsync(release, selection,
+                        release.ProductTitle!, item.Title, null, null, current, _ => Task.FromResult(true), default));
+                var dlc = pendingArchives.Single(component => component.Direct!.IsDlc);
+                var error = await Assert.ThrowsAnyAsync<IOException>(() => RetryComponent(dlc));
+                Assert.Equal(DownloadReason.GogArchiveStagingProtected, GogArchivePublication.FailureReason(error));
+                Assert.True(await RetryComponent(pendingArchives.Single(component => !component.Direct!.IsDlc)));
+                Assert.Equal("124", Assert.Single(manager.PendingDirectArchives(item.Id)).GameId);
+                return 0;
+            }
             if (mode == "multiple")
             {
                 Assert.Equal(2, pendingArchives.Length);
@@ -220,12 +296,32 @@ public sealed partial class GogInstallerWorkflowServiceTests
                 if (step == GogArchivePublicationStep.CopyFile && mode is "space" or "readonly")
                     throw new IOException("Synthetic storage failure", mode == "space" ? 28 : 30);
             });
-            using var changedOffer = mode == "offer-changed" ? new GogArchiveInventoryTests.Fixture(["123"], ["123"]) : null;
+            using var cancellation = new CancellationTokenSource();
+            using var changedOffer = mode.StartsWith("offer-", StringComparison.Ordinal) ? new GogArchiveInventoryTests.Fixture(["123"], ["123"]) : null;
             if (changedOffer != null)
             {
                 changedOffer.AddProduct("123", "Game", [], changedOffer.Group("linux", "en", "fixture-group", "3.0",
                     changedOffer.Part("installer.sh", "newer provider bytes")));
                 await changedOffer.SignInAsync();
+                if (mode == "offer-json")
+                    changedOffer.Responses["/products/123"] = () => new(System.Net.HttpStatusCode.OK) { Content = new StringContent("{") };
+                if (mode == "offer-link")
+                    changedOffer.Responses["/products/123"] = () => new(System.Net.HttpStatusCode.OK)
+                    { Content = new StringContent("{\"downloads\":{\"installers\":[{\"os\":\"linux\",\"language\":\"en\",\"version\":\"1.0\",\"files\":[{\"size\":1},{\"downlink\":\"https://api.gog.com/files/test\"}]}]}}") };
+                if (mode == "offer-timeout")
+                    changedOffer.BeforeRequest = (path, _) => path == "/products/123" ? throw new TaskCanceledException("timeout") : Task.CompletedTask;
+                if (mode == "offer-cancelled")
+                    changedOffer.BeforeRequest = (path, _) =>
+                    {
+                        if (path == "/products/123")
+                        {
+                            cancellation.Cancel();
+                            cancellation.Token.ThrowIfCancellationRequested();
+                        }
+                        return Task.CompletedTask;
+                    };
+                if (mode == "offer-unauthorized")
+                    changedOffer.Responses["/products/123"] = () => new(System.Net.HttpStatusCode.Unauthorized);
                 workflow = new GogInstallerWorkflowService(changedOffer.Installer,
                     new GogInstallerExecutionService(new GogInstallerProcessService(), Path.Combine(profile, "Library")),
                     new ProtonPrefixRelocationService(Path.Combine(profile, "Library"), new AppSettings()), Path.Combine(profile, "installer-logs"));
@@ -234,7 +330,7 @@ public sealed partial class GogInstallerWorkflowServiceTests
             var allowDecision = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<bool> Retry() => manager.RetryDirectGogArchiveAsync(pending, (release, selection, current) =>
                 workflow.RetryDirectArchiveAsync(release, selection, item.Title, item.Title,
-                    mode == "offer-changed" ? null : item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion), "en", current,
+                    changedOffer != null ? null : item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstalledVersion), "en", current,
                     async path =>
                     {
                         if (mode == "concurrent")
@@ -243,9 +339,16 @@ public sealed partial class GogInstallerWorkflowServiceTests
                             await allowDecision.Task;
                         }
                         return mode != "declined";
-                    }, default));
+                    }, cancellation.Token));
+            if (mode == "offer-cancelled")
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(Retry);
+                Assert.Single(manager.PendingDirectArchives(item.Id));
+                Assert.DoesNotContain(changedOffer!.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
+                return 0;
+            }
             if (mode is "changed" or "missing" or "declined" or "busy" or "space" or "readonly" or
-                "medium-missing" or "medium-different" or "ownership-lost" or "offer-changed")
+                "medium-missing" or "medium-different" or "ownership-lost" || changedOffer != null)
             {
                 var error = await Assert.ThrowsAnyAsync<IOException>(Retry);
                 Assert.Equal(mode switch
@@ -257,6 +360,9 @@ public sealed partial class GogInstallerWorkflowServiceTests
                     "medium-missing" => DownloadReason.ArchiveVolumeMissing,
                     "medium-different" => DownloadReason.ArchiveVolumeDifferent,
                     "offer-changed" => DownloadReason.GogOfferChanged,
+                    "offer-json" or "offer-link" => DownloadReason.ProviderCheckFailed,
+                    "offer-timeout" => DownloadReason.NetworkFailure,
+                    "offer-unauthorized" => DownloadReason.SignIn,
                     _ => DownloadReason.GogArchiveStagingProtected
                 }, GogArchivePublication.FailureReason(error));
                 Assert.Single(manager.PendingDirectArchives(item.Id));

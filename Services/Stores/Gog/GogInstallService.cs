@@ -552,7 +552,7 @@ public sealed partial class GogInstallService
         string? legacyStagingDirectory = null,
         GogArchiveVolume? archiveVolume = null, GogArchiveDestination? registeredArchive = null,
         string? legacyGameDirectory = null, bool protectArchiveStaging = false, Guid? queueJobId = null,
-        bool prepareForInstallation = false)
+        bool prepareForInstallation = false, bool repairArchivedParts = false)
     {
         ArgumentNullException.ThrowIfNull(package);
         package = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
@@ -624,7 +624,9 @@ public sealed partial class GogInstallService
             if (cache == null && legacyGameDirectory != null && legacyGameDirectory != archiveDirectory)
                 cache = await FindArchivedPackageAsync(package, legacyGameDirectory, null, ct,
                     preparedPayloadRevision, archiveVolume).ConfigureAwait(false);
-            if (cache == null)
+            var repairDirectories = cache == null && archiveUse != null && repairArchivedParts && providerIdentified && registeredArchive != null
+                ? new GogArchiveManifestStore().RepairDirectories(registeredArchive, package, ct) : [];
+            if (cache == null && repairDirectories.Length == 0)
                 archiveUse?.Dispose();
             if (!providerIdentified && preparedPayloadRevision != null)
             {
@@ -644,7 +646,7 @@ public sealed partial class GogInstallService
                 throw new GogInstallerPayloadUnavailableException();
 
             var candidates = new[] { cache, cachedPackageDirectory, legacyStagingDirectory }
-                .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+                .OfType<string>().Concat(repairDirectories).Distinct(StringComparer.Ordinal).ToArray();
             return RememberVerified(await DownloadInstallerPackageCoreAsync(package, stagingDirectory, progress,
                 rateLimiter, candidates, requireCachedPayload, ct, newReservation, queueJobId, prepareForInstallation).ConfigureAwait(false));
 

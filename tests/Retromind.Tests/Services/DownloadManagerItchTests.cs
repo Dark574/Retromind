@@ -13,6 +13,129 @@ namespace Retromind.Tests.Services;
 
 public sealed partial class DownloadManagerTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task F28F_ArchiveAndDownloadManagerSettingsAreIndependent(bool archiveDisabled, bool managerDisabled)
+    {
+        using var temp = new TemporaryDirectory();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var (_, configured, target) = ItchArchiveStoreTests.Configure(temp);
+        var settings = configured with { GameArchiveDisabled = archiveDisabled, DownloadManagerDisabled = managerDisabled };
+        var plan = CreateStagedItchPlan(temp);
+        var statePath = temp.GetPath("State", "downloads.json");
+        var manager = new DownloadManagerService(statePath, new RecordingErrorService(), TimeProvider.System, itchDataRoot: temp.RootPath);
+        var actual = new TaskCompletionSource<DownloadJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.Start(settings, (execution, _) =>
+        {
+            actual.TrySetResult(execution.Job);
+            Assert.True(execution.BeginInstallation());
+            return Task.FromResult(new DownloadOutcome(DownloadState.Completed));
+        });
+        try
+        {
+            manager.ToggleQueuePause();
+            Assert.Equal(!archiveDisabled, manager.Enqueue("archive", DownloadStore.Itch, DownloadKind.OfflineInstaller,
+                platform: "linux", storeGameId: "2", itch: ItchArchiveStoreTests.Plan(target, 501)));
+            var id = Guid.NewGuid();
+            Assert.True(manager.Enqueue("install", DownloadStore.Itch, DownloadKind.Installation,
+                platform: "linux", storeGameId: "101", itch: plan, requestedId: id));
+            if (!managerDisabled)
+            {
+                Assert.False(actual.Task.IsCompleted);
+                if (!archiveDisabled)
+                {
+                    var archived = Assert.Single(manager.Snapshot(), row => row.Job.Id != id).Job;
+                    Assert.True(manager.Change(archived.Id, DownloadAction.Pause));
+                }
+                manager.ToggleQueuePause();
+            }
+            Assert.Equal(id, (await actual.Task.WaitAsync(timeout.Token)).Id);
+            Assert.Equal(managerDisabled, manager.IsQueuePaused);
+            Assert.Equal(configured.ItchArchiveIdentity, settings.ItchArchiveIdentity);
+        }
+        finally { await manager.StopAsync().WaitAsync(timeout.Token); manager.Release(); }
+    }
+
+    [Fact]
+    public async Task F28F_DisablingArchivePreservesExistingOrdersForExplicitResume()
+    {
+        using var temp = new TemporaryDirectory();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var (_, settings, target) = ItchArchiveStoreTests.Configure(temp);
+        var statePath = temp.GetPath("State", "downloads.json");
+        var manager = new DownloadManagerService(statePath, new RecordingErrorService(), TimeProvider.System, itchDataRoot: temp.RootPath);
+        var executed = new TaskCompletionSource<DownloadJob>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.Start(settings, (execution, _) =>
+        {
+            executed.TrySetResult(execution.Job);
+            return Task.FromResult(new DownloadOutcome(DownloadState.Completed, ResolvedRevision: new string('A', 64)));
+        });
+        try
+        {
+            manager.ToggleQueuePause();
+            Assert.True(manager.Enqueue("archive", DownloadStore.Itch, DownloadKind.OfflineInstaller,
+                platform: "linux", storeGameId: "2", itch: ItchArchiveStoreTests.Plan(target, 501)));
+            var original = Assert.Single(manager.Snapshot()).Job;
+            manager.UpdateSettings(settings with { GameArchiveDisabled = true, DownloadManagerDisabled = true });
+            manager.ToggleQueuePause();
+            while (Assert.Single(manager.Snapshot()).Job.Reason != DownloadReason.GameArchiveDisabled)
+                await Task.Delay(20, timeout.Token);
+            Assert.False(executed.Task.IsCompleted);
+            Assert.True(manager.HasOutstandingWork);
+            manager.UpdateSettings(settings);
+            Assert.True(manager.Change(original.Id, DownloadAction.Resume));
+            Assert.Equal(original.Id, (await executed.Task.WaitAsync(timeout.Token)).Id);
+        }
+        finally { await manager.StopAsync().WaitAsync(timeout.Token); manager.Release(); }
+    }
+
+    [Fact]
+    public async Task F28F_FailedDirectItchInstallationCanRetryAndCancelWithPausedQueue()
+    {
+        using var temp = new TemporaryDirectory();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var path = temp.GetPath("State", "downloads.json");
+        var settings = new DownloadSettings { DownloadManagerDisabled = true };
+        var manager = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System,
+            itchDataRoot: temp.RootPath);
+        var executions = 0;
+        manager.Start(settings, (_, _) =>
+        {
+            Interlocked.Increment(ref executions);
+            return Task.FromResult(new DownloadOutcome(DownloadState.Failed, DownloadReason.ItchInvalidPackage));
+        });
+        var id = Guid.NewGuid();
+        try
+        {
+            manager.ToggleQueuePause();
+            Assert.True(manager.Enqueue("game", DownloadStore.Itch, DownloadKind.Installation,
+                platform: "linux", storeGameId: "101", itch: CreateStagedItchPlan(temp), requestedId: id));
+            while (Assert.Single(manager.Snapshot()).Job.State != DownloadState.Failed)
+                await Task.Delay(20, timeout.Token);
+            Assert.True(manager.Change(id, DownloadAction.Retry));
+            while (Volatile.Read(ref executions) != 2 || Assert.Single(manager.Snapshot()).Job.State != DownloadState.Failed)
+                await Task.Delay(20, timeout.Token);
+            Assert.True(manager.Change(id, DownloadAction.Cancel));
+            Assert.Equal(DownloadState.Cancelled, Assert.Single(manager.Snapshot()).Job.State);
+            Assert.False(manager.HasOutstandingWork);
+            Assert.True(manager.IsQueuePaused);
+        }
+        finally { await manager.StopAsync().WaitAsync(timeout.Token); manager.Release(); }
+
+        var restarted = new DownloadManagerService(path, new RecordingErrorService(), TimeProvider.System,
+            itchDataRoot: temp.RootPath);
+        restarted.Start(settings, (_, _) => throw new InvalidOperationException("Cancelled order must not run again."));
+        try
+        {
+            Assert.Equal(DownloadState.Cancelled, Assert.Single(restarted.Snapshot()).Job.State);
+            Assert.False(restarted.HasOutstandingWork);
+        }
+        finally { await restarted.StopAsync().WaitAsync(timeout.Token); restarted.Release(); }
+    }
+
     [Fact]
     public async Task PausedItchArchiveOrderKeepsItsVolumeAndGenerationAcrossRestart()
     {
@@ -102,8 +225,10 @@ public sealed partial class DownloadManagerTests
         }
     }
 
-    [Fact]
-    public async Task ItchCancellationWaitsForTheTransferToDrainAndRetryStartsFresh()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ItchCancellationWaitsForTheTransferToDrainAndRetryStartsFresh(bool direct)
     {
         using var temp = new TemporaryDirectory();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -113,7 +238,7 @@ public sealed partial class DownloadManagerTests
         var entered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var interrupted = Signal();
         var drain = Signal();
-        manager.Start(new(), async (execution, ct) =>
+        manager.Start(new() { DownloadManagerDisabled = direct }, async (execution, ct) =>
         {
             var install = new ItchInstallation(temp.RootPath, execution.Job);
             var work = await install.OpenWorkAsync(install.Target(), ct);
@@ -129,7 +254,9 @@ public sealed partial class DownloadManagerTests
         });
         try
         {
-            Assert.True(manager.Enqueue("game", DownloadStore.Itch, DownloadKind.Installation, platform: "linux", storeGameId: "101", itch: plan));
+            if (direct) manager.ToggleQueuePause();
+            Assert.True(manager.Enqueue("game", DownloadStore.Itch, DownloadKind.Installation, platform: "linux", storeGameId: "101", itch: plan,
+                requestedId: direct ? Guid.NewGuid() : null));
             var path = await entered.Task.WaitAsync(timeout.Token);
             var job = Assert.Single(manager.Snapshot()).Job;
             Assert.True(manager.Change(job.Id, DownloadAction.Cancel));

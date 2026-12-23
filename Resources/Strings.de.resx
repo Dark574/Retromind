@@ -4130,6 +4130,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Install.SelectLocalArchive" xml:space="preserve"><value>Heruntergeladenes Archiv auswählen</value></data>
     <data name="Itch.Install.LocalPackage" xml:space="preserve"><value>Lokales Paket installieren …</value></data>
     <data name="Itch.Install.QueueExternal" xml:space="preserve"><value>Externen Download prüfen und einreihen</value></data>
+    <data name="Itch.Install.DirectExternal" xml:space="preserve"><value>Externen Download prüfen und installieren</value></data>
     <data name="Itch.Install.Destination" xml:space="preserve"><value>Installationspfad</value></data>
     <data name="Itch.Install.DestinationOccupied" xml:space="preserve"><value>Dieser Pfad ist bereits belegt. Wähle einen neuen Spielordner.</value></data>
     <data name="Itch.Install.DestinationUnavailable" xml:space="preserve"><value>Gib einen vollständigen Pfad mit einem verfügbaren übergeordneten Ordner ein.</value></data>
@@ -5780,6 +5781,7 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   <data name="LocalArchive.TransferSelected" xml:space="preserve"><value>Ins lokale Archiv übernehmen …</value></data>
   <data name="LocalArchive.ReturnTransfer" xml:space="preserve"><value>Dateien zurückführen</value></data>
   <data name="LocalArchive.Returned" xml:space="preserve"><value>Die Übernahme wurde zurückgenommen.</value></data>
+  <data name="LocalArchive.ReturnedCopiesRetained" xml:space="preserve"><value>Die Übernahme wurde abgebrochen. Kopien mit nicht mehr bestätigbaren Originalen wurden ohne Registrierung hier aufbewahrt: {0}</value></data>
   <data name="LocalArchive.InsufficientSpace" xml:space="preserve"><value>Für die Kopie ist nicht genug Speicherplatz im lokalen Archiv verfügbar.</value></data>
   <data name="LocalArchive.TransferFailed" xml:space="preserve"><value>Die Übernahme konnte nicht abgeschlossen werden.</value></data>
   <data name="LocalArchive.PendingRegistered" xml:space="preserve"><value>Das lokale Paket ist gespeichert. Die Übernahme muss noch abgeschlossen werden.</value></data>
@@ -5920,4 +5922,80 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   <data name="MetadataBackup.PackageCount" xml:space="preserve"><value>{0} Pakete</value></data>
   <data name="MetadataBackup.InterruptedAreas" xml:space="preserve"><value>Eine frühere Metadatenwiederherstellung wurde unterbrochen. Prüfe den aktuellen Archivbestand in der Wiederherstellungsvorschau, bevor du fortfährst.</value></data>
   <data name="MetadataBackup.CreationCancelled" xml:space="preserve"><value>Die Backup-Erstellung wurde abgebrochen.</value></data>
+  <data name="Gog.Archive.RetryCancelled" xml:space="preserve">
+    <value>Archivierung abgebrochen. Die aufbewahrten Installationsdateien bleiben erhalten.</value>
+  </data>
+  <data name="Itch.Install.ManualDownloadInstructions" xml:space="preserve">
+    <value>Für dieses Spiel ist kein direkter Download verfügbar. Lade das Spiel auf itch.io herunter und wähle anschließend das heruntergeladene Paket aus.</value>
+  </data>
+  <data name="Itch.Install.SelectDownloadedPackage" xml:space="preserve">
+    <value>Heruntergeladenes Paket auswählen …</value>
+  </data>
+  <data name="Itch.Install.ConfirmManualDownload" xml:space="preserve">
+    <value>„{0}“ für „{1}“ ({2}) installieren? Du bestätigst die Zuordnung. itch.io hat das Paket nicht verifiziert.</value>
+  </data>
+  <data name="Itch.Install.VersionIndividual" xml:space="preserve">
+    <value>Individuelle Version</value>
+  </data>
+  <data name="Itch.Install.VersionInherited" xml:space="preserve">
+    <value>Aus dem Archiv übernommen</value>
+  </data>
+  <data name="Downloads.EnableGameArchive" xml:space="preserve">
+    <value>Spielearchiv aktivieren</value>
+  </data>
+  <data name="Downloads.EnableDownloadManager" xml:space="preserve">
+    <value>Download-Manager aktivieren</value>
+  </data>
+  <data name="Downloads.FeatureModeHint" xml:space="preserve">
+    <value>Vorhandene Archive bleiben bei Deaktivierung erhalten. Nach Wiederaktivierung muss die automatische Bereinigung erneut freigegeben werden. Bestehende Downloadaufträge bleiben bei Handlungsbedarf erreichbar.</value>
+  </data>
+  <data name="Downloads.Reason.GameArchiveDisabled" xml:space="preserve">
+    <value>Das Spielearchiv ist deaktiviert. Aktiviere es, um diesen Auftrag fortzusetzen.</value>
+  </data>
+  <data name="Downloads.ActiveOrders" xml:space="preserve">
+    <value>Downloadaufträge</value>
+  </data>
+  <data name="GogArchive.Family.SizeUpperBound" xml:space="preserve">
+    <value>bis zu {0}; ungeprüfte lokale Dateien können möglicherweise wiederverwendet werden</value>
+  </data>
+  <data name="GogArchive.Family.Summary" xml:space="preserve">
+    <value>{0} ausgewählt · {1} bereits vorhanden · {2} bereits eingereiht · {3} Downloads
+Verbleibende Downloadgröße: {4}</value>
+  </data>
+  <data name="GogArchive.Family.UnverifiedDlc" xml:space="preserve">
+    <value>{0} DLCs konnten nicht verifiziert werden, ihre Downloadgrößen sind unbekannt.</value>
+  </data>
+  <data name="GogArchive.Family.BaseOnly" xml:space="preserve">
+    <value>Nur Hauptspiel</value>
+  </data>
+  <data name="GogArchive.Family.AllDlc" xml:space="preserve">
+    <value>Hauptspiel und alle DLCs</value>
+  </data>
+  <data name="GogArchive.Family.SelectedDlc" xml:space="preserve">
+    <value>Hauptspiel und ausgewählte DLCs …</value>
+  </data>
+  <data name="GogArchive.Family.Present" xml:space="preserve">
+    <value>Bereits vorhanden</value>
+  </data>
+  <data name="GogArchive.Family.Pending" xml:space="preserve">
+    <value>Bereits eingereiht</value>
+  </data>
+  <data name="GogArchive.Family.QueueResult" xml:space="preserve">
+    <value>{0} Installer-Sätze eingereiht · {1} bereits vorhanden · {2} bereits eingereiht</value>
+  </data>
+  <data name="Gog.Archive.RetryTitle" xml:space="preserve">
+    <value>Archivierung erneut versuchen</value>
+  </data>
+  <data name="Gog.Archive.RetryChecking" xml:space="preserve">
+    <value>Aufbewahrten Installer prüfen …</value>
+  </data>
+  <data name="GogArchive.Cleanup.Reason.ProviderRollback" xml:space="preserve">
+    <value>Der Anbieter hat diesen älteren Installer erneut angeboten. Die automatische Entfernung bleibt gesperrt.</value>
+  </data>
+  <data name="Itch.Install.VersionReset" xml:space="preserve">
+    <value>Archivversion übernehmen</value>
+  </data>
+  <data name="Downloads.DirectInstallUnavailable" xml:space="preserve">
+    <value>Die Installation konnte nicht gestartet werden. Prüfe die ausstehenden Downloadaufträge.</value>
+  </data>
 </root>

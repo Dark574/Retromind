@@ -57,7 +57,7 @@ internal sealed partial class DesktopGogWorkflow
     private async Task<string?> OfferGogArchiveRetryAsync(Window owner, GogInstallerPackage package,
         string staging, string installPath, string baseGameId, string gameTitle, DownloadSettings settings, CancellationToken ct)
     {
-        if (!settings.KeepGogInstallers)
+        if (!settings.EffectiveKeepGogInstallers)
             return null;
 
         bool hasPending;
@@ -153,11 +153,11 @@ internal sealed partial class DesktopGogWorkflow
             preferredWindowsInstallerPreference,
             isUpdate: operation == GogInstallOperation.Update,
             installedDlcsToReinstall: installedDlcsToReapply,
-            keepOfflineInstallers: installPlan?.KeepArchive ?? downloadSettings.KeepGogInstallers,
+            keepOfflineInstallers: installPlan?.KeepArchive ?? downloadSettings.EffectiveKeepGogInstallers,
             hasArchivedInstaller: hasArchivedInstaller,
             allowCleanUpdate: installPlan is { Version: 2 },
-            canArchiveInstallers: installPlan?.KeepArchive == true || downloadSettings.GameArchiveRoot != null || downloadSettings.KeepGogInstallers ||
-                await Task.Run(() => GameArchiveConfiguration.HasLegacyArchive(downloadSettings, AppPaths.DataRoot)));
+            canArchiveInstallers: !downloadSettings.GameArchiveDisabled && (installPlan?.KeepArchive == true || downloadSettings.GameArchiveRoot != null || downloadSettings.EffectiveKeepGogInstallers ||
+                await Task.Run(() => GameArchiveConfiguration.HasLegacyArchive(downloadSettings, AppPaths.DataRoot))));
         if (queuedPayload != null || installPlan != null)
             dialogVm.CleanInstall = installPlan?.Clean ?? false;
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);
@@ -565,7 +565,7 @@ internal sealed partial class DesktopGogWorkflow
                     : T("Gog.Install.Success", "Installation completed."));
                 if (workflowResult.ArchivePending)
                     AppendProcessLog(progressLogVm, ArchiveCompletionMessage(workflowResult));
-                else if (downloadSettings.KeepGogInstallers)
+                else if (downloadSettings.EffectiveKeepGogInstallers)
                     AppendProcessLog(progressLogVm, T("Gog.Archive.InstallationArchived", "The offline installer is archived."));
 
                 if (family != null)

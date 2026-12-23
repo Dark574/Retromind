@@ -37,6 +37,12 @@ public sealed record DownloadSettings
     internal const string ItchArchiveFolder = "itch.io";
     internal const string LocalArchiveFolder = "Lokal";
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GameArchiveDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DownloadManagerDisabled { get; init; }
+    internal bool EffectiveKeepGogInstallers => !GameArchiveDisabled && KeepGogInstallers;
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GameArchiveRoot { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -98,7 +104,7 @@ public sealed record DownloadSettings
         Enum.IsDefined(interval) ? interval : GogUpdateInterval.Hours24;
 
     internal Guid? ConfirmedGogCleanupConsent =>
-        GogRetention == GogInstallerRetention.RemoveSuperseded && !GogCleanupNewProfileDefault &&
+        !GameArchiveDisabled && GogRetention == GogInstallerRetention.RemoveSuperseded && !GogCleanupNewProfileDefault &&
         GogCleanupConsent is { } consent && consent != Guid.Empty &&
         GogCleanupExplicitConfirmation is { Medium.Length: > 0 } confirmed &&
         confirmed.Consent == consent && confirmed.Directory == EffectiveGogArchiveDirectory &&
@@ -112,7 +118,7 @@ public sealed record DownloadSettings
     internal Guid? ConfirmedGogImportedCleanupConsent => ConfirmedGogCleanupConsent != null &&
         GogImportedCleanupConsent is { } consent && consent != Guid.Empty ? consent : null;
 
-    internal Guid? ConfirmedItchCleanupConsent => ItchCleanupApproval is { } approval && approval.Consent != Guid.Empty &&
+    internal Guid? ConfirmedItchCleanupConsent => !GameArchiveDisabled && ItchCleanupApproval is { } approval && approval.Consent != Guid.Empty &&
         !ArchiveRemovalLimited && approval.Directory == EffectiveItchArchiveDirectory && approval.Archive == ItchArchiveIdentity &&
         approval.Inode == ItchArchiveInode && approval.FileSystem == ItchArchiveFileSystem && approval.Position == GameArchivePosition &&
         !string.IsNullOrEmpty(approval.Directory) && approval.Archive != Guid.Empty && approval.Inode != 0 && approval.FileSystem is { Length: 34 }

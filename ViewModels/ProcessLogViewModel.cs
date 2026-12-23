@@ -83,6 +83,17 @@ public partial class ProcessLogViewModel : ViewModelBase, IDisposable
     /// </summary>
     public CancellationToken Token => _cts?.Token ?? CancellationToken.None;
 
+    internal bool BeginRetry()
+    {
+        if (_disposed) return false;
+        DisposeCts();
+        _cts = new CancellationTokenSource();
+        IsCancelled = false;
+        IsRunning = true;
+        EnableCancel();
+        return true;
+    }
+
     /// <summary>
     /// Enables the cancel button for an operation that supports cancellation.
     /// </summary>

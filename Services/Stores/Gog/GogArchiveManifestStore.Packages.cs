@@ -482,7 +482,7 @@ internal sealed partial class GogArchiveManifestStore
                 receipt.Evidence != GogArchiveReceiptEvidence.Provider || string.IsNullOrWhiteSpace(receipt.GroupId) || receipt.SourceIdentity == null ||
                 replacement.Consent == Guid.Empty || replacement.Operation == Guid.Empty || (replacement.Consent == null) != (replacement.Operation == null) ||
                 replacement.ImportedConsent == Guid.Empty || replacement.ImportedConsent != null && replacement.Consent == null ||
-                receipt.Pending is { } publication && replacement.Operation != null && publication.DirectoryName != ".incoming-" + replacement.Operation.Value.ToString("N")) ||
+                receipt.Pending is { Repair: false } publication && replacement.Operation != null && publication.DirectoryName != ".incoming-" + replacement.Operation.Value.ToString("N")) ||
             receipt.ImportCleanupConsent is { } importedAt && (importedAt == Guid.Empty || receipt.Origin != GogArchiveReceiptOrigin.Adopted || receipt.Evidence != GogArchiveReceiptEvidence.Provider) ||
             receipt.SourceIdentity is { } source && (!source.IsDirectory || source.Inode == 0) || !ValidRemovalHistory(receipt))
             return false;
@@ -545,6 +545,15 @@ internal sealed partial class GogArchiveManifestStore
 
     private static bool ValidPublicationLayout(GogArchivePackageReceipt receipt)
     {
+        if (receipt.Pending is { Repair: true } repair)
+            return receipt.Evidence == GogArchiveReceiptEvidence.Provider && receipt.SourceIdentity != null &&
+                receipt.Cleanup == null && receipt.RemovalHistory == null && repair.LocalPayload == null &&
+                repair.DirectoryIdentity is { IsDirectory: true, Inode: > 0 } &&
+                repair.DirectoryName is { } repairName && repairName.StartsWith(".incoming-", StringComparison.Ordinal) &&
+                Guid.TryParseExact(repairName.AsSpan(".incoming-".Length), "N", out _) &&
+                (receipt.Layout == GogArchivePublicationLayout.InPlace
+                    ? receipt.Origin != GogArchiveReceiptOrigin.Downloaded
+                    : receipt.Origin is GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Restored && IsPublishedGenerationPath(receipt));
         if (receipt.Layout == GogArchivePublicationLayout.InPlace)
             return receipt.Pending == null && receipt.Origin != GogArchiveReceiptOrigin.Downloaded;
         if (receipt.Origin is not (GogArchiveReceiptOrigin.Downloaded or GogArchiveReceiptOrigin.Restored) ||

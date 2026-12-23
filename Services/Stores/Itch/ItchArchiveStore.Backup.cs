@@ -173,7 +173,7 @@ internal sealed partial class ItchArchiveStore
                         throw new ItchException(ItchFailure.LocalSourceChanged);
                     var editsMatch = existing == null ||
                         current.Associations?.GetValueOrDefault(receipt.Generation) == backup.Associations?.GetValueOrDefault(receipt.Generation) &&
-                        current.VersionOverrides?.GetValueOrDefault(receipt.Generation) == backup.VersionOverrides?.GetValueOrDefault(receipt.Generation) &&
+                        VersionFor(current, receipt) == VersionFor(backup, receipt) &&
                         current.Observations?.GetValueOrDefault(receipt.Generation) == backup.Observations?.GetValueOrDefault(receipt.Generation);
                     state = existing == null || missingReceipt ? ProviderRestoreState.Recoverable :
                         editsMatch ? ProviderRestoreState.Identical : ProviderRestoreState.Protected;

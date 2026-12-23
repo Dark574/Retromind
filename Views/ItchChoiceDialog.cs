@@ -54,7 +54,20 @@ internal static class ItchChoiceDialog
                 alternatives.Children.Add(button);
             layout.Children.Add(alternatives);
         }
-        layout.Children.Add(buttons);
+        Control content = layout;
+        if (details == null && actions.Length == 0)
+        {
+            layout.Children.Add(buttons);
+        }
+        else
+        {
+            buttons.Margin = new Thickness(18, 0, 18, 18);
+            var scrollable = new DockPanel();
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            scrollable.Children.Add(buttons);
+            scrollable.Children.Add(new ScrollViewer { Content = layout });
+            content = scrollable;
+        }
         var dialog = new Window
         {
             Title = title,
@@ -63,7 +76,7 @@ internal static class ItchChoiceDialog
             MaxHeight = 680,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = layout
+            Content = content
         };
         var confirming = false;
         list.SelectionChanged += (_, _) => UpdateActions();

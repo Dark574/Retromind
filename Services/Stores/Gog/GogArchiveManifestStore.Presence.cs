@@ -50,13 +50,22 @@ internal sealed class GogArchivePresence(GogArchiveOverview? overview, IEnumerab
 
 internal sealed partial class GogArchiveManifestStore
 {
+    internal GogArchivePresence ReadSelectedPresence(Models.DownloadSettings settings, GogArchiveOverview overview,
+        IReadOnlySet<string> products, CancellationToken ct)
+    {
+        using var archive = Open(settings);
+        if (!MatchesOverview(archive, overview, ct)) return GogArchivePresence.Unavailable;
+        return ReadInstallerPresence(archive, overview, new HashSet<string>(), false, ct, products);
+    }
+
     // Display evidence only. Reuse the assigned-directory and original-set observations already made
     // for the overview. Managed generations need only statx on paths named in their own receipt.
     private static GogArchivePresence ReadInstallerPresence(Archive archive, GogArchiveOverview overview,
-        IReadOnlySet<string> removedGenerations, bool canRebind, CancellationToken ct)
+        IReadOnlySet<string> removedGenerations, bool canRebind, CancellationToken ct, IReadOnlySet<string>? products = null)
     {
         var result = new List<GogArchiveInstallerPresence>();
-        var receipts = overview.Receipts.ToLookup(receipt => receipt.SourceDirectory, StringComparer.Ordinal);
+        var receipts = overview.Receipts.Where(receipt => products == null || products.Contains(receipt.Assignment.ProductId))
+            .ToLookup(receipt => receipt.SourceDirectory, StringComparer.Ordinal);
         foreach (var group in receipts)
         {
             ct.ThrowIfCancellationRequested();
@@ -87,7 +96,7 @@ internal sealed partial class GogArchiveManifestStore
 
         var claimed = overview.Receipts.SelectMany(receipt => receipt.Files.Select(file => (receipt.SourceDirectory, file.RelativePath)))
             .ToHashSet(new CleanupPathComparer());
-        foreach (var assignment in overview.Manifest.Assignments)
+        foreach (var assignment in overview.Manifest.Assignments.Where(assignment => products == null || products.Contains(assignment.ProductId)))
         {
             var references = assignment.BoundInstallers.Where(r => IsInstallerEntry(r.FileName));
             foreach (var reference in references.Distinct().Where(r => !claimed.Contains((r.Directory, r.FileName))))
@@ -113,7 +122,8 @@ internal sealed partial class GogArchiveManifestStore
         }
         var byProduct = result.Select(set => set.ProductId).ToHashSet(StringComparer.Ordinal);
         var ignored = EffectiveIgnoredImportFiles(overview.Manifest.Document, overview.Receipts);
-        foreach (var assignment in overview.Manifest.Assignments.Where(assignment => !byProduct.Contains(assignment.ProductId)))
+        foreach (var assignment in overview.Manifest.Assignments.Where(assignment => !byProduct.Contains(assignment.ProductId) &&
+            (products == null || products.Contains(assignment.ProductId))))
         {
             ct.ThrowIfCancellationRequested();
             var directory = assignment.RelativePath;

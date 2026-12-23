@@ -334,6 +334,7 @@ public sealed class GogArchiveManagerTests
     public async Task CurrentProviderOfferCanBeQueuedExplicitlyWhenTheArchivedLastPartIsAbsent()
     {
         using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var api = new Api(["11"], ["11"]);
         api.AddProduct("11", "Orbit", [], api.Group("windows", "en", "orbit", "1.0",
             api.Part("setup.exe", "exe"), api.Part("setup-1.bin", "first"),
@@ -377,6 +378,28 @@ public sealed class GogArchiveManagerTests
         Assert.Equal("11", job.Product.Id);
         Assert.Empty(job.Generations);
         Assert.DoesNotContain(api.RequestPaths, path => path.StartsWith("/files/", StringComparison.Ordinal));
+        var index = 0;
+        foreach (var (name, content) in new[] { ("setup.exe", "exe"), ("setup-1.bin", "first"),
+            ("setup-2.bin", "middle"), ("setup-3.bin", "last") })
+        {
+            api.Responses[$"/files/{++index}/{name}"] = () => new(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(content)
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream") } }
+            };
+        }
+        var execution = new DownloadExecution(new(Guid.NewGuid(), "archive-11", DownloadStore.Gog, DownloadKind.OfflineInstaller,
+            job.ProviderRevision, false, false, false, DownloadState.Queued, ArchiveDownload: job, ArchiveTarget: job.Target,
+            StoreGameId: "11", Platform: "windows"), context.Settings, false, _ => { },
+            () => throw new InvalidOperationException("Archive download must not install."));
+        var outcome = await new GogQueuedDownloadService(api.Installer).DownloadAsync(execution, "11", GogInstallPlatform.Windows,
+            null, null, default);
+        Assert.Equal(DownloadState.Completed, outcome.State);
+        Assert.Equal("last", File.ReadAllText(root.GetPath("archive/Orbit/setup-3.bin")));
+        var reopened = new GogArchiveManifestStore();
+        Assert.Single((await reopened.LoadOverviewAsync(context.Settings)).Receipts);
+        Assert.Equal(GogArchivePresenceState.Complete,
+            Assert.Single((await reopened.PreviewReviewedCleanupAsync(context.Settings, default)).InstallerPresence["11"]).State);
     }
 
     [Fact]

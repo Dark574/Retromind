@@ -66,6 +66,20 @@ internal sealed partial class ItchArchiveStore
             }).ToArray();
     }
 
+    internal (ItchArchiveTarget Target, FileStamp Stamp, ItchArchiveManifest Manifest)? ReadVersionCatalog(
+        DownloadSettings settings, (ItchArchiveTarget Target, FileStamp Stamp)? previous)
+    {
+        var (directory, target) = ReadTarget(settings);
+        using var root = new DirectoryHandle(directory.Path, directory.Entry);
+        using var lease = ReaderLease(directory, exclusive: false);
+        var stamp = root.ObserveFile(ManifestName) ?? throw new ItchException(ItchFailure.ArchiveChanged);
+        if (previous == (target, stamp)) return null;
+        var manifest = ReadManifest(directory, target.Id, out var observed, out _, initialize: false, allowRemoval: true);
+        if (observed != stamp || root.ObserveFile(ManifestName) != stamp)
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        return (target, stamp, manifest);
+    }
+
     internal string ResolvePackageFolder(DownloadSettings settings, Entry entry)
     {
         var root = Open(entry.Target, settings);

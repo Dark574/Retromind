@@ -164,6 +164,8 @@ internal sealed partial class DesktopItchWorkflow
 
     internal async Task<DownloadOutcome> ExecuteArchiveAsync(DownloadExecution execution, CancellationToken ct)
     {
+        if (execution.Settings.GameArchiveDisabled)
+            return new(DownloadState.Paused, DownloadReason.GameArchiveDisabled);
         var job = execution.Job;
         var operation = new ItchInstallation(AppPaths.DataRoot, job);
         try

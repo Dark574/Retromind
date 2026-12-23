@@ -39,7 +39,7 @@ public sealed partial class DownloadManagerService
         lock (_gate)
         {
             ScheduleItchArchiveCleanup();
-            if (_itchDataRoot == null || _active?.Id != executingJob || _active.Installing || _stopping || _persistenceFailed)
+            if (_settings.GameArchiveDisabled || _itchDataRoot == null || _active?.Id != executingJob || _active.Installing || _stopping || _persistenceFailed)
             {
                 Notify();
                 return Task.CompletedTask;
@@ -54,7 +54,7 @@ public sealed partial class DownloadManagerService
 
     private void ScheduleItchArchiveCleanup()
     {
-        _itchRetirementRequested = _itchDataRoot != null && _settings.ItchArchiveIdentity != null;
+        _itchRetirementRequested = !_settings.GameArchiveDisabled && _itchDataRoot != null && _settings.ItchArchiveIdentity != null;
         _itchRetirementRetryAt = default;
         _itchRetirementAttempts = 0;
     }
@@ -62,7 +62,7 @@ public sealed partial class DownloadManagerService
     internal bool IsItchCleanupCurrent(DownloadSettings requested, bool requireConsent)
     {
         lock (_gate)
-            return _loaded && !_stopping && !_persistenceFailed && ItchCleanupTarget(requested) == ItchCleanupTarget(_settings) &&
+            return !_settings.GameArchiveDisabled && _loaded && !_stopping && !_persistenceFailed && ItchCleanupTarget(requested) == ItchCleanupTarget(_settings) &&
                 requested.GameArchivePosition == _settings.GameArchivePosition &&
                 (!requireConsent || requested.ConfirmedItchCleanupConsent != null &&
                     requested.ItchCleanupApproval == _settings.ItchCleanupApproval && _settings.ConfirmedItchCleanupConsent != null);
@@ -89,7 +89,7 @@ public sealed partial class DownloadManagerService
         lock (_gate)
         {
             _itchRetirementDeferred = deferred;
-            if (deferred && !_itchRetirementRequested && _itchRetirementAttempts < ArchiveLeaseRetries.Length)
+            if (!_settings.GameArchiveDisabled && deferred && !_itchRetirementRequested && _itchRetirementAttempts < ArchiveLeaseRetries.Length)
             {
                 _itchRetirementRequested = true;
                 _itchRetirementRetryAt = _time.GetUtcNow() + ArchiveLeaseRetries[_itchRetirementAttempts++];

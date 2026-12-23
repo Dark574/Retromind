@@ -42,7 +42,7 @@ internal sealed partial class DesktopDownloadWorkflow
     private void StartItchArchiveUpdates(string? product, bool download, bool detected)
     {
         if (!_running || itch?.UpdateProvider is not { } provider || _itchArchiveUpdateCancellation != null ||
-            _archiveUpdateCancellation != null || workspace.Settings.Downloads is not { ItchArchiveIdentity: not null } settings)
+            _archiveUpdateCancellation != null || workspace.Settings.Downloads is not { GameArchiveDisabled: false, ItchArchiveIdentity: not null } settings)
             return;
         var cancellation = new CancellationTokenSource();
         _itchArchiveUpdateCancellation = cancellation;

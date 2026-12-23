@@ -18,6 +18,134 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveDownloadTests
 {
+    [Fact]
+    public async Task F28F_FamilySelectionIncludesOwnedDlcRegardlessOfArchiveFilters()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var children = Enumerable.Range(100, 30).Select(id => id.ToString()).ToArray();
+        using var api = new Api(["11", .. children, "999"], ["11"]);
+        api.AddProduct("11", "Stellaris", [.. children, "999"], api.Group("windows", "en", "one", "1", api.Part("setup.exe", "game")));
+        foreach (var child in children)
+            api.AddProduct(child, "DLC " + child, [], api.Group("windows", child == children[0] ? "neutral" : "en",
+                "one", "1", api.Part("dlc-" + child + ".exe", child)), api.Group("linux", "en", "two", "1", api.Part("other.sh", "other")));
+        api.AddProduct("999", "Unavailable DLC", [], api.Group("windows", "en", "one", "1",
+            api.Part("unknown.exe", "unknown", checksum: false)));
+        await api.SignInAsync();
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline" });
+        var store = new GogArchiveManifestStore();
+        var overview = await store.LoadOverviewAsync(settings);
+        var initial = await api.Inventory.CompareArchiveAsync(store, settings, overview, "11", onlySelected: true, includeCurrentDownload: true);
+        var family = await api.Inventory.CompareArchiveAsync(store, settings, overview, "11", onlySelected: true,
+            knownCatalog: initial.AccountProducts, includeCurrentDownload: true, selectedFamily: (GogInstallPlatform.Windows, "en"));
+        var plans = family.Variants.Select(row => row.Plan).OfType<GogArchiveUpdatePlan>().ToArray();
+        Assert.Equal(31, plans.Length);
+        Assert.Equal(30, plans.Count(plan => plan.BaseProductId == "11"));
+        Assert.Contains(family.Variants, row => row.ProductId == "999" && row.Plan == null && row.Problem?.IsFailure == true);
+        Assert.All(plans, plan => Assert.Equal(GogInstallPlatform.Windows, plan.Offer.Platform));
+        Assert.Equal("neutral", plans.Single(plan => plan.ProductId == children[0]).Offer.Language);
+        var prepared = await GogArchiveDownloadPlanning.PrepareAsync(api.Inventory, store, new(settings, overview, family), plans, default);
+        Assert.Equal(31, prepared.Count);
+        var presence = store.ReadSelectedPresence(settings, overview, plans.Select(plan => plan.ProductId).ToHashSet(), default);
+        Assert.True(presence.Available);
+        var options = prepared.Select(item => GogArchiveDownloadPlanning.DescribeManualDownload(item,
+            plans.Single(plan => plan.ProductId == item.Download.Product.Id), presence, false)).ToArray();
+        Assert.All(options, option =>
+        {
+            Assert.True(option.NeedsQueue);
+            Assert.True(option.DownloadBytes > 0);
+            Assert.Null(option.Download.CleanupConsent);
+        });
+        Assert.Contains(string.Format(GogArchiveStrings.Get("Family.UnverifiedDlc", "{0} DLCs could not be verified and their download sizes are unknown."), 1),
+            Retromind.Views.GogArchiveDlcChoiceDialog.Summary(options, unavailableDlc: 1));
+    }
+
+    [Fact]
+    public async Task F28F_InterruptedMissingPartRepairResumesFromPendingReceipt()
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        var store = new GogArchiveManifestStore();
+        await api.SignInAsync();
+        api.AddProduct("11", "Game", [], api.Group("windows", "en", "one", "1",
+            api.Part("setup.exe", "main"), api.Part("setup-1.bin", "data")));
+        Serve(api, 1, "setup.exe", "main");
+        Serve(api, 2, "setup-1.bin", "data");
+        var plan = Plan(api, settings, "Game", "windows", "en", "one", "1", ("setup.exe", "main"), ("setup-1.bin", "data"));
+        var service = new GogQueuedDownloadService(api.Installer);
+        Assert.Equal(DownloadState.Completed, (await service.DownloadAsync(Execution(settings, plan),
+            "11", GogInstallPlatform.Windows, null, null, default)).State);
+        var original = Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
+        var main = root.GetPath("Offline", original.SourceDirectory, "setup.exe");
+        var missing = root.GetPath("Offline", original.SourceDirectory, "setup-1.bin");
+        File.Delete(missing);
+        var execution = Execution(settings, plan);
+        api.Installer.ArchivePublicationCheckpoint = (step, name) =>
+        {
+            if (step == GogArchivePublicationStep.PartPublished && name == "setup-1.bin")
+                throw new IOException("Synthetic interruption after the missing part was published.");
+        };
+        var interrupted = await service.DownloadAsync(execution, "11", GogInstallPlatform.Windows, null, null, default);
+        Assert.NotEqual(DownloadState.Completed, interrupted.State);
+        Assert.Equal("data", File.ReadAllText(missing));
+        Assert.Contains((await store.LoadOverviewAsync(settings)).Issues, issue => issue.Pending?.GenerationId == original.GenerationId);
+        api.Installer.ArchivePublicationCheckpoint = null;
+        var resumed = await new GogQueuedDownloadService(api.Installer).DownloadAsync(execution,
+            "11", GogInstallPlatform.Windows, null, null, default);
+        Assert.Equal(DownloadState.Completed, resumed.State);
+        var repaired = Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings)).Receipts);
+        Assert.Equal(original.GenerationId, repaired.GenerationId);
+        Assert.Equal("main", File.ReadAllText(main));
+        Assert.Equal(original.Files.Single(file => file.RelativePath == "setup.exe").FileIdentity,
+            repaired.Files.Single(file => file.RelativePath == "setup.exe").FileIdentity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F28F_RedownloadRepairsMissingPartOfPublishedInstaller(bool changed)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        using var api = new Api(["11"], ["11"]);
+        var settings = GogArchiveVolume.Confirm(new DownloadSettings { GogArchiveDirectory = "Offline", KeepGogInstallers = true });
+        var store = new GogArchiveManifestStore();
+        await api.SignInAsync();
+        api.AddProduct("11", "Game", [], api.Group("windows", "en", "one", "1",
+            api.Part("setup.exe", "main"), api.Part("setup-1.bin", "data")));
+        Serve(api, 1, "setup.exe", "main");
+        Serve(api, 2, "setup-1.bin", "data");
+        var plan = Plan(api, settings, "Game", "windows", "en", "one", "1", ("setup.exe", "main"), ("setup-1.bin", "data"));
+        var service = new GogQueuedDownloadService(api.Installer);
+        var first = await service.DownloadAsync(Execution(settings, plan), "11", GogInstallPlatform.Windows, null, null, default);
+        Assert.Equal(DownloadState.Completed, first.State);
+        var original = Assert.Single((await store.LoadOverviewAsync(settings)).Receipts);
+        var main = root.GetPath("Offline", original.SourceDirectory, "setup.exe");
+        var missing = root.GetPath("Offline", original.SourceDirectory, "setup-1.bin");
+        File.Delete(missing);
+        if (changed) File.WriteAllText(main, "foreign");
+        var requests = api.RequestPaths.Count(path => path.StartsWith("/files/", StringComparison.Ordinal));
+        var result = await service.DownloadAsync(Execution(settings, plan), "11", GogInstallPlatform.Windows, null, null, default);
+        if (changed)
+        {
+            Assert.NotEqual(DownloadState.Completed, result.State);
+            Assert.Equal("foreign", File.ReadAllText(main));
+            Assert.False(File.Exists(missing));
+            Assert.Equal(requests, api.RequestPaths.Count(path => path.StartsWith("/files/", StringComparison.Ordinal)));
+        }
+        else
+        {
+            Assert.Equal(DownloadState.Completed, result.State);
+            Assert.Equal("data", File.ReadAllText(missing));
+            Assert.Equal(requests + 1, api.RequestPaths.Count(path => path.StartsWith("/files/", StringComparison.Ordinal)));
+            Assert.Equal(original.Files.Single(file => file.RelativePath == "setup.exe").FileIdentity,
+                Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings)).Receipts).Files.Single(file => file.RelativePath == "setup.exe").FileIdentity);
+        }
+        Assert.Equal(original.GenerationId, Assert.Single((await new GogArchiveManifestStore().LoadOverviewAsync(settings)).Receipts).GenerationId);
+    }
+
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, false, true)]

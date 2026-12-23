@@ -85,6 +85,30 @@ requests a check for missing revisions. The daily window uses local time and may
 Equal start and end times allow downloads throughout the day. A global numeric speed limit applies to GOG HTTP transfers. A value of
 zero allows full speed.
 
+## Optional archive and Download Manager
+
+In **Settings → Download manager**, enable the Game archive and Download Manager independently.
+Both are enabled by default for existing profiles. Disabling the Game archive preserves the
+configured paths, files and metadata. New installations do not archive downloads automatically,
+and automatic archive removals stop. Pending archive download orders pause until the archive is
+enabled and the order is resumed. Enabling it again does not restore revoked cleanup approvals.
+The additional-software installation action opens the local installer picker directly when the archive is disabled.
+
+| Game archive | Download Manager | Installation behavior |
+| --- | --- | --- |
+| Disabled | Disabled | No automatic archiving. Explicit itch.io installations show their own progress. |
+| Disabled | Enabled | No automatic archiving. itch.io installation and update orders are visible in the queue. |
+| Enabled | Disabled | Archive actions remain available. Explicit itch.io installations show their own progress. |
+| Enabled | Enabled | The regular archive and queue interfaces are available. |
+
+GOG and Epic retain their existing interactive installation dialogs and progress displays, including
+with the Download Manager enabled. The queue remains responsible for managed updates, prepared
+installer sets, archive downloads and recovery. With its primary interface disabled, outstanding
+orders remain accessible from the desktop title bar. Explicit itch.io installation requests may
+run outside the configured download time window and while the general queue is paused. Existing
+paused orders, automatic update settings, and game-activity and installation safety rules continue
+to apply to their respective operations.
+
 ## Game archive settings
 
 In **Settings → Game archive**, choose one archive folder and confirm the target. Save the settings
@@ -111,6 +135,11 @@ for example `Spielearchiv/GOG/My_Game (123)/`. Main-game and DLC installer files
 directly together in that folder when their names are distinct. If filenames match and contents differ,
 the incoming package goes into its own folder inside `Versions/` with its original filenames.
 Editing the library title does not create a second archive folder.
+
+When manually downloading a GOG base game from the archive, choose the main game alone, all eligible
+DLCs, or an individual selection. The default is the main game alone. The summary distinguishes confirmed
+local packages, outstanding orders, and packages requiring downloads. Sizes are estimates based on the
+provider’s verified file metadata. This archive action does not request installation or authorize cleanup.
 
 ## Runtime and storage
 

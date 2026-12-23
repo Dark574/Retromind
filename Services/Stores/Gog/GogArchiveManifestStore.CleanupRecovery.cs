@@ -30,7 +30,7 @@ internal sealed partial class GogArchiveManifestStore
             WriteCleanupReceipt(archive, overview, directories, receipt);
             affected.Add(receipt.Assignment.RelativePath);
             affected.Add(receipt.SourceDirectory);
-        }, path => TrackCleanupDirectory(archive, directories, path), ct);
+        }, path => TrackCleanupDirectory(archive, directories, path), ct, ReadRollbackGenerations(selection, overview));
         if (changed)
             RecordArchiveCheckChanges(selection, archive, affected);
         return changed;
@@ -43,7 +43,8 @@ internal sealed partial class GogArchiveManifestStore
         progress?.Workspace != null || progress?.Steps.Any(step => step.State == GogArchiveCleanupStepState.Pending) == true;
 
     private static bool RecordInterruptedCleanup(Archive archive, DownloadSettings settings, GogArchivePackageReceipt[] receipts, bool canRebind,
-        Action<GogArchivePackageReceipt> save, Action<string> track, CancellationToken ct)
+        Action<GogArchivePackageReceipt> save, Action<string> track, CancellationToken ct,
+        IReadOnlySet<string>? rollbacks = null)
     {
         if (!receipts.Any(HasPendingCleanup))
             return false;
@@ -57,6 +58,7 @@ internal sealed partial class GogArchiveManifestStore
                 step => (receipt.Files[step.Index].RelativePath, receipt.Files[step.Index].RecordedFileIdentity.HasMode
                     ? receipt.Files[step.Index].FileIdentity : null), receipt.SourceIdentity,
                 intermediate => save(receipt with { Cleanup = intermediate }), IsSuppressed(receipt, suppressions) ||
+                rollbacks?.Contains(receipt.GenerationId) == true ||
                 !receipts.Any(r => r.GenerationId == recorded.Replacement && r.Replacement?.Operation == recorded.JobId &&
                     r.CleanupConsent == recorded.Consent));
             if (inspected == recorded) continue;

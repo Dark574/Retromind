@@ -33,10 +33,12 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
         GogInstallPlatform platform, string? installPath, string? installedRevision, CancellationToken ct,
         string? gameTitle = null, bool hasInstalledDlcs = false, GogInstallerPackage? resolvedPackage = null)
     {
+        if (request.Settings.GameArchiveDisabled && request.Job.Kind == DownloadKind.OfflineInstaller && !request.Job.InstallRequested)
+            return new(DownloadState.Paused, DownloadReason.GameArchiveDisabled);
         string? revision = null;
         try
         {
-            if ((request.Job.Kind == DownloadKind.OfflineInstaller || request.Settings.KeepGogInstallers) &&
+            if ((request.Job.Kind == DownloadKind.OfflineInstaller || request.Settings.EffectiveKeepGogInstallers) &&
                 request.Job.ArchiveTarget is { } target && target != GogArchiveTarget.Capture(request.Settings))
                 return new(DownloadState.Failed, DownloadReason.ArchiveTargetChanged);
             GogAuthService.CatalogSession? archiveSession = null;
@@ -144,7 +146,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
         var limiter = limit > 0 ? new DownloadRateLimiter(limit, TimeProvider.System) : null;
         try
         {
-            if (archiveJob || request.Settings.KeepGogInstallers)
+            if (archiveJob || request.Settings.EffectiveKeepGogInstallers)
             {
                 try
                 {
@@ -156,7 +158,7 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                     DeferArchive(ex);
                 }
             }
-            else if (GogArchiveTarget.Capture(request.Settings).IsConfirmed)
+            else if (!request.Settings.GameArchiveDisabled && GogArchiveTarget.Capture(request.Settings).IsConfirmed)
             {
                 try
                 {
@@ -233,11 +235,11 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
 
             try { downloaded = await PrepareDownloadAsync().ConfigureAwait(false); }
             catch (IOException ex) when (!offlineOnly && (ex is GogArchivePublicationDeferred ||
-                !request.Settings.KeepGogInstallers && ex is GogArchiveVolumeException))
+                !request.Settings.EffectiveKeepGogInstallers && ex is GogArchiveVolumeException))
             {
                 DeferArchive(ex as GogArchivePublicationDeferred ??
                     new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy));
-                if (!request.Settings.KeepGogInstallers)
+                if (!request.Settings.EffectiveKeepGogInstallers)
                     deferredArchive = null;
                 downloaded = await PrepareDownloadAsync().ConfigureAwait(false);
             }
@@ -377,6 +379,8 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
                     offlineOnly && order != null ? publishedGeneration : null,
                     stagingProtected: KeptStaging(stagingCleanup)) with { GogStagingRelease = stagingRelease }, plan);
             }
+            if (order != null && registeredArchive != null)
+                new GogArchiveManifestStore().RepairDirectories(registeredArchive, package, ct);
             publishing = false;
             return null;
         }
@@ -404,8 +408,8 @@ public sealed partial class GogQueuedDownloadService(GogInstallService installer
         Task<GogDownloadedInstallerPackage> PrepareDownloadAsync() => installer.DownloadInstallerPackageAsync(package,
             staging, new TransferProgress(request.Progress), limiter, null, ct, archiveDirectory: archive ?? readOnlyArchive,
             legacyArchiveDirectory: legacyArchive, preparedPayloadRevision: pendingPayload, archiveVolume: archiveVolume,
-            registeredArchive: registeredArchive, protectArchiveStaging: offlineOnly || request.Settings.KeepGogInstallers,
-            queueJobId: request.Job.Id);
+            registeredArchive: registeredArchive, protectArchiveStaging: offlineOnly || request.Settings.EffectiveKeepGogInstallers,
+            queueJobId: request.Job.Id, repairArchivedParts: order != null);
 
         void RecordReceipt(GogArchivePackageReceipt receipt)
         {

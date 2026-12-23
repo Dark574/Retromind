@@ -7,12 +7,15 @@ namespace Retromind.Services.Stores.Itch;
 
 // Persist the selected file across restarts without relying on Linux's process-local mount ID.
 internal sealed record ItchLocalPackageSource(string Path, ulong Inode, long Length, long ChangeSeconds,
-    uint ChangeNanoseconds, long WriteSeconds, uint WriteNanoseconds)
+    uint ChangeNanoseconds, long WriteSeconds, uint WriteNanoseconds,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? DisplayVersion = null)
 {
     internal bool IsValid => Path is { Length: > 0 and <= 4096 } && Path.Trim() == Path &&
         !Path.Any(char.IsControl) && !Path.Contains("://", StringComparison.Ordinal) &&
         Inode != 0 && Length is > 0 and <= ItchPackageTransfer.MaxPackageBytes &&
-        ChangeNanoseconds < 1_000_000_000 && WriteNanoseconds < 1_000_000_000;
+        ChangeNanoseconds < 1_000_000_000 && WriteNanoseconds < 1_000_000_000 &&
+        ItchArchiveMetadata.ValidVersion(DisplayVersion);
 
     internal static ItchLocalPackageSource Capture(string dataRoot, string path, bool preferPortablePath)
     {

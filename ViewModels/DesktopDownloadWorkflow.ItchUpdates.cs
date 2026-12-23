@@ -32,7 +32,11 @@ internal sealed partial class DesktopDownloadWorkflow
             {
                 try
                 {
-                    await UiThreadHelper.InvokeAsync(async () => await CheckItchUpdatesAsync(AllItems(), force: false, ct))
+                    await UiThreadHelper.InvokeAsync(async () =>
+                    {
+                        await RefreshItchVersionsAsync(ct: ct);
+                        await CheckItchUpdatesAsync(AllItems(), force: false, ct);
+                    })
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -167,7 +171,7 @@ internal sealed partial class DesktopDownloadWorkflow
         string? product, CancellationToken ct)
     {
         ItchArchiveStore.Entry[] entries = [];
-        if (settings?.ItchArchiveIdentity != null)
+        if (settings is { GameArchiveDisabled: false, ItchArchiveIdentity: not null })
         {
             try
             {
@@ -248,6 +252,9 @@ internal sealed partial class DesktopDownloadWorkflow
                     {
                         var (item, target, _) = items[index];
                         if (workspace.FindParentNode(item) == null || ItchUpdateTarget.Capture(item) != target) continue;
+                        if (receipts[index] is { ArchiveGeneration: { } generation } receipt &&
+                            sources[target.Installation.StoreGameId].FirstOrDefault(entry => entry.Receipt.Generation == generation) is { } source)
+                            changed |= ApplyInheritedItchVersion(item, receipt, source);
                         var fields = item.CustomFields;
                         var provider = new ItchUpdateResult(ItchUpdateState.Unverified);
                         if (fields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchUpdateContext) is { Length: > 0 } context &&

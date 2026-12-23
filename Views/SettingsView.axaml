@@ -927,6 +927,9 @@
                     <StackPanel Margin="12" Spacing="12">
                         <Border Classes="section">
                             <StackPanel Spacing="8">
+                                <CheckBox Content="{Binding EnableGameArchiveLabel}" IsChecked="{Binding EnableGameArchive}" />
+                                <CheckBox Content="{Binding EnableDownloadManagerLabel}" IsChecked="{Binding EnableDownloadManager}" />
+                                <TextBlock Text="{Binding DownloadModeHint}" TextWrapping="Wrap" />
                                 <TextBlock FontWeight="SemiBold" Text="{x:Static p:DownloadStrings.Mode}" />
                                 <ComboBox ItemsSource="{Binding DownloadUpdateModes}"
                                           SelectedIndex="{Binding DownloadUpdateModeIndex, Mode=TwoWay}">

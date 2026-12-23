@@ -16,6 +16,92 @@ namespace Retromind.Tests.ViewModels;
 public sealed class DesktopItchWorkflowTests
 {
     [Theory]
+    [InlineData("linux", false)]
+    [InlineData("linux", true)]
+    [InlineData("windows", false)]
+    [InlineData("windows", true)]
+    public async Task F28F_ManualDownloadUsesExistingProviderItemAndOptionalArchive(string platform, bool archive)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("test.AppImage")), ("APPDIR", null));
+        var (store, configured, target) = ItchArchiveStoreTests.Configure(root);
+        var settings = new AppSettings { Downloads = archive ? configured : configured with { GameArchiveDisabled = true } };
+        if (platform == "windows")
+        {
+            var wine = root.CreateFile("synthetic-wine", "#!/bin/sh\nexit 0\n");
+            File.SetUnixFileMode(wine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            settings.RunnerVersions.Add(new() { Id = "synthetic-wine", Kind = RunnerVersionKind.Wine, Path = wine });
+        }
+        var node = new MediaNode("Library");
+        var item = new MediaItem { Title = "Strike Alert", Source = "itch.io", CustomFields = new()
+        {
+            [CustomFieldKeyHelper.StoreProviderId] = StoreProviderIds.Itch,
+            [CustomFieldKeyHelper.StoreGameId] = "207"
+        }};
+        node.Items.Add(item);
+        var file = ItchManualInstallationTests.CreateArchive(root, platform, "StrikeAlert.zip");
+        var bytes = File.ReadAllBytes(file);
+        var selection = DesktopItchWorkflow.ManualPackageChoices().Single(choice => choice.Value.Platform == platform).Value;
+        Assert.Null(selection.Upload.Id);
+        Assert.Null(selection.Upload.BuildId);
+        Assert.Equal(0, selection.AccountId);
+        var destination = Path.Combine(root.CreateDirectory("games"), "Strike Alert");
+        var plan = ItchDownloadPlan.Create(root.RootPath, selection, platform == "windows" ? "synthetic-wine" : null, destination) with
+        {
+            LocalSource = ItchLocalPackageSource.Capture(root.RootPath, file, true) with { DisplayVersion = "1.3 Beta" },
+            Archive = archive ? new(target, item.Title, ItchArchiveOffer.From(selection.Upload), Only: false) : null
+        };
+        var job = new DownloadJob(Guid.NewGuid(), item.Id, DownloadStore.Itch, DownloadKind.Installation, "", false, false, false,
+            DownloadState.Queued, Platform: platform, StoreGameId: "207", Itch: plan);
+        Assert.True(DownloadQueueStore.IsValid(job));
+        var queue = root.GetPath("State", "downloads.json");
+        using (var state = new DownloadQueueStore(queue)) { state.Load(); state.Save([job]); }
+        using (var state = new DownloadQueueStore(queue)) job = Assert.Single(state.Load().Jobs);
+        var errors = new RecordingErrorService();
+        var manager = new DownloadManagerService(queue, errors, TimeProvider.System, itchDataRoot: root.RootPath);
+        var workflow = new DesktopItchWorkflow(CreateWorkspace(settings, node), null, null, manager, errors);
+        try
+        {
+            var outcome = await workflow.ExecuteInstallAsync(item, new(job, settings.Downloads, true, _ => { }, () => true), default);
+            Assert.Equal(DownloadState.Completed, outcome.State);
+            var installed = Assert.IsType<ItchInstallReceipt>(ItchUpdateTarget.Capture(item)!.ReadReceipt(root.RootPath));
+            Assert.Equal("207", installed.ProductKey);
+            Assert.Null(installed.Upload);
+            Assert.Null(installed.Build);
+            Assert.Equal(ItchPackageOrigin.ManualFile, installed.PackageOrigin);
+            Assert.Equal("1.3 Beta", CustomFieldKeyHelper.ItchDisplayVersion(item.CustomFields));
+            Assert.Same(item, Assert.Single(node.Items));
+            Assert.Equal(bytes, File.ReadAllBytes(file));
+            if (archive)
+            {
+                var entry = Assert.Single(store.List(configured));
+                Assert.Equal(entry.Receipt.Generation, installed.ArchiveGeneration);
+                Assert.Equal("1.3 Beta", entry.ManualVersion);
+                store.SetVersion(configured, entry, "1.4");
+                entry = Assert.Single(store.List(configured));
+                Assert.True(DesktopDownloadWorkflow.ApplyInheritedItchVersion(item, installed, entry));
+                Assert.Equal("1.4", CustomFieldKeyHelper.ItchDisplayVersion(item.CustomFields));
+                item.CustomFields[CustomFieldKeyHelper.StoreItchVersionOverride] = "Individual";
+                store.SetVersion(configured, entry, "1.5");
+                entry = Assert.Single(store.List(configured));
+                Assert.True(DesktopDownloadWorkflow.ApplyInheritedItchVersion(item, installed, entry));
+                Assert.Equal("Individual", CustomFieldKeyHelper.ItchDisplayVersion(item.CustomFields));
+                Assert.False(DesktopDownloadWorkflow.ApplyInheritedItchVersion(item, installed with { ArchiveGeneration = Guid.NewGuid() }, entry));
+                Assert.False(DesktopDownloadWorkflow.ApplyInheritedItchVersion(item, installed with { Sha256 = new string('F', 64) }, entry));
+                Assert.Equal(installed.Sha256, item.CustomFields[CustomFieldKeyHelper.StoreInstalledVersion]);
+                item.CustomFields.Remove(CustomFieldKeyHelper.StoreItchVersionOverride);
+                Assert.Equal("1.5", CustomFieldKeyHelper.ItchDisplayVersion(item.CustomFields));
+            }
+            else
+            {
+                Assert.Null(installed.ArchiveGeneration);
+                Assert.Empty(store.List(configured));
+            }
+        }
+        finally { await manager.StopAsync(); manager.Release(); }
+    }
+
+    [Theory]
     [InlineData("StrikeAlert-windows.zip", "Strike Alert", null, "windows")]
     [InlineData("dwarf_fortress_53_18_linux.tar.bz2", "Dwarf Fortress", "53.18", "linux")]
     public void ImportSuggestsEditableTitleVersionAndPlatform(string filename, string title, string? version, string platform)

@@ -952,6 +952,10 @@
                             </Grid>
                             <TextBox Text="{Binding InstalledItchVersion}" AutomationProperties.Name="{Binding ItchVersionLabel}" MaxLength="200" PlaceholderText="{Binding InstalledItchVersionFallback}"
                                      AutomationProperties.HelpText="{x:Static p:GameArchiveStrings.VersionHint}" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBlock Text="{Binding InstalledItchVersionOrigin}" IsVisible="{Binding InstalledItchVersionOrigin, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" Opacity="0.8" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Content="{Binding ResetItchVersionLabel}" Command="{Binding ResetItchVersionCommand}" IsVisible="{Binding CanResetItchVersion}" />
+                            </Grid>
                         </StackPanel>
                         <Button Content="{Binding ItchUninstallText}" Command="{Binding ItchUninstallCommand}"
                                 CommandParameter="{Binding $parent[Window]}" IsVisible="{Binding ShowItchUninstallAction}" />

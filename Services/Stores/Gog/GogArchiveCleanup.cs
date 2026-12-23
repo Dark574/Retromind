@@ -18,7 +18,7 @@ internal enum GogArchiveCleanupReason
     None, NoReplacement, InsufficientEvidence, RestoredReceipt, RetentionDisabled, NoCurrentConsent,
     AdoptedConsentRequired, SharedFiles, InvalidRelationship, ArchiveChanged, LeaseMissing, IgnoredFiles,
     UncertainOutcome, ReplacementInUse, OriginalDecisionProtected,
-    UnlinkedReplacement, UnclearVersionOrder, ImportCleanupDisabled
+    UnlinkedReplacement, UnclearVersionOrder, ImportCleanupDisabled, ProviderRollback
 }
 
 internal sealed record GogArchiveCleanupRow(GogArchivePackageReceipt Previous, GogArchivePackageReceipt? Replacement,

@@ -21,6 +21,8 @@ public static class CustomFieldKeyHelper
     internal const string StoreItchRetainedPath = InternalStorePrefix + "ItchRetainedPath";
     internal const string StoreItchArchiveProduct = InternalStorePrefix + "ItchArchiveProduct";
     internal const string StoreItchDisplayVersion = InternalStorePrefix + "ItchDisplayVersion";
+    internal const string StoreItchArchiveVersionGeneration = InternalStorePrefix + "ItchArchiveVersionGeneration";
+    internal const string StoreItchVersionOverride = InternalStorePrefix + "ItchVersionOverride";
     internal const string StoreItchProviderVersion = InternalStorePrefix + "ItchProviderVersion";
     internal const string StoreItchBuild = InternalStorePrefix + "ItchBuild";
     internal const string StoreItchPackageOrigin = InternalStorePrefix + "ItchPackageOrigin";
@@ -43,6 +45,21 @@ public static class CustomFieldKeyHelper
     public const string StoreUpdateLastStatus = InternalStorePrefix + "LastUpdateCheckStatus";
     public const string StoreUpdateRetryAfterUtc = InternalStorePrefix + "UpdateRetryAfterUtc";
     public const string StoreUninstallRemainingInstallPath = InternalStorePrefix + "UninstallRemainingInstallPath";
+
+    internal static string? ItchDisplayVersion(IReadOnlyDictionary<string, string> fields) =>
+        fields.TryGetValue(StoreItchVersionOverride, out var individual)
+            ? string.IsNullOrEmpty(individual) ? null : individual
+            : fields.GetValueOrDefault(StoreItchDisplayVersion);
+
+    internal static void ClearItchUpdateFields(IDictionary<string, string> fields)
+    {
+        fields.Remove(StoreUpdateAvailable);
+        fields.Remove(StoreUpdateLastCheckedUtc);
+        fields.Remove(StoreUpdateLastStatus);
+        fields.Remove(StoreItchArchivedUpdate);
+        fields.Remove(StoreItchOfferedBuild);
+        fields.Remove(StoreItchUpdateContext);
+    }
 
     internal static bool IsExcludedFromAutomaticUpdates(IReadOnlyDictionary<string, string> fields) =>
         fields.GetValueOrDefault(StoreAutomaticUpdatesExcluded) == "true";

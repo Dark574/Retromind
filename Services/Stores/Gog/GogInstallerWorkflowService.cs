@@ -235,7 +235,7 @@ public sealed partial class GogInstallerWorkflowService
         string? legacyGameArchive = null;
         string? archiveProblem = null;
         var archiveFailure = DownloadReason.None;
-        if (preparedSource?.Receipt == null)
+        if (!settings.GameArchiveDisabled && preparedSource?.Receipt == null)
         {
             try
             {
@@ -272,7 +272,7 @@ public sealed partial class GogInstallerWorkflowService
                     ? GogArchivePublication.FailureReason(ex)
                     : GogArchivePublication.StorageFailure(ex) ?? DownloadReason.ArchiveVolumeUnverified;
                 archiveProblem = GogArchiveVolume.Message(archiveFailure);
-                if (settings.KeepGogInstallers)
+                if (settings.EffectiveKeepGogInstallers)
                     appendLog($"[Storage] {archiveProblem}");
             }
         }
@@ -350,13 +350,13 @@ public sealed partial class GogInstallerWorkflowService
                         legacyStagingDirectory: legacyStaging, archiveVolume: volume,
                         registeredArchive: currentArchive == null ? null : registeredArchive,
                         legacyGameDirectory: currentArchive == null ? null : legacyGameArchive,
-                        protectArchiveStaging: settings.KeepGogInstallers, prepareForInstallation: true);
+                        protectArchiveStaging: settings.EffectiveKeepGogInstallers, prepareForInstallation: true);
             }
 
             appendLog("[Download] " + (downloadedPackage.LocalPayload == null
                 ? GogArchiveStrings.Get("Publication.ProviderVerified", "Installer download complete. GOG checksums match.")
                 : GogArchiveStrings.Get("Publication.LocallyVerified", "Installer download complete. Local SHA-256 evidence recorded.")));
-            if (settings.KeepGogInstallers && preparedSource?.Receipt == null)
+            if (settings.EffectiveKeepGogInstallers && preparedSource?.Receipt == null)
             {
                 try
                 {
@@ -669,7 +669,7 @@ public sealed partial class GogInstallerWorkflowService
             var logDirectory = CreateInstallerLogDirectory(appendLog);
             installerLogPath = Path.Combine(logDirectory, "retromind-install.log");
             InitializeInstallerLogFile(installerLogPath, request.InstallPath, downloadedPackage.StagingDirectory);
-            if (request.DownloadSettings?.KeepGogInstallers == true)
+            if (request.DownloadSettings?.EffectiveKeepGogInstallers == true)
                 TryAppendLineToInstallerLogFile(installerLogPath, archiveFailure == DownloadReason.None
                     ? "[Storage] Archive publication confirmed."
                     : $"[Storage] Archive pending ({archiveFailure}): {GogArchiveVolume.Message(archiveFailure)}");

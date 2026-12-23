@@ -46,6 +46,14 @@ collection. The picker reports possible truncation at that limit.
 
 ## Install a package
 
+**Upcoming in 0.2.6-alpha.** When no direct package is available, Retromind offers a manual download
+dialog for the existing library item. Open the itch.io page and leave the dialog open while
+downloading. Select the local package, check its platform and installation destination, and
+optionally supply a display version. If the archive is enabled and configured, choose whether to
+save the package there too. No upload or build identifier is required for this manually supplied
+file. Retromind verifies the file and keeps its provider association without pretending the
+manual file was verified by itch.io.
+
 1. Open **Install** on a linked entry and select the Linux or Windows package, platform and version. The picker
    prefers selectable native Linux packages and sorts recognizable versions newest first within each group. Earlier
    and unsupported packages remain visible, with a reason when a package cannot be used.
@@ -165,11 +173,15 @@ For the durable receipts, publication rules and limits, see the [archive archite
 
 ### Display versions and archive folders
 
-Select an itch.io package in the Game archive and edit its display version. Save a blank field to restore
+Select an itch.io package in the Game archive and edit its display version. Installations with
+the exact same archive generation and package digest inherit changes to that version. The
+media editor can save an individual version or restore the inherited value. The last known
+version remains available while the archive is detached. Older installations without a
+matching receipt retain their individual information. Save a blank archive version to restore
 the original provider version, build information or the unknown-version label. In the media editor's
 Metadata tab you can edit the installed game's version independently, even when the archive is disconnected.
-A successful installation takes a snapshot of the package version. These labels do not establish an update
-or authorize removing a package.
+The installation receipt records the package version and generation. Display labels are independent of update
+ordering and package removal authorization.
 
 New managed archive packages are stored under readable game, platform and version folders. The original
 filename is retained where the recognized archive format and filesystem allow it. Conflicting names receive

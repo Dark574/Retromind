@@ -12,12 +12,15 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Install manually downloaded itch.io packages directly from their existing library entry when the store has no direct download. Open the store page, return to the same dialog, select a package and optionally enter its version or archive the file.
+- Configure the Game archive and Download Manager independently. Existing archive files and queued orders are retained, and manually started itch.io installations show their own progress when the manager is disabled.
+- Choose the base game, all matching DLC installers or individual DLCs when manually archiving a GOG game. Review already available and pending installer sets and the estimated remaining transfer before confirming.
 - Archive GOG installers automatically when a new game has a free archive folder. Retry outstanding direct-install archives from the installation result or the game’s Store menu, with a specific failure reason and retained files available across restarts.
 - Back up GOG, itch.io and local archive metadata together with the library and settings. The redesigned Metadata backups dialog shows complete and partial backups, lets you select recovery areas and review conflicts, and preserves the last usable archive backup when a medium is disconnected.
 - Optionally remove a clearly superseded itch.io archive package after its verified replacement is saved. The independent setting preserves manually added packages, uncertain versions and sources still needed by an installation.
 - Download confirmed itch.io archive updates directly from the Game archive using the existing Download Manager. Installed games show whether an update is already available for offline installation or still needs a download.
 - Check all archived itch.io games or a selected product for updates, independently of installed games. See the affected package variants, filter available updates, cancel a check, and retain applicable results after restarting. Successfully archived updates clear their corresponding offer.
-- Edit or reset the display version of an archived itch.io package and an installed game independently, including older packages and offline installations. New packages use readable game and platform folders with the original package name where possible. Identical confirmed downloads reuse the existing archive generation, and larger collections support up to 16,384 packages.
+- Edit or reset the display version of an archived itch.io package. Installations linked to the exact package inherit its version and can retain an individual version override, including while the archive is disconnected. New packages use readable game and platform folders with the original package name where possible. Identical confirmed downloads reuse the existing archive generation, and larger collections support up to 16,384 packages.
 - Import local installers, patches and expansions with a simpler form, suggested package names and versions, and optional game assignments. Related additional packages are grouped automatically and can be copied or moved to a suggested archive folder.
 - Optionally associate local installers, patches and expansions with a game from GOG, itch.io, the local archive or your library. Find related local packages in the Game archive and choose a suitable existing installation when installing additional software.
 - Manage ignored GOG installer files directly from the Game archive. Review their locations, sizes and states, search and select entries, remove exclusions together, or ignore additional local installer findings while retaining the files.
@@ -112,6 +115,11 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Keep an older GOG or itch.io installer when a later successful provider check offers it again, including after a failed follow-up check. Retain the last usable itch.io metadata backup if the archive manifest disappears.
+- Resume verified external copies into the local archive even when an already copied original changes. Preserve remaining copies during interrupted imports, and reject imports exceeding the archive's capacity before moving provider files.
+- Repair incomplete GOG installer sets with an explicit download, reusing verified remaining parts and preserving changed or unrelated files. Report provider errors and cancellation when retrying direct-install archives.
+- Respect the current HTTP resource, validator and length when reusing classic itch.io packages. Open the exact selected linked local package and show changes to explicitly cleared versions in backup previews.
+- Improve responsiveness when many itch.io archive removals are deferred and avoid unnecessary download queue writes when a staging conflict is unchanged.
 
 - Finish obsolete itch.io installer cleanup requests when the original managed location is confirmed absent, retry blocked cleanups independently and avoid repeated identical warnings.
 - Game archive filters and details update when installer packages are verified, archived or removed. Resolved missing-receipt findings disappear automatically, remaining affected variants stay visible, and the main game retains its own details when only its DLCs match a filter.

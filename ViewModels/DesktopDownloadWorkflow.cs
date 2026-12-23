@@ -140,7 +140,9 @@ internal sealed partial class DesktopDownloadWorkflow(
         _archiveInstallAttempts.Clear();
         manager.UpdateSettings(settings);
         gog.ApplyGogUpdateSettings(settings);
-        if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
+        if (settings?.GameArchiveDisabled == true && _gameArchiveWindow is { } archiveWindow)
+            archiveWindow.Close();
+        else if (_gameArchiveWindow?.DataContext is GogArchiveInventoryViewModel archive)
         {
             archive.RefreshConfiguredArchive();
             archive.RefreshConfiguredItchArchive();
@@ -185,6 +187,7 @@ internal sealed partial class DesktopDownloadWorkflow(
         IReadOnlySet<(string ItemId, string? StoreGameId)> PendingGogInstallations) GetQueueStatus() =>
         manager.GetQueueStatus();
     internal bool IsInstalling => manager.IsInstalling;
+    internal bool HasOutstandingDownloads => manager.HasOutstandingWork;
     internal IDisposable? TryBeginLocalInstallation(string? itemId) => manager.TryBeginExclusiveInstallAccess(itemId);
     internal bool HasStoreActivity => IsInstalling || gog.HasForegroundOperation || epic.HasForegroundOperation;
 

@@ -60,10 +60,42 @@ internal sealed partial class GogArchiveManifestStore
                 row.Previous.Cleanup.Workspace)
         }).ToArray();
 
-    private static GogArchiveCleanupPreview BuildCleanupPreview(DownloadSettings selection, GogArchiveOverview overview,
-        Stopwatch clock, CancellationToken ct, CleanupSuppressions? suppressions)
+    // Presentation observations never grant removal authority. A successful
+    // provider rollback after publication can invalidate a pending retirement.
+    private IReadOnlySet<string> ReadRollbackGenerations(DownloadSettings settings, GogArchiveOverview overview)
+    {
+        if (checks == null || settings.ConfirmedGogCleanupConsent is not { } consent || overview.CheckBinding == null)
+            return new HashSet<string>();
+        var candidates = overview.Receipts.Where(receipt => receipt.Replacement?.Consent == consent &&
+            receipt.Pending == null && !receipt.HasRemoval).ToArray();
+        if (candidates.Length == 0) return new HashSet<string>();
+        var previous = overview.Receipts.ToLookup(receipt => receipt.GenerationId, StringComparer.Ordinal);
+        var observations = checks.ReadOffers(GogArchiveTarget.Capture(settings),
+            candidates.Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal))
+            .ToLookup(observation => observation.ProductId, StringComparer.Ordinal);
+        return candidates.Where(replacement => previous[replacement.Replacement!.Previous.GenerationId].Take(2).ToArray() is [var predecessor] &&
+            observations[predecessor.Assignment.ProductId].Any(observation => Contradicts(observation, predecessor, replacement, overview.CheckBinding)))
+            .Select(replacement => replacement.Replacement!.Previous.GenerationId).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private bool CurrentRollback(DownloadSettings settings, GogArchiveCheckBinding? binding,
+        GogArchivePackageReceipt predecessor, GogArchivePackageReceipt replacement) =>
+        checks != null && binding != null && checks.ReadOffers(GogArchiveTarget.Capture(settings),
+            new HashSet<string>(StringComparer.Ordinal) { predecessor.Assignment.ProductId })
+            .Any(observation => Contradicts(observation, predecessor, replacement, binding));
+
+    private static bool Contradicts(GogArchiveOfferObservation observation, GogArchivePackageReceipt predecessor,
+        GogArchivePackageReceipt replacement, GogArchiveCheckBinding binding) =>
+        binding.Continues(observation.Binding) && observation.SucceededAt >= replacement.VerifiedUtc &&
+        observation.ProductId == predecessor.Assignment.ProductId && observation.Platform == predecessor.Platform &&
+        observation.Language == predecessor.Language && GogArchiveOfferBasis.MatchesOffer(predecessor, observation) &&
+        !GogArchiveOfferBasis.MatchesOffer(replacement, observation);
+
+    private GogArchiveCleanupPreview BuildCleanupPreview(DownloadSettings selection, GogArchiveOverview overview,
+        Stopwatch clock, CancellationToken ct, CleanupSuppressions? suppressions, IReadOnlySet<string>? rollbacks = null)
     {
         var consent = overview.Manifest.ArchiveId is { } id ? selection.CleanupConsentFor(id) : null;
+        rollbacks ??= ReadRollbackGenerations(selection, overview);
         var edges = overview.Receipts.Where(r => r.Replacement != null).ToLookup(r => r.Replacement!.Previous.GenerationId, StringComparer.Ordinal);
         var variants = overview.Receipts.Where(r => r.Evidence == GogArchiveReceiptEvidence.Provider &&
             !r.HasRemoval && r.Pending == null).ToLookup(r => (r.Assignment.ProductId, r.Platform, r.Language, r.GroupId));
@@ -101,6 +133,7 @@ internal sealed partial class GogArchiveManifestStore
             else if (consent == null || replacement.CleanupConsent != consent || replacement.Replacement.Operation == null ||
                 receipt.Cleanup is { } progress && (progress.JobId != replacement.Replacement.Operation || progress.Consent != consent || progress.Replacement != replacement.GenerationId))
                 reason = GogArchiveCleanupReason.NoCurrentConsent;
+            else if (rollbacks.Contains(receipt.GenerationId)) reason = GogArchiveCleanupReason.ProviderRollback;
             else if (IsSuppressed(receipt, suppressions)) reason = GogArchiveCleanupReason.OriginalDecisionProtected;
             else if (receipt.Origin != GogArchiveReceiptOrigin.Downloaded)
             {

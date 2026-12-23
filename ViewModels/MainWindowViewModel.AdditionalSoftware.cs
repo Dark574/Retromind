@@ -40,17 +40,22 @@ public partial class MainWindowViewModel
         try
         {
             var context = RequireAdditionalContext(item);
-            var choices = new[]
+            var fromArchive = false;
+            if (!_currentSettings.Downloads.GameArchiveDisabled)
             {
-                new ItchChoiceDialog.Choice<bool>(true, Get("AdditionalFromArchive", "Select from game archive…")),
-                new ItchChoiceDialog.Choice<bool>(false, Get("AdditionalFromFile", "Select local installer file…"))
-            };
-            var chosen = await ItchChoiceDialog.ChooseAsync(owner, Get("Additional", "Install additional software"),
-                choices, Get("ArchiveContinue", "Continue"), initial: choices[0]);
-            if (chosen == null) return;
-            var store = _downloads.CreateLocalArchiveStore();
-            if (chosen.Value)
+                var choices = new[]
+                {
+                    new ItchChoiceDialog.Choice<bool>(true, Get("AdditionalFromArchive", "Select from game archive…")),
+                    new ItchChoiceDialog.Choice<bool>(false, Get("AdditionalFromFile", "Select local installer file…"))
+                };
+                var chosen = await ItchChoiceDialog.ChooseAsync(owner, Get("Additional", "Install additional software"),
+                    choices, Get("ArchiveContinue", "Continue"), initial: choices[0]);
+                if (chosen == null) return;
+                fromArchive = chosen.Value;
+            }
+            if (fromArchive)
             {
+                var store = _downloads.CreateLocalArchiveStore();
                 var catalog = await store.CatalogAsync();
                 if (catalog == null)
                     throw new IOException(Get("AdditionalNoPackages", "No suitable packages."));
@@ -504,7 +509,7 @@ public partial class MainWindowViewModel
         var fields = item.CustomFields;
         if (StoreProviderBadgeHelper.GetProviderId(item) == StoreProviderBadgeHelper.ItchProviderId ||
             string.Equals(item.Source, "itch.io", StringComparison.OrdinalIgnoreCase))
-            return GameArchiveStrings.FormatItchVersion(fields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchDisplayVersion),
+            return GameArchiveStrings.FormatItchVersion(CustomFieldKeyHelper.ItchDisplayVersion(fields),
                 fields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchProviderVersion),
                 long.TryParse(fields.GetValueOrDefault(CustomFieldKeyHelper.StoreItchBuild), out var build) ? build : null);
         return fields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveVersion) ??
