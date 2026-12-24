@@ -15,11 +15,55 @@ public sealed class SettingsServiceLoadTests
         var service = new SettingsService();
 
         var settings = await service.LoadAsync();
+        Assert.True(settings.Downloads.GameArchiveDisabled);
+        Assert.True(settings.Downloads.FirstArchiveInstallHintPending);
+        Assert.False(settings.Downloads.DownloadManagerDisabled);
+        Assert.Equal(AutomaticUpdateMode.Disabled, settings.Downloads.AutomaticUpdates);
+        Assert.False(settings.Downloads.EffectiveKeepGogInstallers);
+        Assert.Null(settings.Downloads.ConfirmedGogCleanupConsent);
+        Assert.Null(settings.Downloads.ConfirmedItchCleanupConsent);
         settings.ItemWidth = 222;
         await service.SaveAsync(settings);
 
         Assert.False(service.HasLoadFailure);
         Assert.True(File.Exists(temp.GetPath("app_settings.json")));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task F28I04_UpgradeAndRestoreKeepLegacyArchiveAndManagerModes(bool? archive, bool manager)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var mode = new Dictionary<string, object> { ["DownloadManagerDisabled"] = manager, ["KeepGogInstallers"] = true };
+        if (archive.HasValue) mode["GameArchiveDisabled"] = archive.Value;
+        var json = JsonSerializer.Serialize(new { Downloads = mode });
+        temp.CreateFile("app_settings.json", json);
+        var service = new SettingsService();
+        var loaded = await service.LoadAsync();
+        Assert.Equal(archive ?? false, loaded.Downloads.GameArchiveDisabled);
+        Assert.Equal(manager, loaded.Downloads.DownloadManagerDisabled);
+        Assert.False(loaded.Downloads.FirstArchiveInstallHintPending);
+        await service.SaveAsync(loaded);
+        Assert.Equal(loaded.Downloads, (await new SettingsService().LoadAsync()).Downloads);
+        await service.RestoreJsonAsync(json);
+        Assert.Equal(loaded.Downloads, (await new SettingsService().LoadAsync()).Downloads);
+        Assert.False(Directory.Exists(temp.GetPath("GogOfflineInstallers")));
+    }
+
+    [Fact]
+    public async Task F28I04_ExistingLibraryWithoutSettingsDoesNotBecomeANewProfile()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        temp.CreateFile(MediaDataService.FileName, "[]");
+        var settings = await new SettingsService().LoadAsync();
+        Assert.False(settings.Downloads.GameArchiveDisabled);
+        Assert.False(settings.Downloads.FirstArchiveInstallHintPending);
     }
 
     [Fact]

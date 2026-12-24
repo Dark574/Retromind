@@ -526,7 +526,12 @@ public partial class MainWindowViewModel : ViewModelBase
             GetSettingsVersion: () => _persistence.SettingsVersion,
             SaveStoreMetadataAsync: _persistence.SaveLibraryAsync,
             SaveSettingsOnly: SaveSettingsOnly,
-            IsAdditionalInstallerReserved: item => _downloads?.IsLocalAdditionalReserved(item.Id) == true);
+            IsAdditionalInstallerReserved: item => _downloads?.IsLocalAdditionalReserved(item.Id) == true,
+            ArchiveSettingsChanged: () =>
+            {
+                _downloads?.SettingsChanged();
+                RefreshGameArchiveVisibility();
+            });
         _itchWorkflow = storeWorkflowFactory.CreateItch(storeWorkspace);
         (_gogWorkflow, _epicWorkflow, _downloads) = storeWorkflowFactory.Create(storeWorkspace, _itchWorkflow);
         _downloads.OpenArchiveSettings = () => OpenSettingsAsync(SettingsViewModel.GameArchiveTabIndex);

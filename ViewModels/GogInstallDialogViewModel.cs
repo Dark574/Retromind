@@ -138,7 +138,16 @@ public sealed partial class GogInstallDialogViewModel : ViewModelBase
         "Gog.Install.CleanInstallHint",
         "Delete existing files in the target folder before installation.");
     public bool ShowOneTimeArchiving { get; }
-    public bool CanArchiveInstallers { get; }
+    public bool CanArchiveInstallers { get; private set; }
+
+    internal void EnableArchiveOption()
+    {
+        CanArchiveInstallers = true;
+        OnPropertyChanged(nameof(CanArchiveInstallers));
+        OnPropertyChanged(nameof(KeepOfflineInstallers));
+        OnPropertyChanged(nameof(KeepOfflineInstallersHint));
+        OnPropertyChanged(nameof(ShowAutomaticArchiving));
+    }
     public bool ShowAutomaticArchiving => CanArchiveInstallers && !ShowOneTimeArchiving;
     public bool HasArchivedInstaller { get; }
     public bool KeepOfflineInstallers

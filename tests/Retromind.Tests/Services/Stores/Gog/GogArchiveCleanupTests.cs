@@ -251,6 +251,7 @@ public sealed partial class GogArchiveCleanupTests
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         var service = new SettingsService();
         var fresh = await service.LoadAsync();
+        Assert.True(fresh.Downloads.GameArchiveDisabled);
         Assert.False(fresh.Downloads.GogCleanupNewProfileDefault);
         Assert.Equal(GogInstallerRetention.KeepAll, fresh.Downloads.GogRetention);
         var existing = root.CreateFile("Existing/notes.txt", "existing archive");
@@ -258,7 +259,12 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(GogInstallerRetention.KeepAll, confirmExisting.GogRetention);
         Assert.Null(confirmExisting.GogCleanupConsent);
         Assert.Equal("existing archive", File.ReadAllText(existing));
-        var confirmedNew = GogArchiveVolume.ConfirmWithRetention(fresh.Downloads with { GogArchiveDirectory = "New" });
+        var confirmedNew = GogArchiveVolume.ConfirmWithRetention(fresh.Downloads with
+        {
+            GameArchiveDisabled = false,
+            FirstArchiveInstallHintPending = false,
+            GogArchiveDirectory = "New"
+        });
         Assert.Equal(GogInstallerRetention.KeepAll, confirmedNew.GogRetention);
         Assert.Null(confirmedNew.GogCleanupConsent);
         fresh.Downloads = confirmedNew;
@@ -266,6 +272,7 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(confirmedNew, (await new SettingsService().LoadAsync()).Downloads);
         var consented = GogArchiveVolume.Validate(confirmedNew).AllowFutureCleanup(confirmedNew);
         Assert.NotNull(consented.ConfirmedGogCleanupConsent);
+        Assert.Null((consented with { GameArchiveDisabled = true }).ConfirmedGogCleanupConsent);
         Assert.Equal(consented, GogArchiveVolume.ConfirmWithRetention(consented));
 
         fresh.Downloads = consented;

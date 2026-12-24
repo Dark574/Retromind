@@ -390,7 +390,9 @@ public sealed partial class GogArchiveInventory
                         var at = cached?.CheckedAt ?? DateTimeOffset.UtcNow;
                         result = result with { CheckedAt = at };
                         if (cached == null)
-                            installer.PublishUpdateOffer(new(_generation, new(id, data.Title, parent), offer, at, FromArchive: true));
+                            installer.PublishUpdateOffer(new(_generation, new(id, data.Title, parent), offer, at, FromArchive: true,
+                                UnambiguousLanguageOffer: data.HasCompleteVariantList,
+                                OnlyPlatformOffer: data.HasCompleteVariantList && data.Groups.Count(candidate => candidate.Platform == group.Platform) == 1));
                     }
                     _results.Add(result);
                 }

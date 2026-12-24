@@ -229,6 +229,15 @@ internal sealed partial class DesktopItchWorkflow
                 ShowError(Unavailable());
             }
         };
+        if (archived == null && ShouldOfferInstall(item) && !item.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreItchRetainedReceipt) &&
+            await DesktopArchiveInstallSetup.CreateHintAsync(Workspace, itch: true, configured =>
+            {
+                alsoArchive.IsVisible = archivePath.IsVisible = true;
+                alsoArchive.IsEnabled = configured.ItchArchiveIdentity != null;
+                archivePath.Text = configured.EffectiveItchArchiveDirectory;
+            }) is { } hint)
+            details.Children.Insert(0, hint);
+
         var selected = await ItchChoiceDialog.ChooseAsync(owner, T("Itch.Install.ChoosePackage", "Select an itch.io package"),
             choices, InstallationActionLabel, initial, details,
             choice => ConfirmDestinationAsync(choice, null), canConfirm: choice => choice.Upload.Supported,

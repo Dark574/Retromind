@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Models;
@@ -36,9 +37,11 @@ internal sealed record GogInstalledSnapshot(
     string? VerifiedInstallerLanguage = null,
     bool HasExistingDlcUpdate = false);
 
+internal sealed record GogEqualLegacyVersions(string Installed, string Available);
+
 internal sealed record GogUpdateMetadata(
     string Status, bool? UpdateAvailable, DateTimeOffset? CheckedUtc, DateTimeOffset? RetryAfterUtc = null,
-    string? AvailableRevision = null, string? VerifiedInstallerLanguage = null);
+    string? AvailableRevision = null, string? VerifiedInstallerLanguage = null, GogEqualLegacyVersions? EqualLegacyVersions = null);
 
 internal sealed class GogUpdateCheckService
 {
@@ -353,10 +356,16 @@ internal sealed class GogUpdateCheckService
             GogInstallerFingerprint.IsDigest(snapshot.InstalledSignature) ? "identity_legacy" :
             !GogInstallerFingerprint.IsProviderSignature(snapshot.InstalledSignature) ? "identity_installed_missing" :
             language == null ? "identity_provider_language_missing" : "identity_language_unknown";
+        var equalLegacyVersions = status == "identity_legacy" && snapshot.StoreGameId == remotePackage.GameId &&
+            snapshot.Platform == remotePackage.Platform && hasVersion && remoteVersion.Length > 0 &&
+            string.Equals(installedVersion, remoteVersion, StringComparison.OrdinalIgnoreCase) && language != null &&
+            (installedLanguage == null ? remotePackage.OnlyPlatformOffer : remotePackage.UnambiguousLanguageOffer) &&
+            remotePackage.Files.All(file => file.Checksum is { TotalSize: > 0, Md5.Length: 32 } checksum && checksum.Md5.All(Uri.IsHexDigit))
+                ? new GogEqualLegacyVersions(installedVersion, remoteVersion) : null;
         return (available ? GogUpdateResult.UpdateAvailable : confirmed ? GogUpdateResult.UpToDate : GogUpdateResult.Unverified,
             new(status, updateFlag, checkedAt,
                 AvailableRevision: available ? GogInstallerArchive.GetRevision(remoteVersion, remoteSignature) : null,
-                VerifiedInstallerLanguage: !available && confirmed ? language : null));
+                VerifiedInstallerLanguage: !available && confirmed ? language : null, EqualLegacyVersions: equalLegacyVersions));
     }
 
     private async Task RefreshDlcAvailabilityAsync(

@@ -2,13 +2,13 @@ using System.Collections.Generic;
 using System;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Retromind.Resources;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Stores.Gog;
-using Retromind.Services.Stores;
 using Retromind.ViewModels;
 
 namespace Retromind.Views;
@@ -47,39 +47,70 @@ public partial class ConfirmView : Window
         Opened += (_, _) => CancelButton.Focus();
     }
 
-    internal Func<GogFamilyRemovalChoice[]> ShowFamilyRemoval(ArchiveRemovalPlan main, GogArchiveOverview overview,
+    internal Func<GogFamilyRemovalSelection[]> ShowFamilyRemoval(ArchiveRemovalPlan main, GogArchiveOverview overview,
         IReadOnlyList<GogFamilyRemovalChoice> choices)
     {
         FamilyOptions.IsVisible = true;
-        var all = new Button { Content = GogArchiveStrings.Get("Delete.SelectAllDlc", "Select all eligible DLCs") };
+        FamilyOptions.Children.Add(new CheckBox
+        {
+            IsChecked = true, IsEnabled = false,
+            Content = GogArchiveStrings.Get("Delete.MainSelected", "Main installer selected")
+        });
+        var all = new Button { Content = GogArchiveStrings.Get("Delete.SelectAllDlc", "Select all eligible DLCs"),
+            IsEnabled = choices.Any(choice => choice.CanSelectAll) };
         var clear = new Button { Content = GogArchiveStrings.Get("Delete.ClearDlc", "Clear DLC selection") };
         FamilyOptions.Children.Add(new WrapPanel { ItemSpacing = 8, Children = { all, clear } });
         var rows = new StackPanel { Spacing = 6 };
-        var boxes = choices.Select(choice => (Choice: choice, Box: new CheckBox
+        var boxes = choices.Select(choice =>
         {
-            Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text =
-                $"{choice.Plan.Title} · {choice.Plan.Version} · {choice.Plan.Platform} · {choice.Plan.Language} · " +
-                StoreDiskSpaceHelper.FormatByteSize(choice.Plan.ExpectedBytes) + "\n" +
-                string.Format(GogArchiveStrings.Get("Delete.ReplacementVersion", "Replacement: {0}"), choice.Replacement.VersionLabel) +
-                (choice.UnclearOrder ? " · " + GogArchiveStrings.Get("Delete.UnclearOrder", "Version order unclear") : "") }
-        })).ToArray();
-        foreach (var (_, box) in boxes) rows.Children.Add(box);
-        FamilyOptions.Children.Add(new ScrollViewer { MaxHeight = 220, Content = rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
-        GogFamilyRemovalChoice[] Selected() => boxes.Where(row => row.Box.IsChecked == true).Select(row => row.Choice).ToArray();
+            var label = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = GogArchiveInventoryViewModel.DescribeFamilyChoice(choice) };
+            var box = new CheckBox { IsEnabled = choice.CanSelect };
+            AutomationProperties.SetName(box, label.Text);
+            if (choice.CanSelect)
+            {
+                box.Content = label;
+                rows.Children.Add(box);
+            }
+            else
+            {
+                var row = new Grid { ColumnDefinitions = new("Auto,*"), Children = { box, label } };
+                Grid.SetColumn(label, 1);
+                rows.Children.Add(row);
+            }
+            return (Choice: choice, Box: box);
+        }).ToArray();
+        FamilyOptions.Children.Add(new ScrollViewer { MaxHeight = 210, Content = rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        var bulk = new HashSet<CheckBox>();
+        GogFamilyRemovalSelection[] Selected() => boxes.Where(row => row.Choice.CanSelect && row.Box.IsChecked == true)
+            .Select(row => new GogFamilyRemovalSelection(row.Choice, bulk.Contains(row.Box))).ToArray();
         void Refresh()
         {
             var prompt = GogArchiveInventoryViewModel.DescribeFamilyRemoval(main, overview, Selected());
             DataContext = prompt.Message;
             ShowDetails(prompt.Files, true, prompt.Heading, true);
+            clear.IsEnabled = boxes.Any(row => row.Box.IsChecked == true);
         }
         var updatingSelection = false;
         foreach (var (_, box) in boxes)
-            box.IsCheckedChanged += (_, _) => { if (!updatingSelection) Refresh(); };
+            box.IsCheckedChanged += (_, _) =>
+            {
+                if (updatingSelection) return;
+                bulk.Remove(box);
+                Refresh();
+            };
         void SetSelection(bool selected)
         {
             updatingSelection = true;
+            if (!selected) bulk.Clear();
             foreach (var (choice, box) in boxes)
-                if (!selected || !choice.UnclearOrder) box.IsChecked = selected;
+            {
+                if (!selected) box.IsChecked = false;
+                else if (choice.CanSelectAll && box.IsChecked != true)
+                {
+                    bulk.Add(box);
+                    box.IsChecked = true;
+                }
+            }
             updatingSelection = false;
             Refresh();
         }

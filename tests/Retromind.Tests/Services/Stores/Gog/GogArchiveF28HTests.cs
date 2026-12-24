@@ -126,7 +126,8 @@ public sealed partial class GogArchiveCleanupTests
         var preview = await f.Store.InventoryAsync(f.Settings, default);
         var index = new GogArchiveManifestStore.RemovalIndex(preview);
         var main = await index.PrepareAsync(f.Settings, "11", old.GenerationId, q.Manager.GetManualArchiveUse);
-        Assert.Empty(await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default));
+        Assert.All(await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default),
+            choice => Assert.False(choice.CanSelect));
 
         void Observe(GogArchivePackageReceipt receipt)
         {
@@ -139,10 +140,12 @@ public sealed partial class GogArchiveCleanupTests
         Observe(replacement);
         Observe(rename);
         var choices = await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default);
-        Assert.Equal(dlc.GenerationId, Assert.Single(choices).Plan.Key.Package);
-        Assert.True(choices[0].UnclearOrder);
+        var selected = Assert.Single(choices, choice => choice.CanSelect);
+        Assert.Equal(dlc.GenerationId, selected.Plan!.Key.Package);
+        Assert.True(selected.UnclearOrder);
+        Assert.False(selected.CanSelectAll);
         Observe(dlc);
-        var result = await index.RemoveFamilyAsync(f.Store, f.Settings, preview, main, choices, q.Manager, () => true, default);
+        var result = await index.RemoveFamilyAsync(f.Store, f.Settings, preview, main, [new(selected)], q.Manager, () => true, default);
         Assert.NotEqual(ArchiveRemovalBlock.None, result.Block);
         Assert.Equal(0, result.Removed);
         Assert.True(File.Exists(f.PartPath(dlc)));
@@ -164,12 +167,64 @@ public sealed partial class GogArchiveCleanupTests
         var main = await index.PrepareAsync(f.Settings, "11", old.GenerationId, q.Manager.GetManualArchiveUse);
         Assert.True(main.CanPlan, main.Block.ToString());
         var choices = await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default);
-        Assert.Equal(dlc.GenerationId, Assert.Single(choices).Plan.Key.Package);
-        Assert.Equal(replacement.GenerationId, choices[0].Replacement.GenerationId);
-        var result = await index.RemoveFamilyAsync(f.Store, f.Settings, preview, main, choices, q.Manager, () => true, default);
+        var selected = Assert.Single(choices, choice => choice.CanSelectAll);
+        Assert.Equal(dlc.GenerationId, selected.Plan!.Key.Package);
+        Assert.Equal(replacement.GenerationId, selected.Replacement!.GenerationId);
+        Assert.Contains(choices, choice => choice.Installer.Receipt?.GenerationId == unchanged.GenerationId &&
+            choice.Protection == GogFamilyRemovalProtection.NoReplacement && !choice.CanSelect);
+        var result = await index.RemoveFamilyAsync(f.Store, f.Settings, preview, main, [new(selected, Bulk: true)], q.Manager, () => true, default);
         Assert.True(result == (ArchiveRemovalBlock.None, 2), $"{result}; older DLC exists: {File.Exists(f.PartPath(dlc))}; main exists: {File.Exists(f.PartPath(old))}");
         var remaining = await f.Store.LoadOverviewAsync(f.Settings);
         Assert.Equal(new[] { next.GenerationId, replacement.GenerationId, unchanged.GenerationId }.Order(), remaining.Receipts.Select(receipt => receipt.GenerationId).Order());
         Assert.All(remaining.Receipts, receipt => Assert.True(File.Exists(f.PartPath(receipt))));
     }
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(9)]
+    public async Task F28I01_BulkDlcSelectionRequiresTheExactStoredPredecessor(int linked)
+    {
+        using var f = new Fixture(enableCleanup: false);
+        var main = await f.Publish("11", "1.7.2.2442 Release", "old", installerFileName: "base-old.exe");
+        await f.Publish("11", "1.7.2.2533 Release", "new", installerFileName: "base-new.exe");
+        for (var index = 0; index < 9; index++)
+        {
+            var id = (101 + index).ToString();
+            await f.Publish(id, "1.7.2.2442 Release", "old", parent: "11", installerFileName: $"old-{id}.exe");
+            var newer = await f.Publish(id, "1.7.2.2533 Release", "new", parent: "11", installerFileName: $"new-{id}.exe");
+            Assert.Single(newer.Replaces);
+            if (index >= linked)
+                File.WriteAllText(Path.Combine(f.Archive, newer.Assignment.RelativePath, newer.FileName),
+                    System.Text.Json.JsonSerializer.Serialize(newer with { Replacement = null },
+                        new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+                        {
+                            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+                        }));
+        }
+        var protectedDlc = await f.Publish("201", "1", "unchanged", parent: "11", installerFileName: "unchanged.exe");
+        var otherLanguage = await f.Publish("202", "1", "other language", parent: "11", language: "de", installerFileName: "other.exe");
+        using var monitored = new GogArchiveManifestTests.OpenMonitor(Directory.EnumerateFiles(f.Archive, "*.exe", SearchOption.AllDirectories));
+        await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
+        var preview = await f.Store.InventoryAsync(f.Settings, default);
+        var removal = new GogArchiveManifestStore.RemovalIndex(preview);
+        var plan = await removal.PrepareAsync(f.Settings, "11", main.GenerationId, q.Manager.GetManualArchiveUse);
+        var choices = await removal.PrepareFamilyAsync(f.Store, f.Settings, preview, plan, q.Manager, default);
+
+        Assert.Equal(20, choices.Length);
+        Assert.Equal(9, choices.Count(choice => choice.CanSelect));
+        Assert.Equal(linked, choices.Count(choice => choice.CanSelectAll));
+        Assert.Contains(choices, choice => choice.Installer.Receipt?.GenerationId == protectedDlc.GenerationId &&
+            choice.Protection == GogFamilyRemovalProtection.NoReplacement);
+        Assert.Contains(choices, choice => choice.Installer.Receipt?.GenerationId == otherLanguage.GenerationId &&
+            choice.Protection == GogFamilyRemovalProtection.Incompatible);
+        Assert.False(monitored.HasActivity());
+        if (linked < 9)
+        {
+            var historical = choices.First(choice => choice.CanSelect && !choice.CanSelectAll);
+            Assert.Equal((ArchiveRemovalBlock.StaleMetadata, 0), await removal.RemoveFamilyAsync(f.Store, f.Settings,
+                preview, plan, [new(historical, Bulk: true)], q.Manager, () => true, default));
+            Assert.True(File.Exists(f.PartPath(main)));
+        }
+    }
+
 }

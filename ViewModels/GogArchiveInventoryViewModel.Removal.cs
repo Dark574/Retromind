@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Retromind.Resources;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
+using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
 using Retromind.Services.Stores.Itch;
 using Retromind.Services.LocalArchive;
@@ -20,7 +21,7 @@ public sealed partial class GogArchiveInventoryViewModel
     internal sealed record RemovalPrompt(string Title, string Message, string Heading, string[] Files, string Confirm, bool ExpandFiles = false);
     private readonly DownloadManagerService? _removalQueue;
     private readonly Func<RemovalPrompt, Task<bool>> _confirmDeletion;
-    internal Func<ArchiveRemovalPlan, GogArchiveOverview, IReadOnlyList<GogFamilyRemovalChoice>, Task<GogFamilyRemovalChoice[]?>>? ConfirmFamilyRemoval { get; set; }
+    internal Func<ArchiveRemovalPlan, GogArchiveOverview, IReadOnlyList<GogFamilyRemovalChoice>, Task<GogFamilyRemovalSelection[]?>>? ConfirmFamilyRemoval { get; set; }
     private Task<GogArchiveManifestStore.RemovalIndex>? _removalIndex;
     private CancellationTokenSource? _planning;
     private ArchiveRemovalPlan? _removal;
@@ -187,7 +188,7 @@ public sealed partial class GogArchiveInventoryViewModel
         try
         {
             var service = await index;
-            GogFamilyRemovalChoice[]? selectedChildren = null;
+            GogFamilyRemovalSelection[]? selectedChildren = null;
             if (returning)
             {
                 if (!await _confirmDeletion(new(DeleteText("Return"), DeleteText("ReturnWarning"), DeleteText("Files"),
@@ -200,7 +201,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 if (candidates.Length != 0 && ConfirmFamilyRemoval != null)
                 {
                     selectedChildren = await ConfirmFamilyRemoval(plan, preview.Overview, candidates);
-                    if (selectedChildren == null || selectedChildren.Any(child => !candidates.Contains(child))) return;
+                    if (selectedChildren == null || selectedChildren.Any(child => !candidates.Contains(child.Choice))) return;
                 }
                 else if (!await _confirmDeletion(DescribeRemoval(plan, preview.Overview))) return;
             }
@@ -218,8 +219,20 @@ public sealed partial class GogArchiveInventoryViewModel
             if (_disposed || settings != ConfirmedSelectionFor(Root)) return;
             var reason = result == InUse ? DescribeUse(plan, queue.GetRemovalUse(plan)) : RemovalReason(result);
             if (selectedChildren is { Length: > 0 })
-                SetManualCleanupOutcome(Format("Delete.FamilyResult", "Removed {0} of {1} selected installer sets. {2}",
-                    batch.Item2, selectedChildren.Length + 1, result == None ? "" : reason));
+            {
+                var ordered = selectedChildren.Select(child => child.Choice.Plan!).Append(plan).ToArray();
+                var outcome = Format("Delete.FamilyResult", "Removed {0} of {1} selected installer sets. {2}",
+                    batch.Item2, ordered.Length, result == None ? "" : reason);
+                if (result != None)
+                {
+                    var names = ordered.Select(entry => $"{entry.Title} · {entry.Version}").ToArray();
+                    if (batch.Item2 > 0)
+                        outcome += "\n" + Format("Delete.FamilyDone", "Removed: {0}", string.Join(", ", names.Take(batch.Item2)));
+                    outcome += "\n" + Format("Delete.FamilyOpen", "Still open: {0}. Open a new preview to continue.",
+                        string.Join(", ", names.Skip(batch.Item2)));
+                }
+                SetManualCleanupOutcome(outcome);
+            }
             else if (_overview?.Manifest.Document?.Removal != null && result != None)
                 SetManualCleanupOutcome(reason + " " + CleanupNotice);
             else if (_overview?.Manifest.Document?.Removal == null)
@@ -388,16 +401,43 @@ public sealed partial class GogArchiveInventoryViewModel
         }
     }
 
+    internal static string DescribeFamilyChoice(GogFamilyRemovalChoice choice)
+    {
+        var installer = choice.Installer;
+        var unknown = GameArchiveStrings.Get("Unknown", "Unknown");
+        var title = choice.Assignment.ProductTitle ?? choice.Assignment.ProductId;
+        var platform = installer.Platform is { } known
+            ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(GogInstallerArchive.GetPlatformName(known)) : unknown;
+        var language = installer.Language is { Length: > 0 } lang ? LanguageLabel(lang) : unknown;
+        var size = installer.Receipt is { } receipt
+            ? StoreDiskSpaceHelper.FormatByteSize(receipt.ActiveParts().Aggregate(0L, (total, file) =>
+                StoreDiskSpaceHelper.SaturatingAdd(total, file.Size)))
+            : installer.CheckedParts is { Count: > 0 } parts && parts.Values.All(part => part != null)
+                ? StoreDiskSpaceHelper.FormatByteSize(parts.Values.Aggregate(0L, (total, part) =>
+                    StoreDiskSpaceHelper.SaturatingAdd(total, part!.Value.Size))) : unknown;
+        var label = $"{title} · {installer.Version ?? unknown} · {platform} · {language} · {size}";
+        if (choice.Replacement is { } replacement)
+            label += "\n" + Format("Delete.ReplacementVersion", "Replacement: {0}", replacement.VersionLabel ?? unknown);
+        if (choice.Protection == GogFamilyRemovalProtection.Blocked && choice.Plan is { } plan)
+            return label + "\n" + (plan.Use != ArchiveUse.None ? DescribeUse(plan, plan.Use) :
+                plan.Block != None ? RemovalReason(plan.Block) : DeleteText("Busy"));
+        if (!choice.CanSelect)
+            return label + "\n" + DeleteText("FamilyProtection." + choice.Protection);
+        if (!choice.CanSelectAll)
+            label += "\n" + DeleteText(choice.UnclearOrder ? "FamilyUnclear" : "FamilyNoLink");
+        return label;
+    }
+
     internal static RemovalPrompt DescribeFamilyRemoval(ArchiveRemovalPlan main, GogArchiveOverview overview,
-        IReadOnlyList<GogFamilyRemovalChoice> children)
+        IReadOnlyList<GogFamilyRemovalSelection> children)
     {
         var original = DescribeRemoval(main, overview);
-        var entries = children.Select(child => child.Plan).Prepend(main).SelectMany(plan => plan.Files.Select(file =>
+        var entries = children.Select(child => child.Choice.Plan!).Prepend(main).SelectMany(plan => plan.Files.Select(file =>
             (Path: plan.Directory + "/" + file.Name, File: file))).GroupBy(item => item.Path, StringComparer.Ordinal).ToArray();
         var removable = entries.Where(group => group.All(item => item.File.Exclusive)).Select(group => group.First()).ToArray();
         var bytes = removable.Aggregate(0L, (total, entry) => Retromind.Services.Stores.StoreDiskSpaceHelper.SaturatingAdd(total, entry.File.Current!.Value.Size));
         var parts = entries.Select(group => group.First().Path + " · " + (group.All(item => item.File.Exclusive)
-            ? DeleteText("Remove") : DeleteText("Keep"))).ToArray();
+            ? DeleteText("Remove") : group.All(item => item.File.Current == null) ? DeleteText("NotPresent") : DeleteText("Keep"))).ToArray();
         return original with
         {
             Message = original.Message + "\n\n" + Format("Delete.FamilySummary", "{0} selected installer sets · {1} files · {2} releasable", children.Count + 1,

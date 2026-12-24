@@ -192,7 +192,9 @@ public class SettingsService
                 {
                     var recovered = await LoadFromFileAsync(BackupPath).ConfigureAwait(false);
                     // Preserve the validated fallback even if quarantine or this repair fails.
-                    var protectedDownloads = recovered.Downloads?.ProtectExistingInstallers().ProtectItchPackages();
+                    var protectedDownloads = recovered.Downloads is { } downloads
+                        ? downloads.ProtectExistingInstallers().ProtectItchPackages() with { FirstArchiveInstallHintPending = false }
+                        : null;
                     if (protectedDownloads != null && protectedDownloads != recovered.Downloads)
                     {
                         recovered.Downloads = protectedDownloads;
@@ -215,7 +217,16 @@ public class SettingsService
             }
 
             if (!mainFileExists && !backupFileExists && !MetadataFileStorage.HasPreviousData(FilePath))
-                return AcceptLoaded(new AppSettings());
+            {
+                var settings = new AppSettings();
+                // Existing profiles can have a library or queue even if their settings file is absent.
+                if (!MetadataFileStorage.Exists(Path.Combine(SettingsFolder, MediaDataService.FileName)) &&
+                    !MetadataFileStorage.Exists(Path.Combine(SettingsFolder, "retromind_tree.bak")) &&
+                    !MetadataFileStorage.Exists(Path.Combine(SettingsFolder, "State", "downloads.json")) &&
+                    !Stores.GameArchiveConfiguration.IsConfigured(settings.Downloads, SettingsFolder))
+                    settings.Downloads = DownloadSettings.ForNewProfile();
+                return AcceptLoaded(settings);
+            }
 
             throw RecordLoadFailure(
                 primaryError ?? (!backupFileExists ? new IOException("Previous settings recovery files exist.") : null),
@@ -351,7 +362,8 @@ public class SettingsService
                      nameof(DownloadSettings.GogCleanupArchiveId), nameof(DownloadSettings.GogCleanupFileSystem),
                      nameof(DownloadSettings.GogCleanupExplicitConfirmation),
                      nameof(DownloadSettings.GogImportedCleanupConsent),
-                     nameof(DownloadSettings.GogCleanupNewProfileDefault), nameof(DownloadSettings.ItchCleanupApproval) })
+                     nameof(DownloadSettings.GogCleanupNewProfileDefault), nameof(DownloadSettings.ItchCleanupApproval),
+                     nameof(DownloadSettings.FirstArchiveInstallHintPending) })
             changed |= downloads.Remove(name);
         return changed ? root.ToJsonString() : json;
     }

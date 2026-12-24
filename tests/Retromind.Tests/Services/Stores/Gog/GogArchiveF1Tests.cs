@@ -120,6 +120,7 @@ public sealed class GogArchiveF1Tests
             var (result, metadata) = GogUpdateCheckService.EvaluateOffer(installed, offer, DateTimeOffset.UtcNow);
             Assert.Equal(GogUpdateResult.Unverified, result);
             Assert.Equal("identity_legacy", metadata.Status);
+            Assert.Equal(new GogEqualLegacyVersions(version, version), metadata.EqualLegacyVersions);
             Assert.False(metadata.UpdateAvailable);
             Assert.Null(metadata.VerifiedInstallerLanguage);
         }
@@ -148,15 +149,46 @@ public sealed class GogArchiveF1Tests
         AvaloniaTestDispatcher.EnsureStarted();
         await UiThreadHelper.InvokeAsync(() => workflow.ApplyObservedOfferAsync(game, archiveObservation));
         Assert.Equal("identity_legacy", game.CustomFields[CustomFieldKeyHelper.StoreUpdateLastStatus]);
-        string? status = null;
+        GogUpdateMetadata? check = null;
         Assert.Equal(GogUpdateResult.Unverified, await workflow.CheckGogUpdatesForItemCoreAsync(game, true, default,
-            observeMetadata: metadata => status = metadata.Status));
-        Assert.Equal("identity_legacy", status);
+            observeMetadata: metadata => check = metadata));
+        Assert.Equal("identity_legacy", check!.Status);
         Assert.Equal(legacy, game.CustomFields[CustomFieldKeyHelper.StoreInstalledInstallerSignature]);
         Assert.False(game.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage));
         Assert.False(GogMediaItemStateHelper.HasAnyUpdateAvailable(game));
-        Assert.Equal(Retromind.Resources.Strings.ResourceManager.GetString("Gog.Update.CheckLegacyIdentity", Retromind.Resources.Strings.Culture),
-            DesktopGogWorkflow.GogUpdateCheckMessage(GogUpdateResult.Unverified, status, false));
+        var format = Retromind.Resources.Strings.ResourceManager.GetString("Gog.Update.CheckLegacyEqualVersions", Retromind.Resources.Strings.Culture);
+        Assert.Equal(string.Format(format!, version, version),
+            DesktopGogWorkflow.GogUpdateCheckMessage(GogUpdateResult.Unverified, check.Status, false, check.EqualLegacyVersions));
+        Assert.Equal(Retromind.Resources.Strings.ResourceManager.GetString("Gog.Update.CheckAvailable", Retromind.Resources.Strings.Culture),
+            DesktopGogWorkflow.GogUpdateCheckMessage(GogUpdateResult.Unverified, check.Status, true, check.EqualLegacyVersions));
+
+        workspace.Settings.Downloads = setup.Settings with { GameArchiveDisabled = true };
+        Assert.Equal(GogUpdateResult.Unverified, await workflow.CheckGogUpdatesForItemCoreAsync(game, true, default,
+            observeMetadata: metadata => check = metadata));
+        Assert.Equal(new GogEqualLegacyVersions(version, version), check.EqualLegacyVersions);
+
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task F28I03_ArchiveReuseWindowKeepsTheSameVersionEvidence(bool fresh)
+    {
+        using var api = new Api(["11"], ["11"]);
+        api.AddProduct("11", "Fixture", [], api.Group("windows", "en", "en", "1.0", api.Part("setup.exe", "game")));
+        await api.SignInAsync();
+        var offer = new GogArchiveOffer(GogInstallPlatform.Windows, "en", "en", "1.0",
+            [new("setup.exe", 4, Convert.ToHexString(System.Security.Cryptography.MD5.HashData("game"u8)))]);
+        api.Installer.PublishUpdateOffer(new(api.Auth.CatalogAccountGeneration, new("11", "Fixture", null), offer,
+            DateTimeOffset.UtcNow - (fresh ? TimeSpan.Zero : TimeSpan.FromMinutes(1)),
+            FromArchive: true, UnambiguousLanguageOffer: true, OnlyPlatformOffer: true));
+        var requests = api.MetadataRequests;
+        var package = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveUpdatePackageAsync("11", GogInstallPlatform.Windows, null, default));
+        Assert.Equal(fresh, requests == api.MetadataRequests);
+        var snapshot = new GogInstalledSnapshot("item", "11", GogInstallPlatform.Windows, "1.0", new string('A', 64), [], null);
+        var evaluated = GogUpdateCheckService.EvaluateOffer(snapshot, package, DateTimeOffset.UtcNow);
+        Assert.Equal(GogUpdateResult.Unverified, evaluated.Result);
+        Assert.Equal(new GogEqualLegacyVersions("1.0", "1.0"), evaluated.Metadata.EqualLegacyVersions);
     }
 
     [Fact]

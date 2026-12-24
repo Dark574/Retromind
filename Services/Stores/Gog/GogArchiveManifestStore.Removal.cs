@@ -20,7 +20,7 @@ internal sealed partial class GogArchiveManifestStore
     internal sealed partial class RemovalIndex
     {
         internal async Task<ArchiveRemovalBlock> RemoveAsync(GogArchiveManifestStore store, DownloadSettings settings,
-            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current, GogFamilyRemovalChoice? family = null)
+            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current, GogFamilyRemovalSelection? family = null)
         {
             var finalizer = store.WithRemovalQueue(queue);
             if (_overview.Manifest.Document?.Removal is { } retirement && IsCompletedRetirement(retirement))
@@ -46,7 +46,7 @@ internal sealed partial class GogArchiveManifestStore
         }
 
         private Task<ArchiveRemovalBlock> RemoveConfirmedAsync(GogArchiveManifestStore store, DownloadSettings settings,
-            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current, GogFamilyRemovalChoice? family) => Task.Run(() =>
+            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current, GogFamilyRemovalSelection? family) => Task.Run(() =>
         {
             if (!confirmed.CanPlan && !confirmed.CanReturn || !current()) return StaleMetadata;
             using var reservation = queue.ReserveRemovalPlan(confirmed);
@@ -97,12 +97,13 @@ internal sealed partial class GogArchiveManifestStore
                         return;
                     }
 
+                    GogArchivePackageReceipt? revisedReplacement = null;
                     void VerifySources()
                     {
                         Require(current() && archive.FindDirectory(plan.Directory) == (plan.Snapshot!.SourceMissing ? (EntryIdentity?)null : source.Identity) &&
                             archive.FindDirectory(folder) == openedMetadata?.Identity &&
                             queue.GetRemovalUse(plan) == ArchiveUse.None &&
-                            (family == null || receipt != null && ReplacementStillPresent(store, settings, archive, receipt, family)) &&
+                            (family == null || receipt != null && ReplacementStillPresent(store, settings, archive, receipt, family, revisedReplacement)) &&
                             changes.All(r => queue.GetManualArchiveUse(plan.Key with { Package = r.GenerationId, Revision = r.PackageRevision }) == ArchiveUse.None));
                     }
                     void VerifyOwners()
@@ -128,7 +129,11 @@ internal sealed partial class GogArchiveManifestStore
                     try
                     {
                         store.ExecuteRemoval(settings, archive, source, metadata, _overview, plan, receipt, binding, pending,
-                            next, changes, VerifyOwners, VerifySources, () => queue.FinishArchiveRemoval(plan));
+                            next, changes, VerifyOwners, VerifySources, () => queue.FinishArchiveRemoval(plan), updated =>
+                            {
+                                if (updated.GenerationId == family?.Choice.Replacement?.GenerationId)
+                                    revisedReplacement = updated;
+                            });
                         result = None;
                     }
                     catch (InvalidDataException) { result = StaleMetadata; }
@@ -183,7 +188,7 @@ internal sealed partial class GogArchiveManifestStore
     private void ExecuteRemoval(DownloadSettings settings, Archive archive, DirectoryHandle source, DirectoryHandle metadata,
         GogArchiveOverview overview, ArchiveRemovalPlan plan, GogArchivePackageReceipt? receipt, GogRemovalBinding? binding, GogRemovalJournal? pending,
         GogArchiveManifest next, GogArchivePackageReceipt[] changes,
-        Action verifyOwners, Action verifySources, Func<bool> finishQueue)
+        Action verifyOwners, Action verifySources, Func<bool> finishQueue, Action<GogArchivePackageReceipt> receiptPublished)
     {
         var root = archive.Directory;
         GogArchivePublication.RequirePersistentFileSystem(root);
@@ -276,6 +281,7 @@ internal sealed partial class GogArchiveManifestStore
                     VerifyManifest();
                     Require(metadata.ObserveFile(updated.FileName) == expected);
                 }, metadata);
+            receiptPublished(updated);
         }
         if (!finishQueue()) throw new IOException("Archive removal acknowledgement could not be saved.");
         if (receipt != null)

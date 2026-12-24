@@ -9,7 +9,18 @@ using Retromind.Services.Downloads;
 
 namespace Retromind.Services.Stores.Gog;
 
-internal sealed record GogFamilyRemovalChoice(ArchiveRemovalPlan Plan, GogArchivePackageReceipt Replacement, bool UnclearOrder);
+internal enum GogFamilyRemovalProtection { None, NoReplacement, Incompatible, Current, SameContent, Ambiguous, Incomplete, Required, Blocked }
+
+internal sealed record GogFamilyRemovalChoice(GogArchiveAssignment Assignment, GogArchiveInstallerPresence Installer,
+    GogArchivePackageReceipt? Replacement, GogFamilyRemovalProtection Protection, ArchiveRemovalPlan? Plan = null,
+    bool UnclearOrder = false)
+{
+    internal bool CanSelect => Protection == GogFamilyRemovalProtection.None && Plan is { CanPlan: true } && Replacement != null;
+    internal bool CanSelectAll => CanSelect && !UnclearOrder && Installer.Receipt is { } receipt &&
+        Replacement!.Replaces.Contains(GogArchivePredecessor.From(receipt));
+}
+
+internal sealed record GogFamilyRemovalSelection(GogFamilyRemovalChoice Choice, bool Bulk = false);
 
 internal sealed partial class GogArchiveManifestStore
 {
@@ -18,54 +29,100 @@ internal sealed partial class GogArchiveManifestStore
     internal sealed partial class RemovalIndex
     {
         internal Task<GogFamilyRemovalChoice[]> PrepareFamilyAsync(GogArchiveManifestStore store, DownloadSettings settings,
-            GogArchiveCleanupPreview preview, ArchiveRemovalPlan main, DownloadManagerService queue, CancellationToken ct) => Task.Run<GogFamilyRemovalChoice[]>(() =>
+            GogArchiveCleanupPreview preview, ArchiveRemovalPlan main, DownloadManagerService queue, CancellationToken ct) =>
+            Task.Run<GogFamilyRemovalChoice[]>(() =>
         {
             if (main.Operation != null || _packages.GetValueOrDefault(main.Key.Package) is not { Assignment.BaseProductId: null } baseReceipt)
                 return [];
-            var family = _overview.Receipts.Where(receipt => receipt.Assignment.ProductId == baseReceipt.Assignment.ProductId ||
-                receipt.Assignment.BaseProductId == baseReceipt.Assignment.ProductId).ToArray();
-            var offers = store.FamilyRemovalChecks?.ReadOffers(GogArchiveTarget.Capture(settings), family.Select(r => r.Assignment.ProductId)
-                .ToHashSet(StringComparer.Ordinal)).ToLookup(offer => offer.ProductId, StringComparer.Ordinal);
-            var variants = family.Where(receipt => !receipt.HasRemoval && receipt.Pending == null &&
-                receipt.Platform == baseReceipt.Platform && receipt.Language == baseReceipt.Language)
-                .ToLookup(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal);
-            bool Complete(GogArchivePackageReceipt receipt) => preview.InstallerPresence[receipt.Assignment.ProductId].Any(set =>
-                set.Receipt?.GenerationId == receipt.GenerationId && set.State == GogArchivePresenceState.Complete && set.ReceiptProtection.Count == 0);
+            var children = _assignments.Values.Where(assignment => assignment.BaseProductId == baseReceipt.Assignment.ProductId).ToArray();
+            if (children.Length == 0) return [];
+
+            var products = children.Select(child => child.ProductId).Append(baseReceipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
+            var offers = store.FamilyRemovalChecks?.ReadOffers(GogArchiveTarget.Capture(settings), products)
+                .ToLookup(offer => offer.ProductId, StringComparer.Ordinal);
+            var complete = products.SelectMany(product => preview.InstallerPresence[product])
+                .Where(set => set is { State: GogArchivePresenceState.Complete, Receipt: not null } && set.ReceiptProtection.Count == 0)
+                .Select(set => set.Receipt!).ToLookup(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal);
             bool Current(GogArchivePackageReceipt receipt) => offers?[receipt.Assignment.ProductId].Any(offer =>
                 offer.SucceededAt != null && _overview.CheckBinding?.Continues(offer.Binding) == true &&
                 offer.Platform == receipt.Platform && offer.Language == receipt.Language && GogArchiveOfferBasis.MatchesOffer(receipt, offer)) == true;
-            GogArchivePackageReceipt[] Replacements(GogArchivePackageReceipt old) => variants[old.Assignment.ProductId].Where(replacement =>
-                replacement.IsReplacementFor(old) && Complete(replacement) &&
-                (HasOrderedReplacement(replacement, old) || ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) == null &&
-                    Current(replacement) && !Current(old) && !ByteEvidence(replacement).SequenceEqual(ByteEvidence(old))) &&
-                !(_overview.CheckBinding is { } binding && offers?[old.Assignment.ProductId]
-                    .Any(offer => Contradicts(offer, old, replacement, binding)) == true)).Take(2).ToArray();
+            bool Contradicted(GogArchivePackageReceipt predecessor, GogArchivePackageReceipt successor) =>
+                _overview.CheckBinding is { } binding && offers?[predecessor.Assignment.ProductId]
+                    .Any(offer => Contradicts(offer, predecessor, successor, binding)) == true;
+            bool Compatible(GogArchivePackageReceipt receipt) =>
+                receipt.Platform == baseReceipt.Platform && receipt.Language == baseReceipt.Language;
+            GogArchivePackageReceipt[] Replacements(GogArchivePackageReceipt old) => complete[old.Assignment.ProductId]
+                .Where(replacement => replacement is { HasRemoval: false, Pending: null } &&
+                    replacement.IsReplacementFor(old) && !ByteEvidence(replacement).SequenceEqual(ByteEvidence(old)) &&
+                    (ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) is > 0 ||
+                     ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) == null && Current(replacement) && !Current(old)) &&
+                    !Contradicted(old, replacement)).Take(2).ToArray();
+
             if (Replacements(baseReceipt).Length != 1) return [];
             var result = new List<GogFamilyRemovalChoice>();
-            foreach (var old in family.Where(receipt => receipt.Assignment.BaseProductId == baseReceipt.Assignment.ProductId &&
-                receipt.Platform == baseReceipt.Platform && receipt.Language == baseReceipt.Language && !receipt.HasRemoval && receipt.Pending == null))
+            foreach (var child in children)
             {
-                ct.ThrowIfCancellationRequested();
-                if (Replacements(old) is not [var replacement]) continue;
-                var plan = Prepare(settings, old.Assignment.ProductId, old.GenerationId, queue.GetManualArchiveUse, ct);
-                if (!plan.CanPlan || plan.Operation != null || queue.GetRemovalUse(plan) != ArchiveUse.None) continue;
-                result.Add(new(plan, replacement, ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) == null));
+                foreach (var installer in preview.InstallerPresence[child.ProductId])
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (installer.Receipt?.IsFullyRemoved == true) continue;
+                    result.Add(Describe(child, installer));
+                }
             }
-            // Every selected package must retain its replacement even if all rows are selected.
-            var candidates = result.Select(choice => choice.Plan.Key.Package).ToHashSet(StringComparer.Ordinal);
-            return result.Where(choice => !candidates.Contains(choice.Replacement.GenerationId))
-                .OrderBy(choice => choice.Plan.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+
+            // Preserve any generation offered as a replacement in the same preview.
+            var needed = result.Where(choice => choice.CanSelect).Select(choice => choice.Replacement!.GenerationId)
+                .ToHashSet(StringComparer.Ordinal);
+            return result.Select(choice => choice.CanSelect && needed.Contains(choice.Plan!.Key.Package)
+                    ? choice with { Protection = GogFamilyRemovalProtection.Required } : choice)
+                .OrderBy(choice => choice.Assignment.ProductTitle, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(choice => choice.Installer.Version, StringComparer.Ordinal).ToArray();
+
+            GogFamilyRemovalChoice Describe(GogArchiveAssignment child, GogArchiveInstallerPresence installer)
+            {
+                GogFamilyRemovalChoice Block(GogFamilyRemovalProtection protection, GogArchivePackageReceipt? replacement = null,
+                    ArchiveRemovalPlan? plan = null) => new(child, installer, replacement, protection, plan);
+                if (installer.Receipt is not { } old || installer.State != GogArchivePresenceState.Complete ||
+                    installer.ReceiptProtection.Count != 0 || old.HasRemoval || old.Pending != null)
+                    return Block(GogFamilyRemovalProtection.Incomplete);
+                if (!Compatible(old)) return Block(GogFamilyRemovalProtection.Incompatible);
+                if (Current(old)) return Block(GogFamilyRemovalProtection.Current);
+
+                var replacements = Replacements(old);
+                if (replacements.Length > 1) return Block(GogFamilyRemovalProtection.Ambiguous);
+                if (replacements is not [var replacement])
+                {
+                    var others = complete[child.ProductId].Where(other => other.GenerationId != old.GenerationId && Compatible(other));
+                    return Block(others.Any(other => ByteEvidence(other).SequenceEqual(ByteEvidence(old)))
+                        ? GogFamilyRemovalProtection.SameContent : GogFamilyRemovalProtection.NoReplacement);
+                }
+                var plan = Prepare(settings, old.Assignment.ProductId, old.GenerationId, queue.GetManualArchiveUse, ct);
+                if (!plan.CanPlan || plan.Operation != null || queue.GetRemovalUse(plan) != ArchiveUse.None)
+                    return Block(GogFamilyRemovalProtection.Blocked, replacement, plan);
+                return new(child, installer, replacement, GogFamilyRemovalProtection.None, plan,
+                    ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) == null);
+            }
         }, ct);
 
         internal async Task<(ArchiveRemovalBlock Block, int Removed)> RemoveFamilyAsync(GogArchiveManifestStore store,
             DownloadSettings settings, GogArchiveCleanupPreview preview, ArchiveRemovalPlan main,
-            IReadOnlyList<GogFamilyRemovalChoice> children, DownloadManagerService queue, Func<bool> current, CancellationToken ct)
+            IReadOnlyList<GogFamilyRemovalSelection> children, DownloadManagerService queue, Func<bool> current, CancellationToken ct)
         {
+            if (main.Operation != null || _packages.GetValueOrDefault(main.Key.Package) is not { Assignment.BaseProductId: null } anchor ||
+                children.Any(selection => !selection.Choice.CanSelect || selection.Bulk && !selection.Choice.CanSelectAll ||
+                    selection.Choice.Plan!.BaseProduct != anchor.Assignment.ProductId ||
+                    selection.Choice.Installer.Receipt?.GenerationId != selection.Choice.Plan.Key.Package) ||
+                children.Select(selection => selection.Choice.Plan!.Key.Package).Distinct(StringComparer.Ordinal).Count() != children.Count)
+                return (ArchiveRemovalBlock.StaleMetadata, 0);
+            var selected = children.Select(selection => selection.Choice.Plan!.Key.Package).ToHashSet(StringComparer.Ordinal);
+            if (children.Any(selection => selected.Contains(selection.Choice.Replacement!.GenerationId)))
+                return (ArchiveRemovalBlock.StaleMetadata, 0);
+
             // The first preview also pins the complete family and all replacement receipts.
             var latest = preview;
             var index = this;
             var removed = 0;
-            foreach (var requested in children.Select(child => (child.Plan, Child: (GogFamilyRemovalChoice?)child))
+            foreach (var requested in children.Select(child => (Plan: child.Choice.Plan!, Child: (GogFamilyRemovalSelection?)child))
                          .Append((main, null)))
             {
                 if (ct.IsCancellationRequested || !current()) return (ArchiveRemovalBlock.StaleMetadata, removed);
@@ -90,19 +147,24 @@ internal sealed partial class GogArchiveManifestStore
         }
 
         private bool ReplacementStillPresent(GogArchiveManifestStore store, DownloadSettings settings, Archive archive,
-            GogArchivePackageReceipt previous, GogFamilyRemovalChoice choice)
+            GogArchivePackageReceipt previous, GogFamilyRemovalSelection selection, GogArchivePackageReceipt? revisedReplacement = null)
         {
-            var replacement = choice.Replacement;
+            var replacement = selection.Choice.Replacement!;
             if (store.CurrentRollback(settings, _overview.CheckBinding, previous, replacement) ||
                 !replacement.IsReplacementFor(previous) || FindReceipt(archive, replacement.Assignment.RelativePath, replacement.FileName) is not { } current ||
                 current.GenerationId != replacement.GenerationId || current.PackageRevision != replacement.PackageRevision ||
                 current.PayloadRevision != replacement.PayloadRevision || current.VersionLabel != replacement.VersionLabel ||
                 current.Platform != replacement.Platform || current.Language != replacement.Language || current.GroupId != replacement.GroupId ||
                 current.Assignment.ProductId != replacement.Assignment.ProductId || current.Assignment.BaseProductId != replacement.Assignment.BaseProductId ||
+                current.Replacement != (revisedReplacement ?? replacement).Replacement ||
                 current.SourceDirectory != replacement.SourceDirectory || current.SourceIdentity != replacement.SourceIdentity ||
                 !current.Files.SequenceEqual(replacement.Files) || current.HasRemoval || current.Pending != null)
                 return false;
-            if (choice.UnclearOrder && (store.FamilyRemovalChecks == null || !store.FamilyRemovalChecks.ReadOffers(GogArchiveTarget.Capture(settings),
+            var order = ComparePublicationVersions(current.VersionLabel, previous.VersionLabel);
+            if (ByteEvidence(current).SequenceEqual(ByteEvidence(previous)) ||
+                selection.Bulk && (order is not > 0 || !replacement.Replaces.Contains(GogArchivePredecessor.From(previous))) ||
+                order is <= 0 ||
+                order == null && (store.FamilyRemovalChecks == null || !store.FamilyRemovalChecks.ReadOffers(GogArchiveTarget.Capture(settings),
                     new HashSet<string>(StringComparer.Ordinal) { previous.Assignment.ProductId }).Any(offer => offer.SucceededAt != null &&
                     _overview.CheckBinding?.Continues(offer.Binding) == true && offer.Platform == previous.Platform && offer.Language == previous.Language &&
                     GogArchiveOfferBasis.MatchesOffer(current, offer) && !GogArchiveOfferBasis.MatchesOffer(previous, offer))))

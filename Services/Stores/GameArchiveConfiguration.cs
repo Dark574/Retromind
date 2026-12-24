@@ -77,7 +77,22 @@ internal static class GameArchiveConfiguration
     {
         if (settings.GameArchiveRoot == null)
             return;
-        var path = Resolve(settings.GameArchiveRoot, dataRoot);
+        using var root = OpenConfirmedRoot(settings, dataRoot);
+        if (provider != null)
+            CheckChild(root, provider, required: true);
+        else
+            foreach (var name in ProviderFolders)
+                CheckChild(root, name, required: true);
+    }
+
+    internal static void ValidateRoot(DownloadSettings settings, string dataRoot)
+    {
+        using var root = OpenConfirmedRoot(settings, dataRoot);
+    }
+
+    private static DirectoryHandle OpenConfirmedRoot(DownloadSettings settings, string dataRoot)
+    {
+        var path = Resolve(settings.GameArchiveRoot ?? throw new GameArchiveConfigurationException(GameArchiveConnection.Invalid), dataRoot);
         if (settings.GameArchivePosition is not { Length: > 0 } position)
             throw new GameArchiveConfigurationException(GameArchiveConnection.Invalid);
         var entry = ReadEntryIdentity(path);
@@ -85,22 +100,26 @@ internal static class GameArchiveConfiguration
             throw new GameArchiveConfigurationException(GameArchiveConnection.Missing);
         if (!entry.Value.IsDirectory || StoreDirectoryDeletionHelper.ContainsSymbolicLinkInPath(path))
             throw new GameArchiveConfigurationException(GameArchiveConnection.Different);
-        using var root = new DirectoryHandle(path, entry.Value);
-        if (Position(root) != position)
+        var root = new DirectoryHandle(path, entry.Value);
+        try
         {
-            var boundary = path;
-            if (settings.GameArchiveMountDepth is >= 0 and <= 1024)
-                for (var depth = 0; depth < settings.GameArchiveMountDepth && Path.GetDirectoryName(boundary) is { } parent; depth++)
-                    boundary = parent;
-            var missing = settings.GameArchiveMountDepth >= 0 && Path.GetDirectoryName(boundary) is { } outside &&
-                ReadEntryIdentity(boundary)?.MountId == ReadEntryIdentity(outside)?.MountId;
-            throw new GameArchiveConfigurationException(missing ? GameArchiveConnection.Missing : GameArchiveConnection.Different);
+            if (Position(root) != position)
+            {
+                var boundary = path;
+                if (settings.GameArchiveMountDepth is >= 0 and <= 1024)
+                    for (var depth = 0; depth < settings.GameArchiveMountDepth && Path.GetDirectoryName(boundary) is { } parent; depth++)
+                        boundary = parent;
+                var missing = settings.GameArchiveMountDepth >= 0 && Path.GetDirectoryName(boundary) is { } outside &&
+                    ReadEntryIdentity(boundary)?.MountId == ReadEntryIdentity(outside)?.MountId;
+                throw new GameArchiveConfigurationException(missing ? GameArchiveConnection.Missing : GameArchiveConnection.Different);
+            }
+            return root;
         }
-        if (provider != null)
-            CheckChild(root, provider, required: true);
-        else
-            foreach (var name in ProviderFolders)
-                CheckChild(root, name, required: true);
+        catch
+        {
+            root.Dispose();
+            throw;
+        }
     }
 
     // Capture the existing ancestor before the confirmation prompt so a drive

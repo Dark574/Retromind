@@ -15,7 +15,10 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Archive ZIP files containing local installers, choose their entry point and install offline with the original archive and adjacent files intact.
 - Edit the file membership of an existing local installer package without deleting the original files. Change its game assignment and find related patches and expansions together.
 - Install selected local expansions and patches after the main game's successful installation, with a confirmed target, execution order and individual recovery status.
-- Review related superseded GOG DLC installers when manually removing an older main-game installer, and confirm the exact files and recoverable space together.
+- Review related GOG DLC installers when removing an older main-game installer. See why protected DLCs stay in the archive and select all safely replaced sets with a saved link to their predecessors.
+- Find unrecorded files anywhere in the confirmed Game archive, see their paths and sizes, and open their folders without registering the files.
+- Set up the Game archive from the first GOG or itch.io installation in a new profile. New profiles start with the archive off and the Download Manager on.
+- Find separate Download Manager and Game archive guides in the built-in help.
 - Install manually downloaded itch.io packages directly from their existing library entry when the store has no direct download. Open the store page, return to the same dialog, select a package and optionally enter its version or archive the file.
 - Configure the Game archive and Download Manager independently. Existing archive files and queued orders are retained, and manually started itch.io installations show their own progress when the manager is disabled.
 - Choose the base game, all matching DLC installers or individual DLCs when manually archiving a GOG game. Review already available and pending installer sets and the estimated remaining transfer before confirming.
@@ -119,6 +122,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- See matching installed and available version labels in GOG update checks for older installations, with an explanation of what the stored signature can verify.
 - Explain why a GOG installation revision cannot be verified, including older installer signatures, unknown languages and missing provider checksums. Recover a missing installer language from an exact, previously verified archive fingerprint when available.
 - Recognize duplicate identical GOG installer entries, report specific download restrictions and allow explicitly confirmed, locally checked archiving when provider checksums are unavailable.
 - Identify prepared installation orders that block GOG archiving and reconcile outstanding archive retries when the exact installer has already been archived.

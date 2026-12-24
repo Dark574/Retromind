@@ -74,6 +74,8 @@ public sealed record GogInstallerPackage(
     internal string? ProductTitle { get; init; }
     internal string? BaseProductId { get; init; }
     internal DateTimeOffset? OfferCheckedAt { get; init; }
+    internal bool UnambiguousLanguageOffer { get; init; }
+    internal bool OnlyPlatformOffer { get; init; }
 
     public string DisplayName =>
         string.IsNullOrWhiteSpace(Version) ? InstallerName : $"{InstallerName} ({Version})";
@@ -274,10 +276,20 @@ public sealed partial class GogInstallService
         };
         _ = GogInstallerArchive.GetSafeFileNames(package);
         var resolved = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
-        var unambiguous = productJson.RootElement.GetProperty("downloads").GetProperty("installers").EnumerateArray()
-            .Count(candidate => GetString(candidate, "os") == (platform == GogInstallPlatform.Linux ? "linux" : "windows") &&
-                GogInstallerFingerprint.NormalizeLanguage(GetString(candidate, "language")) == GogInstallerFingerprint.NormalizeLanguage(package.Language)) == 1;
-        return ObserveResolvedOffer(resolved, generation, unambiguous);
+        var installers = productJson.RootElement.GetProperty("downloads").GetProperty("installers").EnumerateArray().ToArray();
+        var platformInstallers = installers.Where(candidate =>
+            GetString(candidate, "os")?.Trim().Equals(platform == GogInstallPlatform.Linux ? "linux" : "windows",
+                StringComparison.OrdinalIgnoreCase) == true).ToArray();
+        var selectedLanguage = GogInstallerFingerprint.NormalizeOptionalLanguage(package.Language);
+        var unambiguous = platformInstallers.Count(candidate =>
+            GogInstallerFingerprint.NormalizeOptionalLanguage(GetString(candidate, "language")) == selectedLanguage) == 1;
+        var knownVariants = installers.All(candidate => !string.IsNullOrWhiteSpace(GetString(candidate, "os"))) &&
+            platformInstallers.All(candidate => !string.IsNullOrWhiteSpace(GetString(candidate, "language")));
+        return ObserveResolvedOffer(resolved with
+        {
+            UnambiguousLanguageOffer = unambiguous && knownVariants,
+            OnlyPlatformOffer = knownVariants && platformInstallers.Length == 1
+        }, generation, unambiguous);
     }
 
     public async Task<IReadOnlyList<GogInstallPlatform>> GetAvailableInstallerPlatformsAsync(

@@ -141,13 +141,58 @@ Eine als „Nativ“ über System-Wine gestartete .exe verwendet den Standard-Pr
 6. Wähle „Nach GOG-Updates suchen“ oder „Nach Epic-Games-Updates suchen“. Sobald ein Update vorliegt, erscheint „Update“. GOG bietet außerdem „Neu installieren / Version wechseln“, Epic bietet „Installation reparieren“. Updates kannst du auch im Download-Manager einreihen.
 
 „Deinstallieren“ entfernt die verwaltete Installation. Der Bibliothekseintrag bleibt erhalten, ebenso gemeinsam verwendete Prefixe und Dateien, die sich der Installation nicht eindeutig zuordnen lassen. Eine saubere GOG-Neuinstallation löscht den Inhalt des Spieleordners einschließlich dort gespeicherter Mods. Sichere solche Dateien vorher.</value></data>
-    <data name="Help.Workflow.Downloads.Title" xml:space="preserve"><value>Downloads und Offline-Installer verwalten</value></data>
-    <data name="Help.Workflow.Downloads.Description" xml:space="preserve"><value>Plane Updates und speichere GOG-Installer für eine spätere Installation.</value></data>
-    <data name="Help.Workflow.Downloads.Details" xml:space="preserve"><value>1. Markiere ein GOG- oder Epic-Spiel und öffne den „Download-Manager“ in der Titelleiste. Wähle „Update einreihen“. GOG-Offline-Installer kannst du dort auch für Windows oder Linux einreihen.
-2. Lege unter „Einstellungen“ → „Download-Manager“ fest, wie Retromind Updates behandelt und wann es herunterladen darf. Das Geschwindigkeitslimit gilt für GOG. „Jetzt starten“ übergeht das Zeitfenster für den gewählten Auftrag. Lass Retromind laufen, damit Downloads im gewählten Zeitfenster ausgeführt werden.
-3. GOG lädt ein separates Installationspaket herunter. Bei einem heruntergeladenen Update startest du die Installation mit „Installieren“. Ein Auftrag, den du nur als Offline-Installer einreihst, speichert das Paket im Archiv. Dort legt Retromind Hauptspiel und Zusatzinhalte (DLCs) pro Spiel ab. Der Standardordner dafür heißt „GogOfflineInstallers“.
-4. Ein Epic-Update lädt Dateien und schreibt sie dabei direkt in die Installation. Im Modus „Nur herunterladen“ wartet es deshalb vor dem Start auf Freigabe. Ein begonnenes Epic-Update läuft bis zum Abschluss.
-5. „Alle Downloads pausieren“ hält laufende Übertragungen und wartende Downloads an. Die Pause wird über einen Neustart hinweg gespeichert. Laufende Installationen werden abgeschlossen. Ein vorbereitetes GOG-Update kannst du manuell installieren, während die übrige Warteschlange pausiert. Für Epic-Updates und Reparaturen wähle zuerst „Download-Warteschlange fortsetzen“.</value></data>
+    <data name="Help.Workflow.Downloads.Title" xml:space="preserve"><value>Download-Manager</value></data>
+    <data name="Help.Workflow.Downloads.Description" xml:space="preserve"><value>Reihe einen Download ein und setze offene Aufträge später fort.</value></data>
+    <data name="Help.Workflow.Downloads.Details" xml:space="preserve"><value>Markiere zum Beispiel ein GOG-Spiel mit verfügbarem Update. Öffne den „Download-Manager“ in der Titelleiste und klicke auf „Update einreihen“. Wähle den Auftrag in der Liste. Mit „Nach oben“ oder „Nach unten“ änderst du die Reihenfolge wartender Aufträge.
+
+Klicke beim Download auf „Pausieren“ und später auf „Fortsetzen“. Mit „Abbrechen“ beendest du den gewählten Auftrag. Lies bei einem Fehler den Grund und wähle „Erneut versuchen“, sobald er behoben ist. „Alle Downloads pausieren“ hält die übrige Warteschlange an. Laufende Installationen können fertig werden. Nach einem Neustart findest du offene Aufträge und die zuletzt gespeicherte Pause im selben Fenster.
+
+Unter „Einstellungen“ → „Download-Manager“ stellst du das tägliche Zeitfenster und „Automatische Spiele-Updates“ ein. Retromind muss zur eingestellten Zeit laufen. „Jetzt starten“ übergeht das Zeitfenster für den gewählten Auftrag. Das Limit in MB/s gilt für GOG und unterstützte itch.io-Downloads. 0 bedeutet unbegrenzt. Epic bietet kein verlässliches Limit.
+
+GOG bereitet einen Installer vor. Wenn „Installieren“ erscheint, liegt das Paket bereit und das Spiel ist noch nicht aktualisiert. Du kannst einen vorbereiteten GOG-Installer auch bei pausierter Warteschlange bewusst starten. itch.io kann ein Paket zuvor herunterladen. Ob die Installation danach automatisch weitergeht, hängt vom Auftrag und der gewählten Einstellung ab. Bleibt die Auswahl des Startprogramms offen, setze den Auftrag auf dem Desktop fort. Epic schreibt über Legendary bereits beim Herunterladen in den Spieleordner. In „Nur herunterladen“ wartet ein Epic-Update deshalb auf deine Freigabe. Setze vor einem Epic-Update oder einer Reparatur die Warteschlange fort.
+
+Zum Ausschalten entferne unter „Einstellungen“ → „Download-Manager“ das Häkchen bei „Download-Manager aktivieren“ und speichere. Solange Aufträge offen sind, erreichst du sie weiter über „Download-Manager“ in der Titelleiste.</value></data>
+    <data name="Help.Workflow.Archive.Title" xml:space="preserve"><value>Spielearchiv</value></data>
+    <data name="Help.Workflow.Archive.Description" xml:space="preserve"><value>Registriere Installer und installiere Spiele später offline.</value></data>
+    <data name="Help.Workflow.Archive.Details" xml:space="preserve"><value>Für den ersten Start aktiviere unter „Einstellungen“ → „Download-Manager“ die Option „Spielearchiv aktivieren“. Öffne den Reiter „Spielearchiv“, wähle den Ordner, klicke auf „Archivziel bestätigen“ und speichere. Öffne danach „Spielearchiv“ in der Titelleiste.
+
+Kopiere einen vorhandenen Installer in „Lokal“ und registriere ihn über „Hinzufügen …“ → „Lokalen Installer hinzufügen …“. Markiere das fertige Paket und wähle „Installieren …“. Gib das Spielziel an und bestätige. Retromind verwendet die vorhandenen Dateien. Du brauchst dafür keinen erneuten Download.</value></data>
+    <data name="Help.Workflow.Archive.Setup.Title" xml:space="preserve"><value>Wie richte ich mein Archiv ein?</value></data>
+    <data name="Help.Workflow.Archive.Setup.Details" xml:space="preserve"><value>Der Schalter „Spielearchiv aktivieren“ macht die Funktion verfügbar. „Archivziel bestätigen“ bindet sie an deinen Ordner. In einem neuen Profil ist das Archiv ausgeschaltet und der Download-Manager verfügbar. Bei der ersten GOG- oder itch.io-Installation kannst du über „Spielearchiv einrichten …“ direkt einen Ordner wählen.
+
+Wähle im Installationsdialog, ob du das Paket dieses Mal aufbewahren willst. „Neu heruntergeladene Offline-Installer archivieren“ im Reiter „Spielearchiv“ macht das für GOG zur Voreinstellung. Für itch.io kannst du „Paket zusätzlich im itch.io-Archiv speichern“ im Dialog wählen. Die automatische Bereinigung ist eine eigene Entscheidung.
+
+Ein relativer Archivpfad bleibt bei einer tragbaren Einrichtung am Retromind-Datenordner ausgerichtet. Für ein externes Archiv verbinde zuerst das Laufwerk und bestätige dann seinen Ordner. Das Archiv funktioniert auch bei ausgeschaltetem Download-Manager. Bereits offene Vorgänge erreichst du weiter über den Manager.</value></data>
+    <data name="Help.Workflow.Archive.Import.Title" xml:space="preserve"><value>Wie bekomme ich vorhandene Spiele ins Archiv?</value></data>
+    <data name="Help.Workflow.Archive.Import.Details" xml:space="preserve"><value>Kopiere vorhandene GOG-Installer nach „GOG“. Öffne „Hinzufügen …“ → „Vorhandene GOG-Installer importieren“. Ordne die Ordner den Spielen zu und prüfe die angebotene Verifizierung. Sie gleicht die vorhandenen Dateien mit GOG ab. Bei einem bestätigten Import bleiben sie am Archivort.
+
+Lege manuell geladene itch.io-Pakete unter „itch.io“ ab. Wähle „Vorhandene itch.io-Pakete importieren“ und bestätige die vorgeschlagenen oder manuellen Angaben. Ein im Archiv registriertes Paket kann an seinem Ort bleiben. Wenn du eine externe Datei hineinkopierst, bleibt das Original an seinem bisherigen Ort.
+
+Du hast ein Spiel als ZIP-Datei heruntergeladen? Öffne „Hinzufügen …“ → „Lokalen Installer hinzufügen …“, nachdem du die ZIP nach „Lokal“ kopiert hast. Wähle die ZIP direkt aus. Du musst sie vorher nicht entpacken. Falls es mehrere Startdateien im ZIP gibt, wähle diejenige, die den Installer startet. Bei mehrteiligen Installern müssen die passenden BIN-Dateien dabei sein. Über „Bearbeiten …“ kannst du später Begleitdateien hinzufügen oder abwählen. Beim Abwählen bleiben die Dateien auf dem Datenträger. Ein ausdrücklich bestätigter Transfer aus einem anderen Archiv kann Dateien verschieben. Lies vor dem Speichern die angezeigte Auswahl.</value></data>
+    <data name="Help.Workflow.Archive.Addons.Title" xml:space="preserve"><value>Wie ordne ich DLCs und Patches zu?</value></data>
+    <data name="Help.Workflow.Archive.Addons.Details" xml:space="preserve"><value>DLCs sind Zusatzinhalte für ein Spiel. Einen lokalen DLC oder Patch kannst du vor dem Hauptspiel als eigenes Paket registrieren. Öffne später „Bearbeiten …“ und ordne ihn dem Hauptspiel zu. Beim Installieren des Hauptpakets kannst du die angebotenen Zusatzpakete auswählen und ihre Reihenfolge festlegen. Das Hauptspiel kommt zuerst. Prüfe bei einem fehlgeschlagenen Zusatzpaket den Auftrag, bevor du es erneut ausführst.
+
+Wähle für einen GOG-Download im Spielearchiv „Herunterladen …“ und das Spiel. Wähle Plattform und Sprache sowie die gewünschten verfügbaren Zusatzinhalte. Ist der passende Hauptinstaller bereits vollständig da, kannst du fehlende DLCs ergänzen.</value></data>
+    <data name="Help.Workflow.Archive.Find.Title" xml:space="preserve"><value>Wie finde ich Dateien und Updates?</value></data>
+    <data name="Help.Workflow.Archive.Find.Details" xml:space="preserve"><value>Nutze „Archiv lokal prüfen“, wenn du vermutest, dass Teile fehlen oder Dateien verändert wurden. Am Spiel erscheinen die zugeordneten Befunde. Wenn sich ein Befund keinem sichtbaren Produkt zuordnen lässt, erscheint „Archivweite Befunde prüfen“ unter den Filtern.
+
+Du hast Dateien abgelegt und findest sie nicht in der Liste? Wähle „Verwalten“ → „Nicht erfasste Dateien suchen“. Die Suche zeigt auch ZIPs und andere unbekannte Dateien mit Pfad und Größe und erlaubt „Archivordner öffnen“. Sie registriert nichts. Mit „Ignorierte Dateien anzeigen“ blendest du frühere Ignorierungen ein. Für einen Fund wähle anschließend den passenden Importweg.
+
+Öffne „Nach Updates suchen“. Mit „itch.io (nur prüfen)“ siehst du die verfügbaren Angebote. Wähle „GOG (prüfen und herunterladen)“ oder „itch.io (prüfen und herunterladen)“, wenn du den Download für bestätigte Archivupdates einreihen willst.</value></data>
+    <data name="Help.Workflow.Archive.Versions.Title" xml:space="preserve"><value>Warum zeigt die Bibliothek etwas anderes als das Archiv?</value></data>
+    <data name="Help.Workflow.Archive.Versions.Details" xml:space="preserve"><value>Die Bibliothek zeigt die installierte Version. Im Archiv steht die Version der gespeicherten Installationsdatei. „Vollständig“ heißt, dass die erwarteten Teile da sind. Eine Inhaltsprüfung bestätigt, dass die Dateien zu ihrem Nachweis passen. Ein Update ergibt sich aus dem Abgleich mit dem Anbieter.
+
+Meldet GOG „Keine neuere Version gefunden“ mit zwei gleichen Versionsangaben und einem Hinweis zur älteren Installation, hat der Vergleich keinen Versionswechsel ergeben. Bei dieser Installation sind Änderungen am Installer unter derselben Versionsnummer nicht erkennbar. Du kannst das Spiel weiterverwenden.</value></data>
+    <data name="Help.Workflow.Archive.Delete.Title" xml:space="preserve"><value>Was darf ich löschen?</value></data>
+    <data name="Help.Workflow.Archive.Delete.Details" xml:space="preserve"><value>Wähle den alten Satz im Spielearchiv und öffne „Installer löschen …“. Die Vorschau zeigt Dateien, freigebbaren Platz und geschützte DLCs mit Grund. Zu Beginn ist der Hauptinstaller ausgewählt. „Alle geeigneten DLCs auswählen“ setzt Häkchen nur bei eindeutig ersetzten Sätzen. Für einzeln zulässige Ausnahmen erklärt die Zeile, warum du selbst wählen musst. „DLC-Auswahl zurücksetzen“ entfernt die DLC-Häkchen.
+
+Lies die Vorschau, bevor du bestätigst. Dateien, die andere Pakete weiter brauchen, bleiben erhalten. Bei einer Änderung öffne eine neue Vorschau. Die automatische Bereinigung schaltest du getrennt unter „Einstellungen“ → „Spielearchiv“ ein. Sie folgt den dort beschriebenen Freigaben, auch bei importierten Installern.</value></data>
+    <data name="Help.Workflow.Archive.Troubleshoot.Title" xml:space="preserve"><value>Was mache ich bei Problemen?</value></data>
+    <data name="Help.Workflow.Archive.Troubleshoot.Details" xml:space="preserve"><value>Ist das Laufwerk getrennt, verbinde dasselbe Medium wieder. Öffne bei einem anderen Einhängepunkt „Spielearchiv-Einstellungen“ und bestätige den ursprünglichen Archivordner. Bei einem fremden Medium bleiben die vorhandenen Zuordnungen geschützt.
+
+Steht nach einer GOG-Installation noch die Archivierung aus, prüfe den offenen Auftrag. Nutze anschließend „Archivierung erneut versuchen“, wenn die geprüften Dateien noch verfügbar sind. Der Installer muss dafür nicht erneut ausgeführt werden. Eine fehlende oder beschädigte Quelle zeigt Retromind gesondert an.
+
+Schalte das Archiv über „Einstellungen“ → „Download-Manager“ aus, wenn du es vorübergehend nicht nutzen willst. Die Ordner und Installer bleiben erhalten. Eine Metadatensicherung hält Zuordnungen und Nachweise fest. Kopiere die eigentlichen Installationsdateien separat auf dein Sicherungsmedium.</value></data>
     <data name="Help.Workflow.Metadata.Title" xml:space="preserve"><value>Metadaten und Bilder finden</value></data>
     <data name="Help.Workflow.Metadata.Description" xml:space="preserve"><value>Ergänze Informationen wie Erscheinungsjahr, Beschreibung und Bilder aus einer Online-Datenbank.</value></data>
     <data name="Help.Workflow.Metadata.Details" xml:space="preserve"><value>1. Weise der Kategorie das richtige Spielsystem zu. Der einzelne Medieneintrag kann eine eigene Zuordnung haben. Richte unter „Einstellungen“ → „Metadaten“ → „Anbieter“ einen Scraper ein. So nennt Retromind einen Dienst, der Informationen aus einer Online-Datenbank abruft. Wähle unter „Übernahme“, welche Daten und Medien du ergänzen möchtest.
@@ -2277,6 +2322,12 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
     <data name="Downloads.Reason.GogChecksumUnavailable" xml:space="preserve"><value>Die Prüfsummeninformationen für den GOG-Installer sind vorübergehend nicht verfügbar.</value></data>
     <data name="Downloads.Reason.GogChecksumInvalid" xml:space="preserve"><value>GOG hat ungültige Prüfsummeninformationen für den Installer geliefert.</value></data>
     <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>Für die Bestätigung der installierten Revision fehlen Prüfsummen im aktuellen GOG-Angebot.</value></data>
+    <data name="Gog.Update.CheckLegacyEqualVersions" xml:space="preserve"><value>Keine neuere Version gefunden.
+
+Installierte Version: {0}
+Verfügbare Version: {1}
+
+Änderungen am Installer bei gleichbleibender Versionsnummer können bei dieser älteren Installation nicht erkannt werden.</value></data>
     <data name="Gog.Update.CheckLegacyIdentity" xml:space="preserve"><value>Für dieses Spiel ist eine ältere Installationssignatur aus Dateinamen und Kataloggrößen gespeichert. Die genaue installierte Revision lässt sich damit auch bei vollständigem GOG-Angebot nicht bestätigen.</value></data>
     <data name="Gog.Update.CheckInstalledIdentityMissing" xml:space="preserve"><value>Für dieses Spiel fehlt eine verwendbare Installationssignatur. Die genaue installierte Revision lässt sich nicht bestätigen.</value></data>
     <data name="Gog.Update.CheckInstalledLanguageUnknown" xml:space="preserve"><value>Die Sprache des installierten GOG-Installers konnte nicht bestätigt werden. Ein zuverlässiger Vergleich mit dem aktuellen Angebot ist daher nicht möglich.</value></data>
@@ -6031,6 +6082,18 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="GogArchive.Delete.ClearDlc" xml:space="preserve"><value>DLC-Auswahl zurücksetzen</value></data>
   <data name="GogArchive.Delete.ReplacementVersion" xml:space="preserve"><value>Ersatz: {0}</value></data>
   <data name="GogArchive.Delete.UnclearOrder" xml:space="preserve"><value>Versionsreihenfolge unklar</value></data>
+  <data name="GogArchive.Delete.MainSelected" xml:space="preserve"><value>Hauptinstaller ausgewählt</value></data>
+  <data name="GogArchive.Delete.FamilyNoLink" xml:space="preserve"><value>Kein gespeicherter Nachweis, dass dieser Ersatz genau diesen Satz ablöst. Nur einzeln auswählbar.</value></data>
+  <data name="GogArchive.Delete.FamilyUnclear" xml:space="preserve"><value>Die Versionsreihenfolge ist unklar. Ein passender aktueller Ersatz ist belegt. Nur einzeln auswählbar.</value></data>
+  <data name="GogArchive.Delete.FamilyProtection.NoReplacement" xml:space="preserve"><value>Für diesen DLC ist kein anderer vollständiger, passender Ersatz belegt.</value></data>
+  <data name="GogArchive.Delete.FamilyProtection.Incompatible" xml:space="preserve"><value>Plattform oder Sprache passen nicht zum ausgewählten Hauptinstaller.</value></data>
+  <data name="GogArchive.Delete.FamilyProtection.Current" xml:space="preserve"><value>GOG bietet diesen Installer aktuell an.</value></data>
+  <data name="GogArchive.Delete.FamilyProtection.SameContent" xml:space="preserve"><value>Der andere Installer enthält dieselben Daten.</value></data>
+  <data name="GogArchive.Delete.FamilyProtection.Ambiguous" xml:space="preserve"><value>Es lässt sich kein eindeutiger Ersatz bestimmen.</value></data>
+  <data name="GogArchive.Delete.FamilyProtection.Incomplete" xml:space="preserve"><value>Dieser Installersatz ist unvollständig, gesperrt oder konnte nicht sicher geprüft werden.</value></data>
+  <data name="GogArchive.Delete.FamilyProtection.Required" xml:space="preserve"><value>Dieser Installer wird in der Vorschau als Ersatz benötigt.</value></data>
+  <data name="GogArchive.Delete.FamilyDone" xml:space="preserve"><value>Entfernt: {0}</value></data>
+  <data name="GogArchive.Delete.FamilyOpen" xml:space="preserve"><value>Noch offen: {0}. Öffne zum Fortfahren eine neue Vorschau.</value></data>
   <data name="GogArchive.Delete.FamilyResult" xml:space="preserve"><value>{0} von {1} ausgewählten Installersätzen entfernt. {2}</value></data>
   <data name="GogArchive.Delete.FamilySummary" xml:space="preserve"><value>{0} ausgewählte Installersätze · {1} Dateien · {2} freigebbar</value></data>
   <data name="LocalArchive.ZipEntry" xml:space="preserve"><value>Installer im ZIP-Archiv</value></data>
@@ -6044,4 +6107,32 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="LocalArchive.FamilyConfirm" xml:space="preserve"><value>Die folgenden Pakete in dieser Reihenfolge nach {0} ({1}) installieren?</value></data>
   <data name="GogArchive.Updates.Issue.FileList" xml:space="preserve"><value>Der Anbieter liefert eine widersprüchliche Installer-Dateiliste. Wiederhole die Prüfung oder wähle den Installer manuell aus.</value></data>
   <data name="GogArchive.Updates.Field.FileList" xml:space="preserve"><value>Installer-Dateiliste</value></data>
+  <data name="GameArchive.FileSearch.Title" xml:space="preserve"><value>Nicht erfasste Dateien suchen</value></data>
+  <data name="GameArchive.FileSearch.Again" xml:space="preserve"><value>Erneut suchen</value></data>
+  <data name="GameArchive.FileSearch.ShowIgnored" xml:space="preserve"><value>Ignorierte Dateien anzeigen</value></data>
+  <data name="GameArchive.FileSearch.Limits" xml:space="preserve"><value>Nicht geprüfte Bereiche</value></data>
+  <data name="GameArchive.FileSearch.Running" xml:space="preserve"><value>Suche läuft … {0:N0} Ordner, {1:N0} Dateien</value></data>
+  <data name="GameArchive.FileSearch.Cancelled" xml:space="preserve"><value>Suche abgebrochen.</value></data>
+  <data name="GameArchive.FileSearch.Partial" xml:space="preserve"><value>{0:N0} Treffer. Einige Bereiche konnten nicht geprüft werden.</value></data>
+  <data name="GameArchive.FileSearch.Empty" xml:space="preserve"><value>Keine nicht erfassten Dateien gefunden.</value></data>
+  <data name="GameArchive.FileSearch.Count" xml:space="preserve"><value>{0:N0} Treffer</value></data>
+  <data name="GameArchive.FileSearch.FolderUnavailable" xml:space="preserve"><value>Der Ordner hat sich geändert oder lässt sich nicht öffnen. Suche erneut, um die Treffer zu aktualisieren.</value></data>
+  <data name="GameArchive.FileSearch.NoArchive" xml:space="preserve"><value>Richte zuerst das Spielearchiv ein.</value></data>
+  <data name="GameArchive.FileSearch.Changed" xml:space="preserve"><value>Der Bereich hat sich während der Suche geändert.</value></data>
+  <data name="GameArchive.FileSearch.Unsafe" xml:space="preserve"><value>Link, fremde Einhängung oder Spezialdatei übersprungen.</value></data>
+  <data name="GameArchive.FileSearch.Busy" xml:space="preserve"><value>Hier läuft ein Archivvorgang.</value></data>
+  <data name="GameArchive.FileSearch.Metadata" xml:space="preserve"><value>Die Bestandsdaten fehlen, sind belegt oder konnten nicht geprüft werden.</value></data>
+  <data name="GameArchive.FileSearch.Unavailable" xml:space="preserve"><value>Dieser Bereich konnte nicht gelesen werden.</value></data>
+  <data name="GameArchive.FileSearch.ChangedFile" xml:space="preserve"><value>Datei geändert</value></data>
+  <data name="GameArchive.FileSearch.Ignored" xml:space="preserve"><value>Ignoriert</value></data>
+  <data name="GameArchive.FileSearch.Unrecorded" xml:space="preserve"><value>Nicht erfasst</value></data>
+  <data name="GameArchive.FileSearch.ImportGog" xml:space="preserve"><value>Öffne im Archiv „Hinzufügen …“ → „Vorhandene GOG-Installer importieren“, um einen GOG-Installer zu registrieren.</value></data>
+  <data name="GameArchive.FileSearch.ImportItch" xml:space="preserve"><value>Öffne im Archiv „Hinzufügen …“ → „Vorhandene itch.io-Pakete importieren“, um ein itch.io-Paket zu registrieren.</value></data>
+  <data name="GameArchive.FileSearch.ImportLocal" xml:space="preserve"><value>Öffne im Archiv „Hinzufügen …“ → „Lokalen Installer hinzufügen …“, um diese Datei zu prüfen.</value></data>
+  <data name="GameArchive.InstallHint.Setup" xml:space="preserve"><value>Spielearchiv einrichten …</value></data>
+  <data name="GameArchive.InstallHint.GogTitle" xml:space="preserve"><value>Möchtest du den Installer für später aufbewahren?</value></data>
+  <data name="GameArchive.InstallHint.ItchTitle" xml:space="preserve"><value>Möchtest du das Spielpaket für später aufbewahren?</value></data>
+  <data name="GameArchive.InstallHint.GogText" xml:space="preserve"><value>Im Spielearchiv kannst du ihn sichern und das Spiel später ohne erneuten Download installieren.</value></data>
+  <data name="GameArchive.InstallHint.ItchText" xml:space="preserve"><value>Im Spielearchiv kannst du das Paket sichern und das Spiel später ohne erneuten Download installieren.</value></data>
+  <data name="GameArchive.InstallHint.Failed" xml:space="preserve"><value>Das Spielearchiv konnte nicht eingerichtet werden. Du kannst das Spiel trotzdem installieren.</value></data>
 </root>

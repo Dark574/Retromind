@@ -9,7 +9,8 @@ namespace Retromind.Services.Stores.Gog;
 
 // Only durable provider identity is shared with the two update projections.
 // Signed download links remain in the installation/download workflow.
-internal sealed record GogObservedOffer(object Account, GogArchiveProduct Product, GogArchiveOffer Offer, DateTimeOffset CheckedAt, bool FromArchive = false)
+internal sealed record GogObservedOffer(object Account, GogArchiveProduct Product, GogArchiveOffer Offer, DateTimeOffset CheckedAt, bool FromArchive = false,
+    bool UnambiguousLanguageOffer = false, bool OnlyPlatformOffer = false)
 {
     internal GogInstallerPackage ToPackage() => new(Product.Id, Offer.Platform, Product.Title, Offer.VersionLabel,
         Offer.Files.Select(part => new GogInstallerDownloadFile("", part.Name, part.Size)
@@ -18,7 +19,8 @@ internal sealed record GogObservedOffer(object Account, GogArchiveProduct Produc
         }).ToArray())
     {
         Language = Offer.Language, GroupId = Offer.GroupId, ProductTitle = Product.Title,
-        BaseProductId = Product.BaseProductId, OfferCheckedAt = CheckedAt
+        BaseProductId = Product.BaseProductId, OfferCheckedAt = CheckedAt,
+        UnambiguousLanguageOffer = UnambiguousLanguageOffer, OnlyPlatformOffer = OnlyPlatformOffer
     };
 }
 
@@ -83,7 +85,8 @@ public sealed partial class GogInstallService
             GogInstallerFingerprint.NormalizeVersion(package.Version), package.Files.Select(part =>
                 new GogArchiveOfferPart(part.FileName!, part.Checksum!.TotalSize!.Value, part.Checksum.Md5!.ToUpperInvariant()))
                 .OrderBy(part => part.Name, StringComparer.Ordinal).ToImmutableArray());
-        PublishUpdateOffer(new(generation, new(package.GameId, package.ProductTitle ?? package.InstallerName, package.BaseProductId), offer, checkedAt));
+        PublishUpdateOffer(new(generation, new(package.GameId, package.ProductTitle ?? package.InstallerName, package.BaseProductId), offer, checkedAt,
+            UnambiguousLanguageOffer: package.UnambiguousLanguageOffer, OnlyPlatformOffer: package.OnlyPlatformOffer));
         return package with { OfferCheckedAt = checkedAt };
     }
 

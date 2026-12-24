@@ -163,6 +163,12 @@ internal sealed partial class DesktopGogWorkflow
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);
 
         var dialog = new GogInstallDialogView { DataContext = dialogVm };
+        if (operation == GogInstallOperation.Install && !hasArchivedInstaller)
+            dialog.SetArchiveSetupHint(await DesktopArchiveInstallSetup.CreateHintAsync(Workspace, itch: false, configured =>
+            {
+                downloadSettings = configured;
+                dialogVm.EnableArchiveOption();
+            }));
         var accepted = await dialog.ShowDialog<bool>(owner);
         if (!accepted || dialogVm.Result == null)
             return stopped;

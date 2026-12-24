@@ -28,7 +28,8 @@ internal sealed record DesktopStoreWorkspace(
     Func<int>? GetLibraryVersion = null,
     Func<int>? GetSettingsVersion = null,
     Func<Task<bool>>? SaveStoreMetadataAsync = null,
-    Action? SaveSettingsOnly = null, Func<MediaItem, bool>? IsAdditionalInstallerReserved = null)
+    Action? SaveSettingsOnly = null, Func<MediaItem, bool>? IsAdditionalInstallerReserved = null,
+    Action? ArchiveSettingsChanged = null)
 {
     internal DesktopStorePersistence StorePersistence { get; } = new();
     internal Task<bool> SaveStoreMetadata() => (SaveStoreMetadataAsync ?? SaveLibraryAsync)();

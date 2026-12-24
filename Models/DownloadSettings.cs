@@ -41,6 +41,15 @@ public sealed record DownloadSettings
     public bool GameArchiveDisabled { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DownloadManagerDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FirstArchiveInstallHintPending { get; init; }
+
+    internal static DownloadSettings ForNewProfile() => new()
+    {
+        GameArchiveDisabled = true,
+        FirstArchiveInstallHintPending = true
+    };
+
     internal bool EffectiveKeepGogInstallers => !GameArchiveDisabled && KeepGogInstallers;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

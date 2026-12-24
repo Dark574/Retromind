@@ -117,6 +117,11 @@ and the RetroAchievements and Steam Web API keys) are stored through `ISecretSto
   the store while keeping any older quarantine files available.
 
 ### Settings (`app_settings.json`)
+
+The settings service applies the initial archive-off and Download-Manager-on defaults only for a new
+profile. The serialized archive switches retain their historical defaults on read. A new profile's pending
+archive hint is cleared after the first visible GOG or itch.io installation notice or an explicit archive setting
+change. The reminder only offers configuration, and archive publication still follows the chosen installation options.
 - service: `SettingsService`
 - same atomic temp/backup strategy with serialized IO
 - debounced saves carry cancellation through the write gate; once a write starts, its atomic
@@ -1801,6 +1806,12 @@ using their own current handles, package receipts and approval documents.
   Newly published DLCs using an existing base directory register their own exact installer sets.
   The pending publication records the exact source before the assignment is committed, so restarting
   publication preserves the original base assignment and resumes the same DLC set.
+  The explicit unrecorded-file search walks the confirmed shared root and provider boundaries using handle-relative
+  directory observations. It joins path-based claims from all three validated inventories, reports uncertain areas,
+  and keeps ignored GOG findings separate. It reads no package contents and has no provider or archive write path.
+  An older main-game installer can show its entire registered DLC family in a manual removal preview. Bulk selection
+  requires a stored predecessor link to a complete compatible replacement, and the removal service checks the link
+  under the same lease used by individual journaled removals.
   Local packages linked to a library item keep their stable library identity. The archive view derives
   additional source-qualified product links from explicit store identities and confirmed archive connections,
   including manual itch.io associations, without rewriting the local manifest. The inverse lookup is
@@ -1882,7 +1893,9 @@ using their own current handles, package receipts and approval documents.
 - `GogUpdateCheckService` owns the background sweep, per-item check gate, and silent authentication cache. It
   compares installed snapshots with the remote base-game and DLC packages. The GOG desktop workflow captures
   snapshots, applies results on the UI thread, marks the library dirty, and owns the manual result dialog. Catalog failures
-  leave the last known DLC update state intact; the installer fingerprint format is shared with installation.
+  leave the last known DLC update state intact. Installation and update checks use the same fingerprint format.
+  The manual dialog can show matching version labels for a legacy signature and an unambiguous complete offer,
+  and it retains the independent verification state.
   Complete recent provider offers can be reused across archive and library checks. For an installation with a
   v2 fingerprint and missing language, the archive manifest service can recover the variant through an exact
   fingerprint match against its provider receipt. This read-only lookup is scoped to the assigned product.

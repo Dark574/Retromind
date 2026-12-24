@@ -2,7 +2,12 @@ using System.Collections.Generic;
 
 namespace Retromind.ViewModels;
 
-public sealed record HelpWorkflowGuide(string Title, string Description, string Details);
+public sealed record HelpWorkflowSection(string Title, string Details);
+
+public sealed record HelpWorkflowGuide(string Title, string Description, string Details)
+{
+    public IReadOnlyList<HelpWorkflowSection> Sections { get; init; } = [];
+}
 
 public sealed class HelpGuidesViewModel : ViewModelBase
 {
@@ -16,6 +21,26 @@ public sealed class HelpGuidesViewModel : ViewModelBase
 
     public IReadOnlyList<HelpWorkflowGuide> Guides { get; } =
     [
+        new(
+            T("Help.Workflow.Downloads.Title", "Download Manager"),
+            T("Help.Workflow.Downloads.Description", "Queue a download and pick up where you left off."),
+            T("Help.Workflow.Downloads.Details", "")),
+        new(
+            T("Help.Workflow.Archive.Title", "Game archive"),
+            T("Help.Workflow.Archive.Description", "Keep installers and use them again offline."),
+            T("Help.Workflow.Archive.Details", ""))
+        {
+            Sections =
+            [
+                ArchiveSection("Setup", "How do I set up my archive?"),
+                ArchiveSection("Import", "How do I add games I already have?"),
+                ArchiveSection("Addons", "How do I organize add-ons and patches?"),
+                ArchiveSection("Find", "How do I find files and updates?"),
+                ArchiveSection("Versions", "Why do the library and archive show different versions?"),
+                ArchiveSection("Delete", "What can I delete?"),
+                ArchiveSection("Troubleshoot", "What can I do if something goes wrong?")
+            ]
+        },
         new(
             T("Help.Workflow.Nodes.Title", "Organize the library into categories"),
             T("Help.Workflow.Nodes.Description", "Decide where your media belong and which launch settings they should share."),
@@ -128,18 +153,6 @@ public sealed class HelpGuidesViewModel : ViewModelBase
                 6. Choose Check for GOG updates or Check for Epic Games updates. Update appears when one is available. GOG also offers Reinstall / Switch Version, and Epic offers Repair installation. You can also queue updates in the Download manager.
 
                 Uninstall removes the managed installation and keeps the library entry, shared prefixes and files that cannot be clearly attributed to the installation. A clean GOG reinstall deletes the contents of the game folder, including mods stored there. Back up those files first.
-                """)),
-        new(
-            T("Help.Workflow.Downloads.Title", "Manage downloads and offline installers"),
-            T("Help.Workflow.Downloads.Description", "Schedule updates and keep GOG installers for a later installation."),
-            T(
-                "Help.Workflow.Downloads.Details",
-                """
-                1. Select a GOG or Epic game and open the Download manager in the title bar. Choose Queue update. You can also queue Windows or Linux GOG offline installers there.
-                2. Under Settings → Download manager, choose how Retromind handles updates and when it may download. The speed limit applies to GOG. Start now bypasses the time window for the selected job. Keep Retromind running for downloads to take place during the scheduled window.
-                3. GOG downloads a separate installation package. For a downloaded update, choose Install to start it. A job queued only as an offline installer saves the package to the archive. Retromind groups installers for the base game and add-ons (DLCs) there by game. The default folder is GogOfflineInstallers.
-                4. An Epic update downloads files and writes them directly into the installation. In Download only mode, it waits for approval before starting. An Epic update that has started runs to completion.
-                5. Pause all downloads suspends active transfers and holds queued downloads. Retromind remembers the pause after restarting. Installations already in progress finish. You can start a prepared GOG update while other downloads remain paused. Before starting Epic updates or repairs, choose Resume download queue.
                 """)),
         new(
             T("Help.Workflow.Metadata.Title", "Find metadata and artwork"),
@@ -264,4 +277,7 @@ public sealed class HelpGuidesViewModel : ViewModelBase
                 5. If you need help, copy the diagnostics under Settings → Help → Support information. Check a launch log for personal information before sharing it.
                 """)),
     ];
+
+    private static HelpWorkflowSection ArchiveSection(string key, string title) =>
+        new(T($"Help.Workflow.Archive.{key}.Title", title), T($"Help.Workflow.Archive.{key}.Details", ""));
 }

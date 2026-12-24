@@ -160,6 +160,14 @@ internal sealed partial class DesktopDownloadWorkflow
                 await OpenLocalImportAsync([]);
             });
         overview = model;
+        model.SearchUnrecordedFiles = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(async () =>
+        {
+            using var search = new ArchiveFileSearchViewModel(new ArchiveFileSearch(AppPaths.DataRoot, _cleanupArchive),
+                () => workspace.Settings.Downloads, dialog.LaunchArchiveFolderAsync);
+            var results = new ArchiveFileSearchView { DataContext = search };
+            results.Opened += (_, _) => search.Search.Execute(null);
+            await results.ShowDialog(dialog);
+        });
         model.ConfirmFamilyRemoval = async (main, overview, choices) =>
         {
             var prompt = GogArchiveInventoryViewModel.DescribeRemoval(main, overview);

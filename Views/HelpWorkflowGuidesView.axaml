@@ -38,10 +38,24 @@
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Expander.Header>
-                        <TextBlock Text="{Binding Details}"
-                                   Margin="16,4,16,16"
-                                   LineHeight="22"
-                                   TextWrapping="Wrap" />
+                        <StackPanel Margin="16,4,16,16" Spacing="8">
+                            <TextBlock Text="{Binding Details}" LineHeight="22" TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding Sections}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:HelpWorkflowSection">
+                                        <Expander>
+                                            <Expander.Header>
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            </Expander.Header>
+                                            <TextBlock Text="{Binding Details}" Margin="12,4" LineHeight="22" TextWrapping="Wrap" />
+                                        </Expander>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </Expander>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>

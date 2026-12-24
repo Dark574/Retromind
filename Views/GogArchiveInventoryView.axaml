@@ -198,6 +198,7 @@
                         <Button Content="{x:Static p:GogArchiveStrings.Manage}">
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuItem Header="{x:Static p:GameArchiveStrings.SearchUnrecordedFiles}" Command="{Binding SearchUnrecordedFiles}" />
                                     <MenuItem Header="{x:Static p:GogArchiveStrings.ReloadOverview}" Command="{Binding ReloadGameArchive}" />
                                     <MenuItem Header="GOG">
                                         <MenuItem Header="{x:Static p:GameArchiveStrings.CheckGog}" Command="{Binding CheckIntegrity}" />

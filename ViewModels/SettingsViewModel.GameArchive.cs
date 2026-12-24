@@ -272,7 +272,7 @@ public partial class SettingsViewModel
             {
                 if (!ArchiveConfigurationCurrent) throw new GameArchiveConfigurationException(GameArchiveConnection.Concurrent);
                 _originalArchiveSettings ??= _targetSettings.Downloads;
-                DownloadOptions = confirmed;
+                DownloadOptions = confirmed with { FirstArchiveInstallHintPending = false };
                 _gameArchiveInput = null;
                 OnPropertyChanged(nameof(GameArchiveInput));
                 OnPropertyChanged(nameof(ResolvedGameArchiveInput));

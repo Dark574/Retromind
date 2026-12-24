@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Retromind.ViewModels"
+        xmlns:r="using:Retromind.Resources"
+        x:Class="Retromind.Views.ArchiveFileSearchView"
+        x:DataType="vm:ArchiveFileSearchViewModel"
+        Title="{x:Static r:GameArchiveStrings.SearchUnrecordedFiles}"
+        WindowStartupLocation="CenterOwner" Width="760" Height="560" MinWidth="420" MinHeight="320">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="8" Margin="16">
+        <WrapPanel ItemSpacing="10" LineSpacing="6">
+            <Button Content="{x:Static r:GameArchiveStrings.SearchUnrecordedAgain}" Command="{Binding Search}" />
+            <Button Content="{x:Static r:DownloadStrings.Cancel}" Command="{Binding Cancel}" IsVisible="{Binding Running}" />
+            <CheckBox Content="{x:Static r:GameArchiveStrings.ShowIgnoredFiles}" IsChecked="{Binding IncludeIgnored}" />
+        </WrapPanel>
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto" RowSpacing="6">
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <ProgressBar Grid.Row="1" Height="3" IsIndeterminate="True" IsVisible="{Binding Running}" />
+        </Grid>
+        <Expander Grid.Row="2" Header="{x:Static r:GameArchiveStrings.FileSearchLimits}" IsVisible="{Binding HasLimits}">
+            <ListBox ItemsSource="{Binding Limits}" MaxHeight="115" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Expander>
+        <ListBox Grid.Row="3" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{x:Static r:GameArchiveStrings.SearchUnrecordedFiles}">
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ArchiveFileSearchViewModel+SearchRow">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                        <TextBlock Text="{Binding Path}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="1" Text="{Binding Size}" />
+                        <TextBlock Grid.Column="2" Text="{Binding Finding}" />
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="4" Text="{Binding ImportHint}" TextWrapping="Wrap" IsVisible="{Binding HasImportHint}" />
+        <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="{x:Static r:GogArchiveStrings.OpenArchiveFolder}" Command="{Binding OpenFolder}" />
+            <Button Content="{x:Static r:Strings.Button_Close}" Click="OnClose" IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>

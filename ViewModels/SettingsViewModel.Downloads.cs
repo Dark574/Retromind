@@ -40,7 +40,7 @@ public partial class SettingsViewModel
         set
         {
             if (value == EnableGameArchive) return;
-            var options = DownloadOptions with { GameArchiveDisabled = !value };
+            var options = DownloadOptions with { GameArchiveDisabled = !value, FirstArchiveInstallHintPending = false };
             DownloadOptions = value ? options : options.ProtectExistingInstallers().ProtectItchPackages();
             OnPropertyChanged();
             OnPropertyChanged(nameof(CanConfigureGogArchive));

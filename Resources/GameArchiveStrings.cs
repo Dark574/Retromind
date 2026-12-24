@@ -46,6 +46,16 @@ public static class GameArchiveStrings
     public static string RecoverGog => Get("RecoverGog", "Recover GOG archive");
     public static string ReviewGogCleanup => Get("ReviewGogCleanup", "Recheck GOG cleanup status");
     public static string ConfigureItch => Get("ConfigureItch", "Choose or reconnect itch.io archive");
+    public static string SetupFromInstallation => Get("InstallHint.Setup", "Set up game archive…");
+    public static string KeepInstallerPrompt => Get("InstallHint.GogTitle", "Want to keep the installer for later?");
+    public static string KeepPackagePrompt => Get("InstallHint.ItchTitle", "Want to keep the game package for later?");
+    public static string KeepInstallerDescription => Get("InstallHint.GogText", "Save it in the game archive to install this game again without downloading it.");
+    public static string KeepPackageDescription => Get("InstallHint.ItchText", "Save the package in the game archive to install this game again without downloading it.");
+    public static string InstallSetupFailed => Get("InstallHint.Failed", "The archive could not be set up. You can still install the game.");
+    public static string SearchUnrecordedFiles => Get("FileSearch.Title", "Find unrecorded files");
+    public static string SearchUnrecordedAgain => Get("FileSearch.Again", "Search again");
+    public static string ShowIgnoredFiles => Get("FileSearch.ShowIgnored", "Show ignored files");
+    public static string FileSearchLimits => Get("FileSearch.Limits", "Locations that could not be checked");
     public static string Packages => Get("Packages", "Archived packages");
     public static string EditVersion => Get("EditVersion", "Display version");
     public static string SaveVersion => Get("SaveVersion", "Save version");

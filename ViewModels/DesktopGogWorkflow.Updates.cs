@@ -77,23 +77,29 @@ internal sealed partial class DesktopGogWorkflow
         if (!CanCheckGogUpdatesForItem(item))
             return;
 
-        string? status = null;
+        GogUpdateMetadata? check = null;
         var result = await CheckGogUpdatesForItemCoreAsync(
                 item,
                 force: true,
                 CancellationToken.None,
-                observeMetadata: metadata => status = metadata.Status)
+                observeMetadata: metadata => check = metadata)
             .ConfigureAwait(false);
 
         var hasAnyUpdate = await UiThreadHelper
             .InvokeAsync(() => GogMediaItemStateHelper.HasAnyUpdateAvailable(item))
             .ConfigureAwait(false);
 
-        await ShowInfoDialog(owner, GogUpdateCheckMessage(result, status, hasAnyUpdate), showCopyButton: false).ConfigureAwait(false);
+        await ShowInfoDialog(owner, GogUpdateCheckMessage(result, check?.Status, hasAnyUpdate, check?.EqualLegacyVersions), showCopyButton: false).ConfigureAwait(false);
     }
 
-    internal static string GogUpdateCheckMessage(GogUpdateResult result, string? status, bool hasAnyUpdate)
+    internal static string GogUpdateCheckMessage(GogUpdateResult result, string? status, bool hasAnyUpdate,
+        GogEqualLegacyVersions? equalLegacyVersions = null)
     {
+        if (result == GogUpdateResult.Unverified && status == "identity_legacy" && equalLegacyVersions is { } versions)
+            return hasAnyUpdate ? T("Gog.Update.CheckAvailable", "A GOG update is available.") :
+                string.Format(CultureInfo.CurrentCulture, T("Gog.Update.CheckLegacyEqualVersions",
+                    "No newer version found.\n\nInstalled version: {0}\nAvailable version: {1}\n\nChanges to the installer without a change in the version number cannot be detected for this older installation."),
+                    versions.Installed, versions.Available);
         var message = result switch
         {
             GogUpdateResult.UpdateAvailable =>

@@ -12,6 +12,8 @@ namespace Retromind.ViewModels;
 
 public sealed partial class GogArchiveInventoryViewModel : ViewModelBase, IDisposable
 {
+    public IAsyncRelayCommand? SearchUnrecordedFiles { get; internal set; }
+
     private readonly GogArchiveInventory _inventory;
     private readonly Func<DownloadSettings> _settings;
     private readonly LibraryHealthService? _libraryHealth;

@@ -14,6 +14,39 @@ public sealed class GogUpdateCheckServiceTests
         "42", GogInstallPlatform.Linux, "Game", "1.0", [new("", "z.bin", 20), new("", "A.sh", 10)]);
 
     [Theory]
+    [InlineData("1.0", "1.0", true, null, "en", true, true, true)]
+    [InlineData(" 1.0 ", "1.0", true, null, "en", true, true, true)]
+    [InlineData("1.0", "1.1", true, null, "en", true, true, false)]
+    [InlineData("", "1.0", true, null, "en", true, true, false)]
+    [InlineData("1.0", "", true, null, "en", true, true, false)]
+    [InlineData("1.0", "1.0", false, null, "en", true, true, false)]
+    [InlineData("1.0", "1.0", true, null, "", true, true, false)]
+    [InlineData("1.0", "1.0", true, "de", "en", true, true, false)]
+    [InlineData("1.0", "1.0", true, null, "en", false, true, false)]
+    [InlineData("1.0", "1.0", true, "en", "en", false, true, true)]
+    [InlineData("1.0", "1.0", true, "en", "en", false, false, false)]
+    public void F28I03_EqualLegacyMessageRequiresCompleteComparableVersions(string installed, string offered, bool complete,
+        string? installedLanguage, string language, bool onlyPlatform, bool uniqueLanguage, bool compares)
+    {
+        var package = Remote with
+        {
+            Version = offered, Language = language, OnlyPlatformOffer = onlyPlatform, UnambiguousLanguageOffer = uniqueLanguage,
+            Files = Remote.Files.Select(file => complete
+                ? file with { Checksum = new GogDownloadChecksum(file.Size, new string('A', 32)) } : file).ToArray()
+        };
+        var snapshot = Snapshot() with
+        {
+            InstalledVersion = installed, InstalledSignature = LegacySignature, VerifiedInstallerLanguage = installedLanguage
+        };
+        var (_, metadata) = GogUpdateCheckService.EvaluateOffer(snapshot, package, DateTimeOffset.UtcNow);
+        Assert.Equal(compares ? new GogEqualLegacyVersions("1.0", "1.0") : null, metadata.EqualLegacyVersions);
+        Assert.Null(GogUpdateCheckService.EvaluateOffer(snapshot with { Platform = GogInstallPlatform.Windows }, package,
+            DateTimeOffset.UtcNow).Metadata.EqualLegacyVersions);
+        Assert.Null(GogUpdateCheckService.EvaluateOffer(snapshot with { InstalledSignature = GogInstallerFingerprint.BuildSignature(package) },
+            package, DateTimeOffset.UtcNow).Metadata.EqualLegacyVersions);
+    }
+
+    [Theory]
     [InlineData(" 1.0 ", null, "Unverified", "identity_unverified", false)]
     [InlineData("0.9", null, "UpdateAvailable", "available", true)]
     [InlineData(null, LegacySignature, "Unverified", "identity_unverified", false)]

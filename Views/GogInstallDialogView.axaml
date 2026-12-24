@@ -11,13 +11,27 @@
         d:DesignHeight="320"
         Title="{Binding Title}"
         WindowStartupLocation="CenterOwner"
-        SizeToContent="WidthAndHeight"
+        SizeToContent="WidthAndHeight" MaxHeight="820"
         CanResize="False"
         CanMaximize="False"
         ShowInTaskbar="False">
 
+    <DockPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="20,8,20,20" DockPanel.Dock="Bottom">
+            <Button Content="{Binding InstallButtonText}"
+                    IsDefault="True"
+                    Command="{Binding ConfirmCommand}"
+                    CommandParameter="{Binding $parent[Window]}" />
+            <Button Content="{Binding CancelButtonText}"
+                    IsCancel="True"
+                    Command="{Binding CancelCommand}"
+                    CommandParameter="{Binding $parent[Window]}" />
+        </StackPanel>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="20" Spacing="10" MinWidth="520">
         <TextBlock Text="{Binding Message}" FontWeight="Bold" />
+
+        <ContentControl x:Name="ArchiveSetupHintHost" IsVisible="False" />
 
         <TextBlock Text="{Binding InstalledDlcReinstallNoticeText}"
                    IsVisible="{Binding ShowInstalledDlcReinstallNotice}"
@@ -142,15 +156,7 @@
                    IsVisible="{Binding HasValidationMessage}"
                    TextWrapping="Wrap" />
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
-            <Button Content="{Binding InstallButtonText}"
-                    IsDefault="True"
-                    Command="{Binding ConfirmCommand}"
-                    CommandParameter="{Binding $parent[Window]}" />
-            <Button Content="{Binding CancelButtonText}"
-                    IsCancel="True"
-                    Command="{Binding CancelCommand}"
-                    CommandParameter="{Binding $parent[Window]}" />
-        </StackPanel>
     </StackPanel>
+    </ScrollViewer>
+    </DockPanel>
 </Window>
