@@ -54,7 +54,7 @@ internal sealed partial class ItchArchiveStore
     {
         VerifyRoot(root, job.Itch!.Archive!.Target, settings);
         var games = OpenGeneration(root, "Games") ?? CreateChild(root, "Games");
-        var platform = receipt.Platform == "linux" ? "Linux" : "Windows";
+        var platform = ItchPlatform.Folder(receipt.Platform);
         using var rootHandle = new DirectoryHandle(root.Path, root.Entry);
         var reservedPaths = rootHandle.EnumerateNames().Where(name => name.StartsWith(".pending-", StringComparison.Ordinal) &&
             name.EndsWith(".json", StringComparison.Ordinal) && name.Length == 46 && Guid.TryParseExact(name[9..^5], "N", out _))

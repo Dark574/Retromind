@@ -26,7 +26,7 @@ internal sealed partial class DesktopDownloadWorkflow
     {
         var order = plan.Archive!;
         var platform = order.Update!.Variant.Platform;
-        var labels = new List<string> { order.Title, platform == "windows" ? "Windows" : "Linux" };
+        var labels = new List<string> { order.Title, ItchPlatform.Label(platform) };
         if (order.Offer.Architecture(platform) is { } architecture) labels.Add(architecture);
         if (order.Offer.Channel is { Length: > 0 } channel) labels.Add(channel);
         labels.Add(GameArchiveStrings.FormatItchOfferVersion(order.Offer.Version, plan.BuildId));

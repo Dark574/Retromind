@@ -11,7 +11,7 @@ internal sealed record ItchLaunchHint(string Path, string Flavor, long Size, boo
     internal bool IsSafe()
     {
         if (string.IsNullOrEmpty(Path) || Path.Length > 2048 || Path.IndexOfAny(['?', '#']) >= 0 || Size < 0 ||
-            Flavor is not ("linux" or "windows" or "script" or "shell"))
+            Flavor is not ("linux" or "windows" or "script" or "shell" or ItchPlatform.Browser))
             return false;
         try { return string.Join('/', ItchPackageExtractor.PathParts(Path)) == Path; }
         catch (ItchException) { return false; }

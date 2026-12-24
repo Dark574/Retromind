@@ -21,7 +21,10 @@ internal sealed record LocalArchiveSelection(LocalArchiveSelectionFile Entry, Lo
     LocalArchiveZipEntry[]? ZipEntries = null, string? ZipEntry = null);
 internal sealed record LocalArchiveImport(LocalArchiveSelection Selection, LocalArchiveSelectionFile[] Companions,
     Guid? Product, string? Title, LocalArchivePackageType Type, string Name, string? Version, string? Language,
-    bool ConfirmedParts, LocalArchiveGameLink? GameLink = null, string? OriginHint = null, string? TargetFolder = null);
+    bool ConfirmedParts, LocalArchiveGameLink? GameLink = null, string? OriginHint = null, string? TargetFolder = null)
+{
+    internal LocalArchiveMainChoice? MainChoice { get; init; }
+}
 internal sealed record LocalArchiveProgress(long Processed, long Total, string File);
 internal sealed record LocalArchiveImportResult(Guid Product, Guid Package, int FilesHashed, long BytesHashed, string[]? MovedGogPaths = null);
 
@@ -83,8 +86,19 @@ internal sealed partial class LocalArchiveStore
         var detected = request.Selection.ZipEntry != null ? (Array.Empty<LocalArchivePartCandidate>(), false) : FindCompanions(volume, entry, request.Selection.Platform, ct);
         ValidateParts(request, detected, paths);
         using var archive = OpenMetadata(volume, write: true)!;
-        if (groupAdditional) request = ResolveAdditionalGroup(archive, request);
+        request = ResolveImportGroup(archive, request, groupAdditional);
         return await RegisterAsync(volume, archive, request, progress, ct).ConfigureAwait(false);
+    }
+
+    private static LocalArchiveImport ResolveImportGroup(Metadata archive, LocalArchiveImport request, bool groupAdditional)
+    {
+        if (request.MainChoice is not { } choice)
+            return groupAdditional ? ResolveAdditionalGroup(archive, request) : request;
+        var target = LocalArchiveMainChoice.Resolve(archive.Manifest, request.GameLink, choice.PreferredGroup, choice.NewGroup);
+        if (request.Type != LocalArchivePackageType.MainGame || target.Conflict ||
+            target != (choice.Preview with { Archive = choice.Preview.Archive == Guid.Empty ? archive.Manifest.Archive : choice.Preview.Archive }))
+            throw new LocalArchiveException(LocalArchiveFailure.AssignmentChanged);
+        return request with { Product = target.Group, MainChoice = null };
     }
 
     // Resolve only the dialog's new additional packages under the existing

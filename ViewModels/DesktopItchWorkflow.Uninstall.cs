@@ -293,6 +293,7 @@ internal sealed partial class DesktopItchWorkflow
         fields.Remove(CustomFieldKeyHelper.StoreInstallationReceipt);
         fields.Remove(CustomFieldKeyHelper.StoreInstalledVersion);
         fields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
+        fields.Remove(CustomFieldKeyHelper.StoreItchBrowserLaunch);
         fields.Remove(CustomFieldKeyHelper.StoreItchDisplayVersion);
         fields.Remove(CustomFieldKeyHelper.StoreItchArchiveVersionGeneration);
         fields.Remove(CustomFieldKeyHelper.StoreItchVersionOverride);

@@ -14,6 +14,8 @@ using Retromind.Services.SteamAchievements;
 using Retromind.Services.Stores.Gog.Comet;
 using Retromind.Services.Stores.Gog.Playtime;
 
+using Retromind.Services.Stores.Itch;
+
 namespace Retromind.Services;
 
 /// <summary>
@@ -132,6 +134,9 @@ public sealed class LauncherService
             return LaunchResult.Failed("Retromind is closing.");
         if (ParentalControlHelper.IsPlaybackBlocked(_settings, item))
             return ParentalBlockResult();
+        if (ItchBrowserLaunch.IsExpected(item))
+            return await ItchBrowserLaunch.OpenAsync(item, AppPaths.DataRoot, SystemFileManagerLauncher.OpenLinuxPathAsync,
+                cancellationToken).ConfigureAwait(false);
 
         TaskCompletionSource? launchCompletion = null;
         if (_settings.EnableGogGalaxyIntegration && GogCometSessionService.IsEligible(item))
@@ -807,6 +812,7 @@ public sealed class LauncherService
 
     internal static bool IsDelegatedCommand(MediaItem item)
     {
+        if (ItchBrowserLaunch.IsExpected(item)) return true;
         var target = item.GetPrimaryLaunchPath();
         if (string.IsNullOrWhiteSpace(target))
             return false;

@@ -10,6 +10,61 @@ namespace Retromind.Tests.Services.Stores.Itch;
 public sealed class ItchLaunchTargetTests
 {
     [Fact]
+    public void F28J01_BrowserChoicesPreferAnIndexAndRespectExplicitActionsAndDocumentation()
+    {
+        using var root = new TemporaryDirectory();
+        root.CreateFile("Game/INDEX.HTML", "<!doctype html><html><script></script></html>");
+        root.CreateFile("Other/Play ä.htm", "<!doctype html><html><canvas></canvas></html>");
+        root.CreateFile("docs/index.html", "<html><script></script></html>");
+        root.CreateFile("Manual.html", "<html><script></script></html>");
+        root.CreateFile("Not.html", "Not HTML");
+        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(root.RootPath);
+        var options = ItchLaunchTarget.Find(directory, ItchPlatform.Browser);
+        Assert.Equal(["Game/INDEX.HTML", "Other/Play ä.htm"], options.Select(option => option.Path));
+        Assert.Null(ItchLaunchTarget.AutomaticChoice(options));
+
+        root.CreateFile(".itch.toml", """
+            [[actions]]
+            path = "Other/Play ä.htm"
+            platform = "html"
+            name = "play"
+            [[actions]]
+            path = "https://example.invalid"
+            platform = "html"
+            """);
+        options = ItchLaunchTarget.Find(directory, ItchPlatform.Browser);
+        Assert.Equal("Other/Play ä.htm", ItchLaunchTarget.AutomaticChoice(options)?.Path);
+    }
+
+    [Fact]
+    public void F28J01_NativeExecutableIsNotDisplacedByHtmlManualAndMixedGamesRequireAChoice()
+    {
+        using var root = new TemporaryDirectory();
+        Pe(root.GetPath("Game.exe"));
+        root.CreateFile("Manual.html", "<html><script></script></html>");
+        var directory = StoreDirectoryDeletionHelper.CaptureDirectory(root.RootPath);
+        var native = ItchLaunchTarget.AutomaticChoice(ItchLaunchTarget.Find(directory, "windows", includeBrowser: true));
+        Assert.Equal(ItchExecutableKind.Windows, native?.Kind);
+        root.CreateFile("Alternative.html", "<html><canvas></canvas></html>");
+        Assert.Null(ItchLaunchTarget.AutomaticChoice(ItchLaunchTarget.Find(directory, "windows", includeBrowser: true)));
+    }
+
+    [Theory]
+    [InlineData("html", false, true)]
+    [InlineData("default", true, true)]
+    [InlineData("documentation", true, false)]
+    [InlineData("default", false, false)]
+    public void F28J01_ProviderHtmlOffersRequireAppropriateMetadata(string type, bool browserGame, bool supported)
+    {
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(new { id = 42, storage = "hosted", filename = "game.zip", type }));
+        var upload = ItchUpload.Parse(json.RootElement, browserGame);
+        Assert.Equal(supported, upload.CanTransfer);
+        Assert.Equal(supported, upload.MatchesPlatform(ItchPlatform.Browser));
+        Assert.False(upload.Linux);
+        Assert.False(upload.Windows);
+    }
+
+    [Fact]
     public void DwarfFortressPrefersTheScriptThatSuppliesItsLibraryPath()
     {
         using var temp = new TemporaryDirectory();

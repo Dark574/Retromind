@@ -96,7 +96,7 @@ internal sealed record StoreInstallationReceipt(string Token, string Revision, s
         }
 
         var platform = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreInstallPlatform);
-        if (provider == StoreProviderBadgeHelper.ItchProviderId && platform is "linux" or "windows" && IsHash(version))
+        if (provider == StoreProviderBadgeHelper.ItchProviderId && platform != null && ItchPlatform.IsSupported(platform) && IsHash(version))
         {
             return new(item.Id, DownloadStore.Itch, gameId, version!, platform,
                 Receipt: new(token!, version!, Hash(path)));

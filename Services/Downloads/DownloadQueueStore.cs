@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using Retromind.Helpers;
 using Retromind.Services.Stores;
 using Retromind.Services.Stores.Gog;
+using Retromind.Services.Stores.Itch;
 
 namespace Retromind.Services.Downloads;
 
@@ -165,12 +166,12 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.GogArchiveRetry == GogArchiveRetryStatus.None || Enum.IsDefined(job.GogArchiveRetry) &&
             job is { Store: DownloadStore.Gog, State: DownloadState.Completed, GogArchivePendingAfterInstall: false }) &&
         Enum.IsDefined(job.Store) && Enum.IsDefined(job.Kind) && Enum.IsDefined(job.State) && Enum.IsDefined(job.Reason) &&
-        (job.Platform is null or "windows" or "linux") &&
+        (job.Platform is null or "windows" or "linux" || job.Store == DownloadStore.Itch && job.Platform == ItchPlatform.Browser) &&
         (job.StoreGameId == null || IsIdentifier(job.StoreGameId)) &&
         (!job.ItchCommitStarted || job is { Store: DownloadStore.Itch, Itch.Replacement: not null,
             State: not (DownloadState.Completed or DownloadState.Cancelled) }) &&
         (job.Store == DownloadStore.Itch
-            ? job is { Automatic: false, Platform: "linux" or "windows", Itch.IsValid: true,
+            ? ItchPlatform.IsSupported(job.Platform) && job is { Automatic: false, Itch.IsValid: true,
                 ArchiveDownload: null, ArchiveTarget: null, PayloadRevision: null, RepairRequested: false } &&
               job.Kind == (job.Itch.Archive?.Only == true ? DownloadKind.OfflineInstaller :
                   job.Itch.Replacement == null ? DownloadKind.Installation : DownloadKind.Update) &&

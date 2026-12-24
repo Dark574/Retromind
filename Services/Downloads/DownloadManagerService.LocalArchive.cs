@@ -9,8 +9,12 @@ namespace Retromind.Services.Downloads;
 public sealed partial class DownloadManagerService
 {
     internal bool IsLocalArchivePackageInUse(LocalArchivePackageKey key) =>
-        GetArchiveUse(new(DownloadStore.Local, key.Archive.ToString("N"), key.Product.ToString("N"),
-            key.Package.ToString("N"))) != ArchiveUse.None;
+        GetArchiveUse(LocalUsageKey(key)) != ArchiveUse.None;
+
+    internal IDisposable? ReserveLocalArchiveAssignment(LocalArchivePackageKey key) => ReserveRemoval(LocalUsageKey(key));
+
+    private static ArchivePackageKey LocalUsageKey(LocalArchivePackageKey key) =>
+        new(DownloadStore.Local, key.Archive.ToString("N"), key.Product.ToString("N"), key.Package.ToString("N"));
 
     internal bool EnqueueLocalArchive(Guid id, string item, string platform, LocalArchiveInstallPlan plan)
     {

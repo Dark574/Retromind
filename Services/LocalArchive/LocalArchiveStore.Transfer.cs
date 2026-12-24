@@ -245,7 +245,7 @@ internal sealed partial class LocalArchiveStore
         using var volume = OpenVolume(false)!;
         using var archive = OpenMetadata(volume, true, allowTransfer: true)!;
         if (ReadTransfer(archive) != null) throw new LocalArchiveException(LocalArchiveFailure.Busy);
-        if (groupAdditional) request = ResolveAdditionalGroup(archive, request);
+        request = ResolveImportGroup(archive, request, groupAdditional);
         if (request.Product is { } product && !archive.Index.Products.ContainsKey(product))
             throw new LocalArchiveException(LocalArchiveFailure.UnknownProduct);
         var files = request.Companions.Prepend(request.Selection.Entry).ToArray();

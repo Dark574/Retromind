@@ -12,6 +12,9 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Install downloadable itch.io HTML5 games from a download or the archive and open the installed page with Play in your default browser.
+- Resize all three columns in Library check and read the complete selected finding in the dialog.
+- Assign a local main-game installer to an existing library game when adding or editing it, or create a separate archive entry.
 - Archive ZIP files containing local installers, choose their entry point and install offline with the original archive and adjacent files intact.
 - Edit the file membership of an existing local installer package without deleting the original files. Change its game assignment and find related patches and expansions together.
 - Install selected local expansions and patches after the main game's successful installation, with a confirmed target, execution order and individual recovery status.

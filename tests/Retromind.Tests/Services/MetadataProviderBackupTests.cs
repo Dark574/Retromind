@@ -597,6 +597,17 @@ public sealed class MetadataProviderBackupTests
     {
         using var root = new TemporaryDirectory();
         var (store, original) = await AddLocal(root);
+        var catalog = (await store.CatalogAsync())!;
+        var group = catalog.Index.Products[original.Product];
+        var installer = Assert.Single(group.Packages);
+        var link = LocalArchiveGameLink.TryCreate(LocalArchiveGameKind.Library, null, "existing-library-game")!;
+        var edit = new LocalArchivePackageEdit(new(catalog.Manifest.Archive, group.Id, installer.Id), group,
+            installer, group.Id, group.Title, installer.Name, installer.Type, installer.Version, installer.Language)
+        {
+            GameLink = link,
+            MainChoice = new(null, false, LocalArchiveMainChoice.Resolve(catalog.Manifest, link, null, false, group, installer.Id))
+        };
+        await store.EditAsync(edit, _ => false);
         var service = new MetadataBackupService(root.RootPath);
         var backup = await service.CreateBackupAsync(Content(new()), MetadataBackupReason.Manual);
         var (_, newer) = await AddLocal(root, "Newer product", "Spielearchiv/Lokal/Newer/setup.run");
@@ -608,7 +619,9 @@ public sealed class MetadataProviderBackupTests
         var review = Assert.IsType<PreparedProviderRestore>(await service.PreviewProviderRestoreAsync(backup.FilePath,new(),false));
         Assert.Equal(1,await service.RestoreProviderMetadataAsync(review,new(),false));
         var restored=(await store.BrowseAsync())!;
-        Assert.Contains(restored.Products,product=>product.Id==original.Product);
+        var restoredPackage = Assert.Single(Assert.Single(restored.Products, product => product.Id == original.Product).Packages);
+        Assert.Equal(installer.Id, restoredPackage.Id);
+        Assert.Equal(link, restoredPackage.GameLink);
         Assert.Contains(restored.Products,product=>product.Id==newer.Product);
         Assert.Equal(2,restored.Products.Length);
     }

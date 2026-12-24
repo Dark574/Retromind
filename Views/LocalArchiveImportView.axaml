@@ -91,8 +91,10 @@
                         <TextBlock Text="{Binding ContextSuggestionLabel}" Opacity="0.8" TextWrapping="Wrap" IsVisible="{Binding HasContextSuggestion}" />
                         <WrapPanel ItemSpacing="8" LineSpacing="4">
                             <Button Content="{Binding ChooseGameLabel}" Command="{Binding ChooseGame}" />
+                            <Button Content="{Binding NewMainGameLabel}" Command="{Binding NewMainGame}" IsVisible="{Binding IsMainGame}" />
                             <Button Content="{Binding ClearGameLabel}" Command="{Binding ClearGame}" IsVisible="{Binding HasGameLink}" />
                         </WrapPanel>
+                        <TextBlock Text="{Binding MainChoiceText}" TextWrapping="Wrap" />
                     </StackPanel>
                     <CheckBox IsChecked="{Binding ShowVariantName}" IsVisible="{Binding IsMainGame}">
                         <TextBlock Text="{Binding VariantNameLabel}" TextWrapping="Wrap" />

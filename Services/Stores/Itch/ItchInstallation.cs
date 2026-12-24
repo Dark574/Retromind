@@ -150,7 +150,7 @@ internal sealed partial class ItchInstallation(string dataRoot, DownloadJob job)
         var candidate = extracted.Directory;
         if (!ItchLaunchTarget.IsSafe(launch, candidate, job.Platform!))
             throw new ItchException(ItchFailure.InvalidPackage);
-        if (job.Platform == "linux" && extracted.Originals.TryGetValue(launch.Path, out var original))
+        if (!launch.Browser && job.Platform == "linux" && extracted.Originals.TryGetValue(launch.Path, out var original))
         {
             var executable = Path.Combine(candidate.Path, launch.Path);
             var directory = StoreDirectoryDeletionHelper.CaptureDirectory(Path.GetDirectoryName(executable)!);

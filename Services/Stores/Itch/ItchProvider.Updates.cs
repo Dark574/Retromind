@@ -89,10 +89,10 @@ internal sealed partial class ItchProvider
         Dictionary<ItchUpdateTarget, ItchUpdateResult> results, CancellationToken ct)
     {
         var reply = await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, ct).ConfigureAwait(false);
-        var uploads = ParseFreshUploads(reply, gameId).ToLookup(upload => upload.Id);
+        var uploads = ParseFreshUploads(reply, gameId, entries.Any(entry => entry.Receipt.Platform == ItchPlatform.Browser)).ToLookup(upload => upload.Id);
         var probes = new Dictionary<long, (ItchPackageTransfer.PartialIdentity? Identity, ItchFailure? Failure)>();
         var historical = new Dictionary<(long Upload, long Build), long?>();
-        (bool Accessible, bool Bundle, long? Key, Uri? Page)? access = null;
+        PackageAccess? access = null;
         string? credential = null;
         foreach (var (target, receipt) in entries)
         {

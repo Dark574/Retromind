@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Retromind.ViewModels"
+        xmlns:primitives="using:Avalonia.Controls.Primitives"
         x:Class="Retromind.Views.LibraryHealthView"
         x:DataType="vm:LibraryHealthViewModel"
         Title="{Binding Title}"
@@ -8,10 +9,11 @@
         Height="680"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
-        CanResize="False"
+        MinWidth="550" MinHeight="460"
+        CanResize="True"
         CanMaximize="False">
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="20" RowSpacing="12">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto" Margin="16" RowSpacing="12">
         <StackPanel Grid.Row="0" Spacing="3">
             <TextBlock Text="{Binding Title}" FontSize="23" FontWeight="SemiBold" />
             <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Opacity="0.7" />
@@ -47,7 +49,7 @@
             </Border>
         </Grid>
 
-        <Grid Grid.Row="2" ColumnDefinitions="260,*,Auto,Auto" ColumnSpacing="8">
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <ComboBox Grid.Column="0"
                       ItemsSource="{Binding FilterOptions}"
                       SelectedItem="{Binding SelectedFilter}">
@@ -57,8 +59,8 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <Button Grid.Column="2" Content="{Binding ScanText}" Command="{Binding ScanCommand}" />
-            <Button Grid.Column="3" Content="{Binding CancelText}" Command="{Binding CancelCommand}" />
+            <Button Grid.Column="1" Content="{Binding ScanText}" Command="{Binding ScanCommand}" />
+            <Button Grid.Column="2" Content="{Binding CancelText}" Command="{Binding CancelCommand}" />
         </Grid>
 
         <ProgressBar Grid.Row="3"
@@ -67,25 +69,70 @@
                      IsVisible="{Binding IsScanning}" />
 
         <Border Grid.Row="4" BorderBrush="Gray" BorderThickness="1" CornerRadius="5">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Disabled">
-                <Grid MinWidth="980" RowDefinitions="Auto,*">
-                    <Grid Grid.Row="0" ColumnDefinitions="260,180,Auto" ColumnSpacing="10" Margin="10,7" Background="#18000000">
-                        <TextBlock Grid.Column="0" Text="{Binding TypeHeader}" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="1" Text="{Binding OwnerHeader}" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="2" Text="{Binding LocationHeader}" FontWeight="SemiBold" />
+            <ScrollViewer x:Name="FindingsScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <Grid MinWidth="{Binding TableWidth}" RowDefinitions="Auto,*">
+                    <Grid x:Name="FindingsHeader" Grid.Row="0" Background="#18000000">
+                        <Grid.Styles>
+                            <Style Selector="Thumb.columnGrip">
+                                <Setter Property="Width" Value="10" />
+                                <Setter Property="HorizontalAlignment" Value="Right" />
+                                <Setter Property="Cursor" Value="SizeWestEast" />
+                                <Setter Property="Focusable" Value="True" />
+                                <Setter Property="Template">
+                                    <ControlTemplate>
+                                        <Border Background="Transparent">
+                                            <Border Classes="gripLine" Width="2" Background="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter>
+                            </Style>
+                            <Style Selector="Thumb.columnGrip:pointerover /template/ Border.gripLine, Thumb.columnGrip:focus-visible /template/ Border.gripLine">
+                                <Setter Property="Background" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+                            </Style>
+                        </Grid.Styles>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding TypeWidth}" />
+                            <ColumnDefinition Width="{Binding OwnerWidth}" />
+                            <ColumnDefinition Width="{Binding LocationWidth}" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding TypeHeader}" Margin="8,7,10,7" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Text="{Binding OwnerHeader}" Margin="8,7,10,7" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Text="{Binding LocationHeader}" Margin="8,7,10,7" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <primitives:Thumb Classes="columnGrip" AutomationProperties.Name="{Binding TypeHeader}" />
+                        <primitives:Thumb Grid.Column="1" Classes="columnGrip" AutomationProperties.Name="{Binding OwnerHeader}" />
+                        <primitives:Thumb Grid.Column="2" Classes="columnGrip" AutomationProperties.Name="{Binding LocationHeader}" />
                     </Grid>
                     <Grid Grid.Row="1">
-                        <ListBox ItemsSource="{Binding VisibleIssues}" Background="Transparent">
+                        <ListBox x:Name="FindingList" ItemsSource="{Binding VisibleIssues}" SelectedItem="{Binding SelectedIssue}"
+                                 Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ListBox.Styles>
                             <ListBox.ItemsPanel>
                                 <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
                             </ListBox.ItemsPanel>
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:LibraryHealthIssueRow">
-                                    <Grid ColumnDefinitions="260,180,Auto" ColumnSpacing="10" Margin="5,2" ToolTip.Tip="{Binding LocationText}">
-                                        <TextBlock Grid.Column="0" Text="{Binding TypeText}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1" Text="{Binding OwnerText}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="2" Text="{Binding LocationText}" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="{Binding $parent[ListBox].((vm:LibraryHealthViewModel)DataContext).TypeWidth}" />
+                                            <ColumnDefinition Width="{Binding $parent[ListBox].((vm:LibraryHealthViewModel)DataContext).OwnerWidth}" />
+                                            <ColumnDefinition Width="{Binding $parent[ListBox].((vm:LibraryHealthViewModel)DataContext).LocationWidth}" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding TypeText}" Margin="8,3,10,3" TextTrimming="CharacterEllipsis">
+                                            <ToolTip.Tip><TextBlock Text="{Binding TypeText}" MaxWidth="420" TextWrapping="Wrap" /></ToolTip.Tip>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="1" Text="{Binding OwnerText}" Margin="8,3,10,3" TextTrimming="CharacterEllipsis">
+                                            <ToolTip.Tip><TextBlock Text="{Binding OwnerText}" MaxWidth="420" TextWrapping="Wrap" /></ToolTip.Tip>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="2" Text="{Binding LocationText}" Margin="8,3,10,3" TextTrimming="CharacterEllipsis">
+                                            <ToolTip.Tip><ScrollViewer MaxHeight="240" MaxWidth="420"><TextBlock Text="{Binding LocationText}" TextWrapping="Wrap" /></ScrollViewer></ToolTip.Tip>
+                                        </TextBlock>
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -100,13 +147,18 @@
             </ScrollViewer>
         </Border>
 
-        <StackPanel Grid.Row="5" Spacing="4">
+        <TextBox x:Name="FullFinding" Grid.Row="5" IsVisible="{Binding HasSelectedIssue}"
+                 Text="{Binding SelectedIssue.FullText, Mode=OneWay}" AutomationProperties.Name="{Binding FindingDetailsText}"
+                 IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="108"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+
+        <StackPanel Grid.Row="6" Spacing="4">
             <TextBlock Text="{Binding StatusText}" IsVisible="{Binding HasStatusText}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding ArchiveStatusText}" IsVisible="{Binding HasArchiveStatus}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding ScopeHint}" TextWrapping="Wrap" FontSize="11" Opacity="0.6" />
         </StackPanel>
 
-        <Grid Grid.Row="6" ColumnDefinitions="Auto,*,Auto">
+        <Grid Grid.Row="7" ColumnDefinitions="Auto,*,Auto">
             <Button Grid.Column="0" Content="{Binding CopyReportText}" Command="{Binding CopyReportCommand}" />
             <Button Grid.Column="1" Content="{Binding OpenArchiveText}" Command="{Binding OpenArchiveCommand}"
                     IsVisible="{Binding CanOpenArchive}" HorizontalAlignment="Left" Margin="8,0,0,0" />

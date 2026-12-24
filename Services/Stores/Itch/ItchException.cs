@@ -40,7 +40,8 @@ internal enum ItchFailure
     ArchiveBusy,
     ExternalUnsupportedArchive,
     ArchiveAssociationConflict,
-    ArchiveCapacity
+    ArchiveCapacity,
+    NoStartTarget
 }
 
 // RPC errors, URLs and HTTP response bodies can contain credentials. Keep this boundary opaque.

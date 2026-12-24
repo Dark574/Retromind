@@ -55,9 +55,11 @@ public partial class MainWindowViewModel
                     .Select(pair => new ItchChoiceDialog.Choice<MediaItem?>(pair.item,
                         string.Format(Get("ArchiveExisting", "Use {0} · {1}"), pair.item.Title, pair.category.Name) +
                         Environment.NewLine + pair.path)));
+                var linked = source.GameLink is { Key.Kind: LocalArchiveGameKind.Library } association
+                    ? choices.Where(choice => choice.Value?.Id == association.Key.Id).Take(2).ToArray() : [];
                 var chosen = await ItchChoiceDialog.ChooseAsync(owner,
                     string.Format(Get("ArchiveChooseTarget", "Installation target for {0}"), source.Title), choices,
-                    Get("ArchiveContinue", "Continue"));
+                    Get("ArchiveContinue", "Continue"), linked.Length == 1 ? linked[0] : null);
                 if (chosen == null)
                     return;
                 existing = chosen.Value;

@@ -12,6 +12,7 @@ internal sealed partial class ItchProvider
     private readonly object _downloadsGate = new();
     private CancellationTokenSource? _activeDownload;
     private int _signingOut;
+    private readonly record struct PackageAccess(bool Accessible, bool Bundle, long? Key, Uri? Page, bool Browser);
 
     internal Task<ItchPackageList> GetPackagesAsync(long gameId, CancellationToken ct, ItchInstallReceipt? replacement = null) =>
         RunAsync(async (workspace, token) =>
@@ -19,19 +20,19 @@ internal sealed partial class ItchProvider
             if (!workspace.HasSession())
                 throw new ItchException(ItchFailure.SignedOut);
             long accountId;
-            (bool Accessible, bool Bundle, long? Key, Uri? Page) access;
+            PackageAccess access;
             ItchUpload[] uploads;
             await using (var butler = await StartAsync(workspace, token).ConfigureAwait(false))
             {
                 accountId = await RequireOnlineAccountAsync(butler, token).ConfigureAwait(false);
                 access = await ReadPackageAccessAsync(butler, gameId, accountId, token).ConfigureAwait(false);
-                uploads = access.Accessible ? await ReadUploadsAsync(butler, gameId, token).ConfigureAwait(false) : [];
+                uploads = access.Accessible ? await ReadUploadsAsync(butler, gameId, access.Browser, token).ConfigureAwait(false) : [];
             }
 
             var historyUnavailable = false;
             if (replacement != null)
             {
-                uploads = uploads.Where(upload => (replacement.Platform == "linux" ? upload.Linux : upload.Windows) &&
+                uploads = uploads.Where(upload => upload.MatchesPlatform(replacement.Platform) &&
                     (replacement.Build == null ? upload.BuildId == null && upload.Storage is "hosted" or "external" :
                         upload.Id == replacement.Upload && upload.Storage == "build" &&
                         (replacement.InstalledUpload?.Channel == null || replacement.InstalledUpload.Channel == upload.ChannelName)))
@@ -136,10 +137,10 @@ internal sealed partial class ItchProvider
                         throw new ItchException(ItchFailure.DownloadDenied);
                     downloadKey = access.Key;
                     var uploads = plan.Archive?.Update != null
-                        ? ParseFreshUploads(await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, transferToken).ConfigureAwait(false), gameId)
-                        : await ReadUploadsAsync(butler, gameId, transferToken).ConfigureAwait(false);
+                        ? ParseFreshUploads(await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, transferToken).ConfigureAwait(false), gameId, access.Browser)
+                        : await ReadUploadsAsync(butler, gameId, access.Browser, transferToken).ConfigureAwait(false);
                     selectedUpload = uploads.SingleOrDefault(upload => upload.Id == plan.UploadId &&
-                        (platform == "linux" ? upload.Linux : upload.Windows))
+                        upload.MatchesPlatform(platform))
                         ?? throw new ItchException(ItchFailure.DownloadDenied);
                 }
 
@@ -222,7 +223,7 @@ internal sealed partial class ItchProvider
         return long.Parse(account.Profile.AccountId, CultureInfo.InvariantCulture);
     }
 
-    private static async Task<(bool Accessible, bool Bundle, long? Key, Uri? Page)> ReadPackageAccessAsync(
+    private static async Task<PackageAccess> ReadPackageAccessAsync(
         IItchButler butler, long gameId, long profileId, CancellationToken ct, bool requireFresh = false)
     {
         var ownership = await butler.CallAsync(ItchRpcMethod.Ownership, new { gameId, profileId }, ct).ConfigureAwait(false);
@@ -235,12 +236,13 @@ internal sealed partial class ItchProvider
         var page = Uri.TryCreate(ItchJson.Text(game, "url"), UriKind.Absolute, out var url) && url.Scheme == "https" &&
                    (url.Host == "itch.io" || url.Host.EndsWith(".itch.io", StringComparison.OrdinalIgnoreCase)) &&
                    string.IsNullOrEmpty(url.UserInfo) ? url : null;
-        var supported = ItchJson.Number(game, "id") == gameId && ItchJson.Text(game, "type") == "default";
+        var type = ItchJson.Text(game, "type");
+        var supported = ItchJson.Number(game, "id") == gameId && type is "default" or "html";
         var free = ItchJson.Number(game, "minPrice") == 0 && ItchJson.Text(game, "publishedAt") != null;
-        return (!bundle && supported && (key > 0 || free), bundle, key > 0 ? key : null, page);
+        return new(!bundle && supported && (key > 0 || free), bundle, key > 0 ? key : null, page, type == "html");
     }
 
-    private static async Task<ItchUpload[]> ReadUploadsAsync(IItchButler butler, long gameId, CancellationToken ct) =>
+    private static async Task<ItchUpload[]> ReadUploadsAsync(IItchButler butler, long gameId, bool browser, CancellationToken ct) =>
         ItchJson.Items(await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, ct).ConfigureAwait(false), "uploads")
-            .Select(ItchUpload.Parse).Where(upload => upload.Id > 0).DistinctBy(upload => upload.Id).ToArray();
+            .Select(item => ItchUpload.Parse(item, browser)).Where(upload => upload.Id > 0).DistinctBy(upload => upload.Id).ToArray();
 }

@@ -3,15 +3,17 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading;
 using Retromind.Helpers;
 
 namespace Retromind.Services.Stores.Itch;
 
-internal enum ItchExecutableKind { Unknown, Elf, Windows, Script }
+internal enum ItchExecutableKind { Unknown, Elf, Windows, Script, Html }
 
-internal sealed record ItchLaunchTarget(string Path, string Directory, string[] Arguments)
+internal sealed record ItchLaunchTarget(string Path, string Directory, string[] Arguments,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Browser = false)
 {
     [JsonIgnore] internal ItchExecutableKind Kind { get; init; }
     [JsonIgnore] internal bool Executable { get; init; }
@@ -23,10 +25,19 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
     [JsonIgnore] internal string? Wraps { get; init; }
 
     internal static IReadOnlyList<ItchLaunchTarget> Find(StoreDirectoryDeletionHelper.DirectoryIdentity root, string platform,
-        IReadOnlyList<ItchLaunchHint>? hints = null, CancellationToken cancellationToken = default)
+        IReadOnlyList<ItchLaunchHint>? hints = null, CancellationToken cancellationToken = default, bool includeBrowser = false)
     {
         root.Verify();
+        var browserOnly = platform == ItchPlatform.Browser;
         var (actions, restricted) = ItchLaunchManifest.Read(root, platform);
+        if (includeBrowser && !browserOnly)
+        {
+            var browser = ItchLaunchManifest.Read(root, ItchPlatform.Browser);
+            restricted.UnionWith(browser.Restricted.Where(IsHtmlPath));
+            actions = [..actions, ..browser.Actions.Where(action => IsHtmlPath(action.Path) &&
+                !actions.Any(existing => existing.Path == action.Path))];
+        }
+        actions = actions.Where(action => !restricted.Contains(action.Path)).ToArray();
         var declared = actions.Select(Inspect).Where(target => target != null).OfType<ItchLaunchTarget>().ToArray();
         var declaredPaths = declared.Select(target => target.Path).ToHashSet(StringComparer.Ordinal);
         var scanned = System.IO.Directory.EnumerateFiles(root.Path, "*", new EnumerationOptions
@@ -37,7 +48,8 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
             })
             .Select(path => System.IO.Path.GetRelativePath(root.Path, path))
             .Where(path => !path.StartsWith('.') && !restricted.Contains(path) && !declaredPaths.Contains(path))
-            .Where(path => platform != "windows" || path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            .Where(path => IsHtmlPath(path) ? browserOnly || includeBrowser :
+                !browserOnly && (platform != "windows" || path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
             .Select(path => new ItchLaunchTarget(path, System.IO.Path.GetDirectoryName(path) ?? "", []))
             .Select(Inspect).OfType<ItchLaunchTarget>();
         var candidates = declared.Concat(scanned).ToArray();
@@ -70,13 +82,17 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
             .ThenBy(target => wrappedPrograms.Contains(target.Path))
             .ThenByDescending(target => target.InProviderAnalysis)
             .ThenBy(target => target.Kind == ItchExecutableKind.Script)
+            .ThenByDescending(target => target.Browser && IsIndex(target.Path))
             .ThenBy(target => Depth(target.Path))
             .ThenBy(target => target.Path, StringComparer.OrdinalIgnoreCase).ToArray();
 
         ItchLaunchTarget? Inspect(ItchLaunchTarget target)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var kind = InspectFile(target, root, platform, out var size, out var executable);
+            var html = IsHtmlPath(target.Path);
+            if (html && (!includeBrowser && !browserOnly || IsDocumentation(target.Path, target.ActionName)))
+                return null;
+            var kind = InspectFile(target with { Browser = html }, root, platform, out var size, out var executable, scanBrowser: true);
             if (kind == ItchExecutableKind.Unknown)
                 return null;
             var blocked = IsExcluded(target.Path);
@@ -84,10 +100,11 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
             var hint = hints?.FirstOrDefault(candidate => candidate.Path == target.Path && (candidate.Size <= 0 || candidate.Size == size) &&
                 (kind == ItchExecutableKind.Elf && candidate.Flavor == "linux" ||
                  kind == ItchExecutableKind.Windows && candidate.Flavor == "windows" ||
-                 kind == ItchExecutableKind.Script && candidate.Flavor is "script" or "shell"));
+                 kind == ItchExecutableKind.Script && candidate.Flavor is "script" or "shell" ||
+                 kind == ItchExecutableKind.Html && candidate.Flavor == ItchPlatform.Browser));
             return target with
             {
-                Kind = kind, Executable = executable, Blocked = blocked, InProviderAnalysis = hint != null,
+                Kind = kind, Browser = html, Executable = executable, Blocked = blocked, InProviderAnalysis = hint != null,
                 Helper = blocked || hint?.Helper == true || IsHelper(target.Path, target.ActionName)
             };
         }
@@ -102,6 +119,39 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
         var wrapped = playable.Where(target => target.Wraps != null).Select(target => target.Wraps).ToHashSet(StringComparer.Ordinal);
         playable = playable.Where(target => !wrapped.Contains(target.Path)).Take(2).ToArray();
         return playable.Length == 1 ? playable[0] : null;
+    }
+
+    private static bool IsHtmlPath(string path) =>
+        System.IO.Path.GetExtension(path).Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+        System.IO.Path.GetExtension(path).Equals(".htm", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsIndex(string path) =>
+        System.IO.Path.GetFileNameWithoutExtension(path).Equals("index", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsDocumentation(string path, string? action)
+    {
+        if (action is "manual" or "help" or "license" or "documentation" or "forums") return true;
+        var parts = path.ToLowerInvariant().Split('/');
+        return parts.SkipLast(1).Any(part => part is "doc" or "docs" or "documentation" or "help" or "manual" or "licenses") ||
+            parts[^1].Split('-', '_', '.', ' ')[0] is "readme" or "manual" or "help" or "license" or "licence" or "changelog" or "credits";
+    }
+
+    private static bool LooksPlayableHtml(Stream file, bool declared)
+    {
+        const int inspectionBytes = 32 * 1024;
+        var buffer = new byte[inspectionBytes];
+        var text = Encoding.UTF8.GetString(buffer, 0, file.ReadAtLeast(buffer, inspectionBytes, throwOnEndOfStream: false));
+        if (!(text.Contains("<!doctype html", StringComparison.OrdinalIgnoreCase) ||
+              text.Contains("<html", StringComparison.OrdinalIgnoreCase) || text.TrimStart('\ufeff', ' ', '\r', '\n', '\t').StartsWith("<script", StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (declared || IsInteractive(text)) return true;
+        if (!file.CanSeek || file.Length <= inspectionBytes) return false;
+        file.Position = Math.Max(inspectionBytes, file.Length - inspectionBytes);
+        return IsInteractive(Encoding.UTF8.GetString(buffer, 0,
+            file.ReadAtLeast(buffer, inspectionBytes, throwOnEndOfStream: false)));
+
+        static bool IsInteractive(string html) => html.Contains("<script", StringComparison.OrdinalIgnoreCase) ||
+            html.Contains("<canvas", StringComparison.OrdinalIgnoreCase);
     }
 
     private static int Depth(string path) => path.Count(character => character == '/');
@@ -124,10 +174,12 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
     }
 
     internal static bool IsSafe(ItchLaunchTarget target, StoreDirectoryDeletionHelper.DirectoryIdentity root, string platform) =>
-        !string.IsNullOrEmpty(target.Path) && !IsExcluded(target.Path) && InspectFile(target, root, platform, out _, out _) != ItchExecutableKind.Unknown;
+        !string.IsNullOrEmpty(target.Path) && !IsExcluded(target.Path) &&
+        (!target.Browser || !IsDocumentation(target.Path, null)) &&
+        InspectFile(target, root, platform, out _, out _) != ItchExecutableKind.Unknown;
 
     internal static ItchExecutableKind InspectFile(ItchLaunchTarget target, StoreDirectoryDeletionHelper.DirectoryIdentity root,
-        string platform, out long size, out bool executableMode, bool requireExeExtension = true)
+        string platform, out long size, out bool executableMode, bool requireExeExtension = true, bool scanBrowser = false)
     {
         size = 0;
         executableMode = false;
@@ -154,6 +206,9 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
                 return ItchExecutableKind.Unknown;
             using var file = LinuxFileSystemHelper.OpenRegularFile(executable, FileMode.Open, FileAccess.Read, identity);
             size = file.Length;
+            if (target.Browser)
+                return target.Arguments.Length == 0 && IsHtmlPath(target.Path) && LooksPlayableHtml(file, target.Declared || !scanBrowser)
+                    ? ItchExecutableKind.Html : ItchExecutableKind.Unknown;
             if (platform == "linux")
                 executableMode = (File.GetUnixFileMode(file.SafeFileHandle) &
                     (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;

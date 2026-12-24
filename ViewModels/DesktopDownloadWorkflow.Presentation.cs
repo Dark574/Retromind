@@ -192,10 +192,23 @@ internal sealed partial class DesktopDownloadWorkflow
         model.ConfigureGameLinks(() => LocalArchiveGameChoices.Library(workspace.GetRootItems(), workspace.Settings));
         model.ConfigureLocalArchive(CreateLocalArchiveStore, async (catalog, edit) =>
             (await new LocalArchiveImportView().OpenAsync(dialog, CreateLocalArchiveStore(), dialog.LaunchArchiveFolderAsync,
-                edit, catalog, manager.IsLocalArchivePackageInUse, model.GameLinkChoices)).SavedEdit,
+                edit with { LibraryReference = HasLocalArchiveLibraryReference, ReserveAssignment = manager.ReserveLocalArchiveAssignment },
+                catalog, manager.IsLocalArchivePackageInUse, model.GameLinkChoices)).SavedEdit,
             InstallOfflinePackage is { } offline ? (store, key) => offline(dialog, store, key) : null,
             message => DesktopDialogs.ShowInfoAsync(dialog, message, showCopyButton: false),
             InstallOfflineAdditional is { } additional ? (store, key) => additional(dialog, store, key) : null);
+        bool HasLocalArchiveLibraryReference(LocalArchivePackageKey key)
+        {
+            var product = LocalArchiveInstallPlan.ProductKey(key.Product);
+            var package = key.Package.ToString("N");
+            return UiThreadHelper.InvokeAsync(() => HasReference(workspace.GetRootItems())).GetAwaiter().GetResult();
+
+            bool HasReference(IEnumerable<MediaNode> nodes) => nodes.Any(node =>
+                node.Items.Any(item =>
+                    item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveProduct) == product &&
+                    (item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchivePackage) is not { Length: > 0 } id || id == package)) ||
+                HasReference(node.Children));
+        }
         ApplyLocalCheck(model, showLocalCheck);
         model.ConfigureArchiveUpdates(StartArchiveUpdates, () => _archiveUpdateCancellation?.Cancel());
         model.ItchArchiveChanged = OnItchArchiveChanged;

@@ -149,9 +149,11 @@ Klicke beim Download auf „Pausieren“ und später auf „Fortsetzen“. Mit �
 
 Unter „Einstellungen“ → „Download-Manager“ stellst du das tägliche Zeitfenster und „Automatische Spiele-Updates“ ein. Retromind muss zur eingestellten Zeit laufen. „Jetzt starten“ übergeht das Zeitfenster für den gewählten Auftrag. Das Limit in MB/s gilt für GOG und unterstützte itch.io-Downloads. 0 bedeutet unbegrenzt. Epic bietet kein verlässliches Limit.
 
-GOG bereitet einen Installer vor. Wenn „Installieren“ erscheint, liegt das Paket bereit und das Spiel ist noch nicht aktualisiert. Du kannst einen vorbereiteten GOG-Installer auch bei pausierter Warteschlange bewusst starten. itch.io kann ein Paket zuvor herunterladen. Ob die Installation danach automatisch weitergeht, hängt vom Auftrag und der gewählten Einstellung ab. Bleibt die Auswahl des Startprogramms offen, setze den Auftrag auf dem Desktop fort. Epic schreibt über Legendary bereits beim Herunterladen in den Spieleordner. In „Nur herunterladen“ wartet ein Epic-Update deshalb auf deine Freigabe. Setze vor einem Epic-Update oder einer Reparatur die Warteschlange fort.
+GOG bereitet einen Installer vor. Wenn „Installieren“ erscheint, liegt das Paket bereit und das Spiel ist noch nicht aktualisiert. Du kannst einen vorbereiteten GOG-Installer auch bei pausierter Warteschlange bewusst starten. itch.io kann ein Paket zuvor herunterladen. Ob die Installation danach automatisch weitergeht, hängt vom Auftrag und der gewählten Einstellung ab. Bleibt die Auswahl des Startziels offen, setze den Auftrag auf dem Desktop fort. Epic schreibt über Legendary bereits beim Herunterladen in den Spieleordner. In „Nur herunterladen“ wartet ein Epic-Update deshalb auf deine Freigabe. Setze vor einem Epic-Update oder einer Reparatur die Warteschlange fort.
 
-Zum Ausschalten entferne unter „Einstellungen“ → „Download-Manager“ das Häkchen bei „Download-Manager aktivieren“ und speichere. Solange Aufträge offen sind, erreichst du sie weiter über „Download-Manager“ in der Titelleiste.</value></data>
+Zum Ausschalten entferne unter „Einstellungen“ → „Download-Manager“ das Häkchen bei „Download-Manager aktivieren“ und speichere. Solange Aufträge offen sind, erreichst du sie weiter über „Download-Manager“ in der Titelleiste.
+
+Reine Browserprojekte ohne Paket öffnest du über „Auf itch.io öffnen“. Für ein herunterladbares Browserspiel wählst du „HTML5 (Browser)“. Bei einem manuellen Download wähle anschließend die heruntergeladene Datei aus. Retromind installiert das ganze Paket. Wenn mehrere Startdateien passen, wähle die Seite mit dem relativen Pfad aus. Erst mit „Spielen“ öffnest du die installierte Seite im Standardbrowser. Spiele, die einen Webserver brauchen, kannst du so nicht starten. Manche Spiele speichern im Browser. Nutze möglichst denselben Browser und Ablageort. Retromind übernimmt diese Spielstände nicht.</value></data>
     <data name="Help.Workflow.Archive.Title" xml:space="preserve"><value>Spielearchiv</value></data>
     <data name="Help.Workflow.Archive.Description" xml:space="preserve"><value>Registriere Installer und installiere Spiele später offline.</value></data>
     <data name="Help.Workflow.Archive.Details" xml:space="preserve"><value>Für den ersten Start aktiviere unter „Einstellungen“ → „Download-Manager“ die Option „Spielearchiv aktivieren“. Öffne den Reiter „Spielearchiv“, wähle den Ordner, klicke auf „Archivziel bestätigen“ und speichere. Öffne danach „Spielearchiv“ in der Titelleiste.
@@ -168,7 +170,9 @@ Ein relativer Archivpfad bleibt bei einer tragbaren Einrichtung am Retromind-Dat
 
 Lege manuell geladene itch.io-Pakete unter „itch.io“ ab. Wähle „Vorhandene itch.io-Pakete importieren“ und bestätige die vorgeschlagenen oder manuellen Angaben. Ein im Archiv registriertes Paket kann an seinem Ort bleiben. Wenn du eine externe Datei hineinkopierst, bleibt das Original an seinem bisherigen Ort.
 
-Du hast ein Spiel als ZIP-Datei heruntergeladen? Öffne „Hinzufügen …“ → „Lokalen Installer hinzufügen …“, nachdem du die ZIP nach „Lokal“ kopiert hast. Wähle die ZIP direkt aus. Du musst sie vorher nicht entpacken. Falls es mehrere Startdateien im ZIP gibt, wähle diejenige, die den Installer startet. Bei mehrteiligen Installern müssen die passenden BIN-Dateien dabei sein. Über „Bearbeiten …“ kannst du später Begleitdateien hinzufügen oder abwählen. Beim Abwählen bleiben die Dateien auf dem Datenträger. Ein ausdrücklich bestätigter Transfer aus einem anderen Archiv kann Dateien verschieben. Lies vor dem Speichern die angezeigte Auswahl.</value></data>
+Du hast ein Spiel als ZIP-Datei heruntergeladen? Öffne „Hinzufügen …“ → „Lokalen Installer hinzufügen …“, nachdem du die ZIP nach „Lokal“ kopiert hast. Wähle die ZIP direkt aus. Du musst sie vorher nicht entpacken. Falls es mehrere Startdateien im ZIP gibt, wähle diejenige, die den Installer startet. Bei mehrteiligen Installern müssen die passenden BIN-Dateien dabei sein. Über „Bearbeiten …“ kannst du später Begleitdateien hinzufügen oder abwählen. Beim Abwählen bleiben die Dateien auf dem Datenträger. Ein ausdrücklich bestätigter Transfer aus einem anderen Archiv kann Dateien verschieben. Lies vor dem Speichern die angezeigte Auswahl.
+
+Wähle für ein Hauptspiel „Bestehendem Spiel zuordnen …“, um es mit einem Bibliothekseintrag zu verbinden, oder „Neues lokales Spiel anlegen“ für einen eigenen Archiveintrag. Wähle eine Archivgruppe, wenn du dort eine weitere Version ablegen willst. Unter „Bearbeiten …“ kannst du die Zuordnung ändern oder lösen. Eine Zuordnung installiert kein Spiel und ändert den Bibliothekseintrag nicht.</value></data>
     <data name="Help.Workflow.Archive.Addons.Title" xml:space="preserve"><value>Wie ordne ich DLCs und Patches zu?</value></data>
     <data name="Help.Workflow.Archive.Addons.Details" xml:space="preserve"><value>DLCs sind Zusatzinhalte für ein Spiel. Einen lokalen DLC oder Patch kannst du vor dem Hauptspiel als eigenes Paket registrieren. Öffne später „Bearbeiten …“ und ordne ihn dem Hauptspiel zu. Beim Installieren des Hauptpakets kannst du die angebotenen Zusatzpakete auswählen und ihre Reihenfolge festlegen. Das Hauptspiel kommt zuerst. Prüfe bei einem fehlgeschlagenen Zusatzpaket den Auftrag, bevor du es erneut ausführst.
 
@@ -236,7 +240,9 @@ Wenn du vorher eine Sicherung möchtest, aktiviere unter „Einstellungen“ →
 2. Klicke auf eine Kennzahl wie „Favoriten“, um die dazu passenden Einträge zu sehen. Über einen Titel unter „Meistgespielt“ oder „Zuletzt gespielt“ springst du zum zugehörigen Bibliothekseintrag.
 3. Öffne „Einstellungen“ → „Daten“ → „Bibliothek prüfen...“. Retromind sucht nach fehlenden Start- oder Mediendateien, ungenutzten Dateien in verwalteten Medienordnern und widersprüchlichen Einträgen. Filtere die Funde bei Bedarf oder wähle „Bericht kopieren“.
 
-Die Prüfung dient der Kontrolle. Sie verändert und löscht keine Dateien. Die Suche nach ungenutzten Medien ist auf die von Retromind verwalteten Medienordner vorhandener Kategorien begrenzt.</value></data>
+Die Prüfung dient der Kontrolle. Sie verändert und löscht keine Dateien. Die Suche nach ungenutzten Medien ist auf die von Retromind verwalteten Medienordner vorhandener Kategorien begrenzt.
+
+Ziehe im Tabellenkopf an den Grenzen von „Problem“, „Item / Kategorie“ oder „Datei / Wert“. Bei Bedarf kannst du waagerecht scrollen. Markiere eine Zeile und wechsle mit Tab zu „Vollständiger Befund“. Titel, Befund und Pfad stehen dort mit Zeilenumbruch. „Bericht kopieren“ enthält weiter alle Angaben.</value></data>
     <data name="Help.Workflow.MultiDisc.Title" xml:space="preserve"><value>Spiele mit mehreren Discs einrichten</value></data>
     <data name="Help.Workflow.MultiDisc.Description" xml:space="preserve"><value>Fasse die Discs eines Spiels zusammen und lege ihre Startreihenfolge fest.</value></data>
     <data name="Help.Workflow.MultiDisc.Details" xml:space="preserve"><value>1. Klicke mit der rechten Maustaste auf die Zielkategorie und wähle „Medium hinzufügen“.
@@ -1531,6 +1537,7 @@ Möglicherweise wurde das Programm nicht korrekt gestartet.</value>
     <data name="LibraryHealth.Header.Type" xml:space="preserve"><value>Problem</value></data>
     <data name="LibraryHealth.Header.Owner" xml:space="preserve"><value>Item / Kategorie</value></data>
     <data name="LibraryHealth.Header.Node" xml:space="preserve"><value>Bibliothekspfad</value></data>
+    <data name="LibraryHealth.FindingDetails" xml:space="preserve"><value>Vollständiger Befund</value></data>
     <data name="LibraryHealth.Header.Location" xml:space="preserve"><value>Datei / Wert</value></data>
     <data name="LibraryHealth.Header.Size" xml:space="preserve"><value>Größe</value></data>
     <data name="LibraryHealth.Summary.MissingAssets" xml:space="preserve"><value>Fehlende Medien</value></data>
@@ -4173,7 +4180,7 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Install.InconsistentBuild" xml:space="preserve"><value>Der Build passt nicht zum Upload</value></data>
     <data name="Itch.Install.BuildUnavailable" xml:space="preserve"><value>Vollständiges Wharf-Archiv nicht verfügbar</value></data>
     <data name="Itch.Install.Preorder" xml:space="preserve"><value>Platzhalter für Vorbestellungen</value></data>
-    <data name="Itch.Install.UnsupportedPlatform" xml:space="preserve"><value>Kein Linux- oder Windows-Paket</value></data>
+    <data name="Itch.Install.UnsupportedPlatform" xml:space="preserve"><value>Kein unterstütztes Linux-, Windows- oder HTML5-Paket</value></data>
     <data name="Itch.Install.UnsupportedFormat" xml:space="preserve"><value>Archivformat nicht unterstützt. Verwende ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, 7z oder RAR.</value></data>
     <data name="Itch.Install.ArchiveReaderUnavailable" xml:space="preserve"><value>Das Entpackwerkzeug ist nicht verfügbar</value></data>
     <data name="Itch.Install.UploadUnavailable" xml:space="preserve"><value>Download für dieses Konto nicht verfügbar</value></data>
@@ -4231,14 +4238,21 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Downloads.Reason.ItchAccountChanged" xml:space="preserve"><value>Die itch.io-Anmeldung hat sich geändert. Brich den Auftrag ab und wähle das Paket erneut aus.</value></data>
     <data name="Downloads.Reason.ItchDownloadDenied" xml:space="preserve"><value>itch.io hat den Zugriff verweigert oder das ausgewählte Paket ist nicht mehr verfügbar.</value></data>
     <data name="Downloads.Reason.ItchTargetUnavailable" xml:space="preserve"><value>Das ursprüngliche Installationsmedium ist nicht verfügbar oder wurde geändert.</value></data>
-    <data name="Downloads.Reason.ItchInvalidPackage" xml:space="preserve"><value>Das Archivformat wird nicht unterstützt, das Archiv ist beschädigt oder es enthält kein unterstütztes Startprogramm.</value></data>
+    <data name="Itch.Platform.Browser" xml:space="preserve"><value>HTML5 (Browser)</value></data>
+    <data name="Itch.Install.ChooseStartTarget" xml:space="preserve"><value>Wie möchtest du das Spiel starten?</value></data>
+    <data name="Itch.Install.ConfirmStartTarget" xml:space="preserve"><value>Diese Startdatei verwenden</value></data>
+    <data name="Itch.Launch.Html" xml:space="preserve"><value>HTML5-Startseite</value></data>
+    <data name="Itch.Browser.PageUnavailable" xml:space="preserve"><value>Die gespeicherte Startseite fehlt oder kann nicht sicher geöffnet werden. Prüfe den Spielordner und stelle die Seite wieder her oder wähle das Paket erneut.</value></data>
+    <data name="Itch.Browser.OpenFailed" xml:space="preserve"><value>Die Startseite konnte nicht im Browser geöffnet werden. Prüfe deinen Standardbrowser und wähle erneut „Spielen“.</value></data>
+    <data name="Downloads.Reason.ItchNoStartTarget" xml:space="preserve"><value>Das Archiv konnte entpackt werden. Es enthält keine geeignete Startdatei. Prüfe, ob du das vollständige Spielpaket für diese Plattform gewählt hast.</value></data>
+    <data name="Downloads.Reason.ItchInvalidPackage" xml:space="preserve"><value>Das Archiv ist beschädigt oder sein Format wird nicht unterstützt. Wähle eine intakte Kopie des Spielpakets.</value></data>
     <data name="Downloads.Reason.ItchLocalSourceChanged" xml:space="preserve"><value>Das ausgewählte lokale Archiv wurde geändert. Wähle die Datei erneut aus und reihe die Installation neu ein.</value></data>
     <data name="Downloads.Reason.ItchLocalSourceUnavailable" xml:space="preserve"><value>Das ausgewählte lokale Archiv ist nicht verfügbar. Verbinde den Datenträger erneut oder reihe die Installation mit einer erreichbaren Datei neu ein.</value></data>
     <data name="Downloads.Reason.ItchExternalUnsupportedArchive" xml:space="preserve"><value>Die externe Antwort konnte nicht als unterstütztes Archiv bestätigt werden. Öffne die itch.io-Seite oder verwende ein lokales Archiv.</value></data>
     <data name="Downloads.Reason.ItchExternalBrowserRequired" xml:space="preserve"><value>Der externe Anbieter erfordert einen Browser oder einen eigenen Zugang. Öffne die itch.io-Seite und verwende anschließend das heruntergeladene Archiv.</value></data>
     <data name="Downloads.Reason.ItchExternalUnsafeAddress" xml:space="preserve"><value>Die externe Downloadadresse oder eine Weiterleitung wurde abgelehnt. Öffne die itch.io-Seite oder verwende ein lokales Archiv.</value></data>
     <data name="Downloads.Reason.ItchRunnerUnavailable" xml:space="preserve"><value>Der ausgewählte Windows-Runner ist nicht verfügbar.</value></data>
-    <data name="Downloads.Reason.ItchLaunchChoice" xml:space="preserve"><value>Setze den Auftrag auf dem Desktop fort, um ein Startprogramm auszuwählen.</value></data>
+    <data name="Downloads.Reason.ItchLaunchChoice" xml:space="preserve"><value>Setze den Auftrag auf dem Desktop fort, um eine Startdatei auszuwählen.</value></data>
   <data name="Itch.Uninstall.Action" xml:space="preserve">
     <value>itch.io-Spiel deinstallieren</value>
   </data>
@@ -5184,6 +5198,13 @@ Zielordner
   <data name="LocalArchive.LinkInvalid" xml:space="preserve"><value>Spielzuordnung beschädigt. Bitte ein Spiel neu auswählen oder die Zuordnung aufheben.</value></data>
   <data name="LocalArchive.LinkUnavailable" xml:space="preserve"><value>Spiel derzeit nicht verfügbar oder entfernt</value></data>
   <data name="LocalArchive.LinkNone" xml:space="preserve"><value>Kein zugeordnetes Spiel</value></data>
+  <data name="LocalArchive.LinkExistingGame" xml:space="preserve"><value>Bestehendem Spiel zuordnen …</value></data>
+  <data name="LocalArchive.NewMainGame" xml:space="preserve"><value>Neues lokales Spiel anlegen</value></data>
+  <data name="LocalArchive.NewMainGamePreview" xml:space="preserve"><value>Das Paket erhält eine eigene Gruppe im Spielearchiv.</value></data>
+  <data name="LocalArchive.MainGameTarget" xml:space="preserve"><value>Archivgruppe für dieses Paket · {0}</value></data>
+  <data name="LocalArchive.MainGameRemoveEmpty" xml:space="preserve"><value>Die bisherige Gruppe ist danach leer und wird aus dem Archiv entfernt.</value></data>
+  <data name="LocalArchive.AssignmentChanged" xml:space="preserve"><value>Die passende Gruppe ist nicht eindeutig oder hat sich geändert. Prüfe die vorhandenen Gruppen und wähle dein Ziel erneut.</value></data>
+  <data name="LocalArchive.AssignmentReferenced" xml:space="preserve"><value>Ein Bibliothekseintrag verweist auf dieses Paket in seiner bisherigen Archivgruppe. Belasse das Paket dort, damit der Verweis gültig bleibt.</value></data>
   <data name="LocalArchive.LinkChoose" xml:space="preserve"><value>Spiel auswählen…</value></data>
   <data name="LocalArchive.LinkSearch" xml:space="preserve"><value>Spiel suchen</value></data>
   <data name="LocalArchive.LinkSelect" xml:space="preserve"><value>Spiel auswählen</value></data>

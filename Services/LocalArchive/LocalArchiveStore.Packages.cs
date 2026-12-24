@@ -26,6 +26,9 @@ internal sealed record LocalArchivePackageEdit(LocalArchivePackageKey Key, Local
     internal string? OriginHint { get; init; } = Original.OriginHint;
     internal LocalArchiveSelectionFile[]? CompanionSelection { get; init; }
     internal bool ConfirmedParts { get; init; }
+    internal LocalArchiveMainChoice? MainChoice { get; init; }
+    internal Func<LocalArchivePackageKey, bool>? LibraryReference { get; init; }
+    internal Func<LocalArchivePackageKey, IDisposable?>? ReserveAssignment { get; init; }
 }
 internal sealed record LocalArchiveEditResult(LocalArchiveCatalog Catalog, Guid Product);
 internal sealed record LocalArchiveStock(IReadOnlyDictionary<string, LocalArchiveFileState> Files);
@@ -87,6 +90,16 @@ internal sealed partial class LocalArchiveStore
             throw new LocalArchiveException(LocalArchiveFailure.ChangedFile);
         var target = edit.Destination;
         var title = edit.Title;
+        var removeEmptySource = false;
+        if (edit.MainChoice is { } choice)
+        {
+            var resolved = LocalArchiveMainChoice.Resolve(metadata.Manifest, edit.GameLink,
+                choice.PreferredGroup, choice.NewGroup, product, package.Id);
+            if (edit.Type != LocalArchivePackageType.MainGame || resolved.Conflict || resolved != choice.Preview)
+                throw new LocalArchiveException(LocalArchiveFailure.AssignmentChanged);
+            target = resolved.Group;
+            removeEmptySource = resolved.RemoveSource;
+        }
         // The initial import and subsequent assignment use the same explicit local product identity.
         if (edit.Type != LocalArchivePackageType.MainGame && edit.GameLink?.Key.Kind == LocalArchiveGameKind.Local &&
             edit.GameLink.Key.Archive == metadata.Manifest.Archive && Guid.TryParseExact(edit.GameLink.Key.Id, "N", out var linked) &&
@@ -105,9 +118,17 @@ internal sealed partial class LocalArchiveStore
             ? metadata.Index.Products.GetValueOrDefault(id) ?? throw new LocalArchiveException(LocalArchiveFailure.UnknownProduct)
             : new LocalArchiveProduct(Guid.NewGuid(), title, []);
         var updated = package with { Name = edit.Name, Type = edit.Type, Version = edit.Version, Language = edit.Language };
-        if (destination.Id != product.Id && packageInUse(edit.Key) || updated != package && packageInUse(edit.Key))
-            throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
+        var changesRegistration = destination.Id != product.Id || updated != package;
         updated = updated with { GameLink = edit.GameLink, OriginHint = edit.OriginHint };
+        var changesMetadata = changesRegistration || updated != package || title != product.Title;
+        var assignmentChanged = edit.MainChoice != null && changesMetadata;
+        if ((changesRegistration || assignmentChanged) && packageInUse(edit.Key))
+            throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
+        if (assignmentChanged && destination.Id != product.Id && edit.LibraryReference?.Invoke(edit.Key) == true)
+            throw new LocalArchiveException(LocalArchiveFailure.AssignmentReferenced);
+        using var reservation = assignmentChanged ? edit.ReserveAssignment?.Invoke(edit.Key) : null;
+        if (assignmentChanged && edit.ReserveAssignment != null && reservation == null)
+            throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
         var files = metadata.Manifest.Files;
         LocalArchiveSelectionFile[]? verified = null;
         if (edit.CompanionSelection is { } parts && !parts.Select(part => part.Path).Order(StringComparer.Ordinal).SequenceEqual(package.Companions.Order(StringComparer.Ordinal)))
@@ -140,6 +161,9 @@ internal sealed partial class LocalArchiveStore
                 metadata.Index.Consumers[file.Path] > 1).Select(file => refreshed.GetValueOrDefault(file.Path, file)), .. added];
             updated = updated with { Companions = chosen.Select(part => part.Path).Order(StringComparer.Ordinal).ToArray() };
         }
+        if (!changesMetadata && verified == null)
+            return new LocalArchiveEditResult(metadata.Catalog, product.Id);
+
         var products = metadata.Manifest.Products.Select(current =>
         {
             if (current.Id == product.Id)
@@ -154,7 +178,7 @@ internal sealed partial class LocalArchiveStore
         }).ToArray();
         // A standalone add-on merged through a local game link has no remaining active product.
         // Keep the existing identity-retention contract for explicit product moves.
-        if (destination.Id != product.Id && package.Type != LocalArchivePackageType.MainGame &&
+        if (removeEmptySource || destination.Id != product.Id && package.Type != LocalArchivePackageType.MainGame &&
             edit.GameLink?.Key.Kind == LocalArchiveGameKind.Local && product.Packages.Length == 1)
             products = products.Where(current => current.Id != product.Id).ToArray();
         if (target == null)
@@ -168,11 +192,12 @@ internal sealed partial class LocalArchiveStore
         metadata.Save(result, () =>
         {
             ct.ThrowIfCancellationRequested();
-            if (verified != null)
-            {
-                if (packageInUse(edit.Key)) throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
-                VerifyFiles(volume, verified, ct);
-            }
+            _beforeManifestPublish?.Invoke();
+            if ((changesRegistration || assignmentChanged || verified != null) && packageInUse(edit.Key))
+                throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
+            if (assignmentChanged && destination.Id != product.Id && edit.LibraryReference?.Invoke(edit.Key) == true)
+                throw new LocalArchiveException(LocalArchiveFailure.AssignmentReferenced);
+            if (verified != null) VerifyFiles(volume, verified, ct);
         }, index);
         return new LocalArchiveEditResult(metadata.Catalog, destination.Id);
     }, ct);

@@ -40,6 +40,117 @@ public sealed class ItchManualInstallationTests
     }
 
     [Theory]
+    [InlineData("html", false, false)]
+    [InlineData("html", false, true)]
+    [InlineData("html", true, false)]
+    [InlineData("html", true, true)]
+    [InlineData("windows", true, false)]
+    public async Task F28J01_ReloadedHtmlInstallPreservesResourcesAndUsesTheVerifiedPage(string platform, bool direct, bool archive)
+    {
+        using var temp = new TemporaryDirectory();
+        var zip = HtmlArchive(temp, "play.zip");
+        var result = await ExecuteReloadedAsync(temp, zip, platform, useRunner: false, direct: direct, archivePackage: archive);
+        Assert.Equal(DownloadState.Completed, result.Job.State);
+        var item = System.Text.Json.JsonSerializer.Deserialize<MediaItem>(System.Text.Json.JsonSerializer.Serialize(result.Item))!;
+        var install = new ItchInstallation(temp.RootPath, result.Job);
+        var receipt = Assert.IsType<ItchInstallReceipt>(install.Recover(install.Target()));
+        Assert.True(receipt.Launch.Browser);
+        Assert.Equal("Nested ä/Start # one.HTML", receipt.Launch.Path);
+        Assert.Equal("selected/Game/Nested ä/Start # one.HTML", item.GetPrimaryFile()?.Path);
+        Assert.Null(item.LauncherPath);
+        Assert.Null(item.RunnerVersionId);
+        Assert.True(File.Exists(temp.GetPath("selected/Game/Nested ä/js/game.js")));
+        Assert.True(File.Exists(temp.GetPath("selected/Game/Nested ä/LICENSE.txt")));
+        Assert.Equal(archive, receipt.ArchiveGeneration.HasValue);
+        Assert.True(File.Exists(zip));
+
+        var opened = new List<string>();
+        Task<bool> Open(string path, CancellationToken _)
+        {
+            opened.Add(path);
+            return Task.FromResult(true);
+        }
+        var resultLaunch = await ItchBrowserLaunch.OpenAsync(item, temp.RootPath, Open, default);
+        Assert.True(resultLaunch.IsStarted);
+        Assert.False(resultLaunch.WasSessionTracked);
+        var start = temp.GetPath("selected/Game/Nested ä/Start # one.HTML");
+        Assert.Equal(start, Assert.Single(opened));
+        Assert.False((await ItchBrowserLaunch.OpenAsync(item, temp.RootPath, (_, _) => Task.FromResult(false), default)).IsStarted);
+        File.Delete(start);
+        Assert.False((await ItchBrowserLaunch.OpenAsync(item, temp.RootPath, Open, default)).IsStarted);
+        File.CreateSymbolicLink(start, temp.CreateFile("outside.html", "<html><canvas></canvas></html>"));
+        Assert.False((await ItchBrowserLaunch.OpenAsync(item, temp.RootPath, Open, default)).IsStarted);
+        Assert.Single(opened);
+    }
+
+    [Fact]
+    public async Task F28J01_RetryReusesTheUnchangedSourceOfAnOlderFailedWindowsJob()
+    {
+        using var root = new TemporaryDirectory();
+        var zip = HtmlArchive(root, "unchanged.zip");
+        var result = await ExecuteReloadedAsync(root, zip, "windows", useRunner: false, retry: true);
+        Assert.Equal(DownloadState.Completed, result.Job.State);
+        Assert.True(ItchBrowserLaunch.IsExpected(result.Item));
+        Assert.Null(result.Item.RunnerVersionId);
+    }
+
+    [Fact]
+    public async Task F28J01_PrivateMount_ReinstallsFromArchiveAndStartsWithTheArchiveDisconnected()
+    {
+        if (Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1") return;
+        using var root = new TemporaryDirectory();
+        using var env = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        var medium = root.CreateDirectory("Medium");
+        var archive = root.CreateDirectory("Confirmed Archive");
+        var zip = HtmlArchive(root, "first.zip");
+        MediaItem? item = null;
+        Retromind.Tests.Services.Stores.Gog.GogArchiveManifestTests.MountCommand("mount", "--bind", medium, archive);
+        try
+        {
+            var installed = await ExecuteReloadedAsync(root, zip, ItchPlatform.Browser, archivePackage: true);
+            Assert.Equal(DownloadState.Completed, installed.Job.State);
+            var original = ItchUpdateTarget.Capture(installed.Item)!;
+            var path = root.GetPath("selected/Game");
+            var uninstall = Assert.IsType<ItchRemovalPlan>(ItchUninstall.Preview(root.RootPath, original, path, []));
+            ItchUninstall.Confirm(root.RootPath, uninstall);
+            Assert.False(ItchUninstall.Execute(root.RootPath, path, uninstall).Leftovers);
+            Assert.False(Directory.Exists(path));
+            File.Delete(zip);
+
+            var entry = Assert.Single(new ItchArchiveStore(root.RootPath).ListProduct(installed.Settings, "101"));
+            var plan = ItchDownloadPlan.Create(root.RootPath, entry.Selection, null, root.GetPath("selected/Game")) with
+            { ArchivedSource = entry.Source };
+            var job = installed.Job with { Id = Guid.NewGuid(), State = DownloadState.Queued, Itch = plan };
+            var again = await ExecuteReloadedAsync(root, Path.Combine(archive, "itch.io", entry.Receipt.PackagePath),
+                ItchPlatform.Browser, prepared: (job, installed.Settings));
+            Assert.Equal(DownloadState.Completed, again.Job.State);
+            item = again.Item;
+        }
+        finally { Retromind.Tests.Services.Stores.Gog.GogArchiveManifestTests.MountCommand("umount", archive); }
+        Assert.NotNull(item);
+        var launch = await ItchBrowserLaunch.OpenAsync(item, root.RootPath, (page, _) =>
+        {
+            Assert.Equal(root.GetPath("selected/Game/Nested ä/Start # one.HTML"), page);
+            return Task.FromResult(true);
+        }, default);
+        Assert.True(launch.IsStarted);
+    }
+
+    [Fact]
+    public async Task F28J01_IntactDocumentationPackageReportsTheMissingStartAndKeepsTheSource()
+    {
+        using var temp = new TemporaryDirectory();
+        var zip = temp.GetPath("documentation.zip");
+        using (var files = ZipFile.Open(zip, ZipArchiveMode.Create))
+        using (var file = files.CreateEntry("docs/index.html").Open())
+            file.Write("<!doctype html><html><script>void 0</script>Manual</html>"u8);
+        var result = await ExecuteReloadedAsync(temp, zip, ItchPlatform.Browser, useRunner: false);
+        Assert.Equal(DownloadReason.ItchNoStartTarget, result.Job.Reason);
+        Assert.True(File.Exists(zip));
+        Assert.False(Directory.Exists(temp.GetPath("selected/Game")));
+    }
+
+    [Theory]
     [InlineData("missing", (int)DownloadReason.ItchLocalSourceUnavailable)]
     [InlineData("changed", (int)DownloadReason.ItchLocalSourceChanged)]
     [InlineData("invalid-format", (int)DownloadReason.ItchInvalidPackage)]
@@ -102,23 +213,35 @@ public sealed class ItchManualInstallationTests
         Assert.False(Directory.Exists(temp.GetPath("selected/Game")));
     }
 
-    private static async Task<(DownloadJob Job, MediaItem Item)> ExecuteReloadedAsync(TemporaryDirectory temp, string archive,
-        string platform, Action? afterQueue = null)
+    private static async Task<(DownloadJob Job, MediaItem Item, DownloadSettings Settings)> ExecuteReloadedAsync(TemporaryDirectory temp, string archive,
+        string platform, Action? afterQueue = null, bool useRunner = true, bool direct = false, bool archivePackage = false,
+        (DownloadJob Job, DownloadSettings Settings)? prepared = null, bool retry = false)
     {
         using var env = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var job = MakeJob(temp, archive, platform);
+        var job = prepared?.Job ?? MakeJob(temp, archive, platform);
+        if (retry) job = job with { State = DownloadState.Failed, Reason = DownloadReason.ItchInvalidPackage };
+        var settings = new AppSettings { Downloads = prepared?.Settings ?? new DownloadSettings
+        {
+            GameArchiveDisabled = !archivePackage, DownloadManagerDisabled = direct
+        } };
+        if (archivePackage)
+        {
+            settings.Downloads = Retromind.Services.Stores.GameArchiveConfiguration.Confirm(settings.Downloads, "Confirmed Archive", temp.RootPath, true);
+            var target = new ItchArchiveStore(temp.RootPath).Current(settings.Downloads);
+            job = job with { Itch = job.Itch! with { Archive = new(target, "Test Game", new("play.zip", null, null, null, null), Only: false) } };
+        }
+        if (!useRunner) job = job with { Itch = job.Itch! with { RunnerId = null } };
         var queue = temp.GetPath("State", "downloads.json");
         using (var state = new DownloadQueueStore(queue))
         {
             state.Load();
-            state.Save([job]);
+            if (!direct) state.Save([job]);
         }
         afterQueue?.Invoke();
         var original = File.Exists(archive) ? File.ReadAllBytes(archive) : null;
         var originalTime = File.GetLastWriteTimeUtc(archive);
-        var settings = new AppSettings();
-        if (platform == "windows")
+        if (platform == "windows" && useRunner)
             settings.RunnerVersions.Add(new RunnerVersionConfig { Id = "test-runner", Kind = RunnerVersionKind.Wine,
                 Path = temp.CreateFile("wine", "#!/bin/sh\nexit 1\n") });
         var item = new MediaItem { Id = job.ItemId };
@@ -133,9 +256,12 @@ public sealed class ItchManualInstallationTests
         var manager = new DownloadManagerService(queue, errors, TimeProvider.System, itchDataRoot: temp.RootPath);
         // A missing provider ensures the manual path never attempts a network transfer or a session check.
         var workflow = new DesktopItchWorkflow(workspace, null, null, manager, errors);
-        manager.Start(new(), (execution, ct) => workflow.ExecuteInstallAsync(item, execution, ct));
+        manager.Start(settings.Downloads, (execution, ct) => workflow.ExecuteInstallAsync(item, execution, ct));
         try
         {
+            if (direct) Assert.True(manager.Enqueue(job.ItemId, job.Store, job.Kind, platform: job.Platform,
+                storeGameId: job.StoreGameId, itch: job.Itch, requestedId: job.Id));
+            if (retry) Assert.True(manager.Change(job.Id, DownloadAction.Retry));
             while (Assert.Single(manager.Snapshot()).Job.State is not (DownloadState.Completed or DownloadState.Failed))
                 await Task.Delay(10, timeout.Token);
             var result = Assert.Single(manager.Snapshot()).Job;
@@ -150,7 +276,7 @@ public sealed class ItchManualInstallationTests
                 Assert.Equal(original, File.ReadAllBytes(archive));
                 Assert.Equal(originalTime, File.GetLastWriteTimeUtc(archive));
             }
-            return (result, item);
+            return (result, item, settings.Downloads);
         }
         finally
         {
@@ -170,6 +296,19 @@ public sealed class ItchManualInstallationTests
         };
         return new(Guid.NewGuid(), "game", DownloadStore.Itch, DownloadKind.Installation, "", false, false, false,
             DownloadState.Queued, Platform: platform, StoreGameId: "101", Itch: plan);
+    }
+
+    internal static string HtmlArchive(TemporaryDirectory temp, string name, string page = "Nested ä/Start # one.HTML")
+    {
+        var path = temp.GetPath(name);
+        using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+        using (var entry = archive.CreateEntry(page).Open())
+            entry.Write("<!doctype html><html><canvas></canvas><script src='js/game.js'></script></html>"u8);
+        using (var entry = archive.CreateEntry("Nested ä/js/game.js").Open())
+            entry.Write("document.title = 'Synthetic test game';"u8);
+        using (var entry = archive.CreateEntry("Nested ä/LICENSE.txt").Open())
+            entry.Write("synthetic license fixture"u8);
+        return path;
     }
 
     internal static string CreateArchive(TemporaryDirectory temp, string platform, string name)

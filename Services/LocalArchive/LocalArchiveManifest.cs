@@ -157,7 +157,8 @@ internal enum LocalArchiveFailure
 {
     Unavailable, DifferentArchive, ProviderOverlap, Busy, Damaged, FormatVersion, ArchiveTooLarge, CannotSave,
     OutsideArchive, UnsafeFile, MissingFile, UnsupportedInstaller, MissingPart, UnconfirmedParts,
-    ChangedFile, AlreadyRegistered, DifferentPackage, UnknownProduct, InvalidDetails, ActiveInstallation, UnsupportedFileSystem, TargetExists, InsufficientSpace
+    ChangedFile, AlreadyRegistered, DifferentPackage, UnknownProduct, InvalidDetails, ActiveInstallation, UnsupportedFileSystem, TargetExists, InsufficientSpace,
+    AssignmentChanged, AssignmentReferenced
 }
 
 internal sealed class LocalArchiveException(LocalArchiveFailure failure, string? subject = null, Exception? inner = null)

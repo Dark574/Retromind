@@ -17,6 +17,7 @@ using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Services.BigMode;
 using Retromind.Services.Stores.Epic;
+using Retromind.Services.Stores.Itch;
 using Retromind.Views;
 
 namespace Retromind.ViewModels;
@@ -414,7 +415,7 @@ public partial class MainWindowViewModel
             DesktopItchWorkflow.IsUninstallPending(item) || _downloads?.IsLocalAdditionalReserved(item.Id) == true)
             return false;
 
-        if (ShouldOfferInstallForItem(item))
+        if (ShouldOfferInstallForItem(item) || ItchBrowserLaunch.IsExpected(item))
             return true;
 
         if ((item.MediaType == MediaType.Native || item.MediaType == MediaType.Emulator) &&
@@ -842,8 +843,9 @@ public partial class MainWindowViewModel
             if (!CanPlayMedia(item))
                 return null;
 
-            var isDelegatedLaunch = string.IsNullOrWhiteSpace(item.OverrideWatchProcess) &&
-                                    LauncherService.IsDelegatedCommand(item);
+            var browserLaunch = ItchBrowserLaunch.IsExpected(item);
+            var isDelegatedLaunch = browserLaunch ||
+                string.IsNullOrWhiteSpace(item.OverrideWatchProcess) && LauncherService.IsDelegatedCommand(item);
             var launchGuardStartedAt = Stopwatch.GetTimestamp();
             ownsLaunchGuard = true;
             IsDelegatedLaunchPending = isDelegatedLaunch;
@@ -861,7 +863,7 @@ public partial class MainWindowViewModel
             var nodePath = PathHelper.GetNodePath(trueParent, RootItems);
             var emulator = LaunchInheritanceResolver.ResolveEmulator(_currentSettings, item, trueParent, RootItems);
 
-            var runnerValidationError = GetRunnerValidationError(item, emulator);
+            var runnerValidationError = browserLaunch ? null : GetRunnerValidationError(item, emulator);
             if (runnerValidationError != null)
             {
                 Debug.WriteLine($"[Launch] Runner validation failed for '{item.Title}': {runnerValidationError}");
@@ -948,7 +950,7 @@ public partial class MainWindowViewModel
                     var format = T(
                         "Launch.FailedFormat",
                         "\"{0}\" could not be started.\n\n{1}\n\nPlease check the launch file, emulator/runner, wrapper, and permissions.");
-                    await ShowInfoDialog(owner, string.Format(format, item.Title, launchResult.ErrorMessage));
+                    await ShowInfoDialog(owner, browserLaunch ? launchResult.ErrorMessage! : string.Format(format, item.Title, launchResult.ErrorMessage));
                 }
             }
             else if (launchResult.MissingWatchedProcessName is { } missingProcessName)

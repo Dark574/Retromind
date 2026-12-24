@@ -232,8 +232,9 @@ internal sealed partial class DesktopItchWorkflow
         }
         await Task.Run(() => tree.Merge(resolution, ct), ct);
         ct.ThrowIfCancellationRequested();
-        var launch = retainedFiles ? await PickLaunchTargetAsync(operation, candidate, package) :
-            await Task.Run(() => ValidateReplacementLaunch(item, old, candidate, previous), ct);
+        var launch = retainedFiles ? null : await Task.Run(() => ValidateReplacementLaunch(item, old, candidate, previous), ct);
+        if (launch == null)
+            launch = await PickLaunchTargetAsync(operation, candidate, package, browserOnly: previous.Launch.Browser);
         if (launch == null)
             return (null, DownloadReason.ItchLaunchChoice);
         using var guard = TryBeginStoreOperation();
@@ -265,7 +266,7 @@ internal sealed partial class DesktopItchWorkflow
         actual.Installation.Receipt?.Token == operation.Plan.Replacement?.PreviousJob.ToString("N") &&
         actual.Installation.Revision == operation.Plan.Replacement?.PreviousSha256;
 
-    private static ItchLaunchTarget ValidateReplacementLaunch(MediaItem item,
+    internal static ItchLaunchTarget? ValidateReplacementLaunch(MediaItem item,
         StoreDirectoryDeletionHelper.DirectoryIdentity old, ItchExtractedTree candidate, ItchInstallReceipt previous)
     {
         var launch = previous.Launch;
@@ -275,7 +276,10 @@ internal sealed partial class DesktopItchWorkflow
         if (StoreInstallPathHelper.TryResolveStoredPath(item.WorkingDirectory, out var working) && StoreMutationSafety.Contains(old.Path, working))
             launch = launch with { Directory = Path.GetRelativePath(old.Path, working) is "." ? "" : Path.GetRelativePath(old.Path, working) };
         if (!ItchLaunchTarget.IsSafe(launch, candidate.Directory, previous.Platform))
+        {
+            if (previous.Launch.Browser) return null;
             throw new ItchException(ItchFailure.ItchLaunchChanged);
+        }
         return launch;
     }
 
@@ -289,6 +293,8 @@ internal sealed partial class DesktopItchWorkflow
             fields.Remove(CustomFieldKeyHelper.StoreItchPackageOrigin);
         else
             fields[CustomFieldKeyHelper.StoreItchPackageOrigin] = receipt.PackageOrigin.ToString();
+        if (receipt.Launch.Browser) fields[CustomFieldKeyHelper.StoreItchBrowserLaunch] = "1";
+        else fields.Remove(CustomFieldKeyHelper.StoreItchBrowserLaunch);
         fields.Remove(CustomFieldKeyHelper.StoreItchVersionOverride);
         if (receipt.ArchiveGeneration is { } generation)
             fields[CustomFieldKeyHelper.StoreItchArchiveVersionGeneration] = generation.ToString("N");

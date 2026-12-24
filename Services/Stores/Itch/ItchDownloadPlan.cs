@@ -283,7 +283,7 @@ internal enum ItchUploadStatus
 
 internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filename, long Size, string? Version,
     bool Linux, bool Windows, ItchUploadStatus Status, string? DisplayName = null, string? ChannelName = null,
-    string? Host = null, bool Mac = false, bool Android = false)
+    string? Host = null, bool Mac = false, bool Android = false, bool Html = false)
 {
     internal ItchLaunchHint[]? LaunchTargets { get; init; }
     internal string? Storage { get; init; }
@@ -296,11 +296,18 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
     internal DateTimeOffset? UpdatedAt { get; init; }
     internal Version? VersionOrder { get; init; }
     internal bool Prerelease { get; init; }
+    internal bool MatchesPlatform(string platform) => platform switch
+    {
+        "linux" => Linux,
+        "windows" => Windows,
+        ItchPlatform.Browser => Html,
+        _ => false
+    };
     internal bool Supported => Status == ItchUploadStatus.Ready;
     internal bool CanTransfer => Status is ItchUploadStatus.Ready or ItchUploadStatus.ProbeRequired;
-    internal bool CanProbeExternal => Status == ItchUploadStatus.External && (Linux || Windows) && BuildId == null &&
+    internal bool CanProbeExternal => Status == ItchUploadStatus.External && (Linux || Windows || Html) && BuildId == null &&
                                      !ItchExternalHttp.RequiresBrowser(Host);
-    internal bool CanUseLocalPackage => (Linux || Windows) && Status is
+    internal bool CanUseLocalPackage => (Linux || Windows || Html) && Status is
         ItchUploadStatus.Ready or ItchUploadStatus.ProbeRequired or ItchUploadStatus.External or
         ItchUploadStatus.BuildUnavailable or ItchUploadStatus.UnsupportedFormat or
         ItchUploadStatus.ArchiveReaderUnavailable or ItchUploadStatus.FormatUnverified;
@@ -335,7 +342,9 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
         };
     }
 
-    internal static ItchUpload Parse(JsonElement item)
+    internal static ItchUpload Parse(JsonElement item) => Parse(item, false);
+
+    internal static ItchUpload Parse(JsonElement item, bool browserGame)
     {
         var build = ItchJson.Field(item, "build");
         var nestedBuild = ItchJson.Number(build, "id");
@@ -346,6 +355,12 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
         var platforms = ItchJson.Field(item, "platforms");
         var linux = HasPlatform(platforms, "linux");
         var windows = HasPlatform(platforms, "windows");
+        var uploadType = ItchJson.Text(item, "type");
+        var hints = ItchLaunchHint.Parse(item);
+        var html = uploadType == "html" || HasPlatform(platforms, "html") ||
+            hints?.Any(hint => hint.Flavor == ItchPlatform.Browser && !hint.Helper) == true ||
+            browserGame && uploadType is null or "" or "default" && !linux && !windows &&
+            !HasPlatform(platforms, "osx") && !HasPlatform(platforms, "android");
         var archiveFiles = ItchJson.Items(build, "files");
         var completeArchive = ArchiveFile(archiveFiles);
         var size = ItchJson.Number(item, "size");
@@ -358,13 +373,13 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
         var status = storage switch
         {
             "external" when ItchJson.Field(item, "preorder").ValueKind == JsonValueKind.True => ItchUploadStatus.Preorder,
-            "external" when ItchJson.Text(item, "type") is not (null or "" or "default") => ItchUploadStatus.Extra,
+            "external" when uploadType is not (null or "" or "default" or "html") => ItchUploadStatus.Extra,
             "external" => ItchUploadStatus.External,
             not ("hosted" or "build") => ItchUploadStatus.UnknownStorage,
             _ when ItchJson.Field(item, "demo").ValueKind == JsonValueKind.True => ItchUploadStatus.Demo,
-            _ when ItchJson.Text(item, "type") is not (null or "" or "default") => ItchUploadStatus.Extra,
+            _ when uploadType is not (null or "" or "default" or "html") => ItchUploadStatus.Extra,
             _ when ItchJson.Field(item, "preorder").ValueKind == JsonValueKind.True => ItchUploadStatus.Preorder,
-            _ when !linux && !windows => ItchUploadStatus.UnsupportedPlatform,
+            _ when !linux && !windows && !html => ItchUploadStatus.UnsupportedPlatform,
             "build" when buildId <= 0 => ItchUploadStatus.MissingBuild,
             "build" when nestedBuild > 0 && advertisedBuild > 0 && nestedBuild != advertisedBuild ||
                          ItchJson.Number(build, "uploadId") is > 0 and var buildUpload &&
@@ -382,9 +397,9 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
             userVersion ?? (buildId > 0 && ItchJson.Number(build, "version") is > 0 and var version
                 ? version.ToString(CultureInfo.InvariantCulture) : null),
             linux, windows, status, ReadLabel(item, "displayName"), ReadLabel(item, "channelName"),
-            ReadHost(item), HasPlatform(platforms, "osx"), HasPlatform(platforms, "android"))
+            ReadHost(item), HasPlatform(platforms, "osx"), HasPlatform(platforms, "android"), html)
         {
-            LaunchTargets = ItchLaunchHint.Parse(item),
+            LaunchTargets = hints,
             Storage = storage,
             DeveloperVersion = userVersion,
             LinuxArchitecture = ReadArchitecture(platforms, "linux"),

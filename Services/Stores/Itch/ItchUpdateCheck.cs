@@ -89,7 +89,7 @@ internal sealed record ItchUpdateResult(ItchUpdateState State, long? InstalledBu
             return new(ItchUpdateState.ExternalPackage);
         var saved = receipt.InstalledUpload;
         if (upload == null || upload.Id != receipt.Upload ||
-            !(receipt.Platform == "linux" ? upload.Linux : upload.Windows) ||
+            !upload.MatchesPlatform(receipt.Platform) ||
             saved != null && saved.Channel != upload.ChannelName ||
             upload.Status is ItchUploadStatus.Demo or ItchUploadStatus.Extra or ItchUploadStatus.Preorder)
             return new(ItchUpdateState.UploadUnavailable);

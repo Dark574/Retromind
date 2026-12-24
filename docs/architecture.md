@@ -1390,6 +1390,11 @@ prefixes, GOG staging data, themes, caches, and backups are outside its scope. S
 as at least one node or item references them. The settings **Data** tab opens the report dialog; scanning and copying
 the report never mutates JSON or deletes files.
 
+The report window owns its three adjustable widths through `LibraryHealthViewModel`. The table
+header and virtualized rows use the same widths and share horizontal scrolling. The active filter
+publishes a single result list. Rescans and filters keep the current widths until the window closes.
+The selected finding supplies the wrapped detail view and the report retains the original fields.
+
 The same dialog checks the confirmed GOG offline installer archive independently of the library tree.
 The check uses the archive manifest, package receipts and installer file metadata. It reports missing
 or possibly changed installers and unrecorded candidates, including directories with no assignment.
@@ -1714,6 +1719,10 @@ using their own current handles, package receipts and approval documents.
   active product registration. Historical installation references remain in the library.
   Local imports and explicit verification retain current object and parent stamps;
   earlier exact ext filesystem observations can still identify an unchanged file.
+  A local main installer can link to a library item by its stable ID. A compatible existing
+  archive group can collect its variants. The link can also stay in its original group or
+  create a new group. The writer checks the preview, archive identity and active references.
+  It publishes the package link and group changes together without moving any installer files.
   The local import dialog also copies selected external files or moves unbound files from a confirmed
   provider archive. All three entry paths use the same local package registration and preserve the
   selected relative structure. A copy calculates its SHA-256 evidence as it writes the private
@@ -2611,7 +2620,7 @@ runs and checks the actual response before writing new bytes. The queue stores t
 The install receipt and media editor record external provenance. Only a hash of the full final URL, including its
 query, may enter a resume record. Renewed query parameters on an external host therefore force a fresh transfer.
 
-For eligible Linux and Windows uploads, including hosted uploads, the user can choose an existing local archive
+For eligible Linux, Windows and HTML5 uploads, including hosted uploads, the user can choose an existing local archive
 and explicitly confirm the game, upload, optional build and platform. The picker uses the same ownership checks
 for access to the upload metadata. The queued local job runs without contacting Butler, itch.io or the file host.
 Hosted uploads with inconclusive filenames get a bounded read of the authorized artifact prefix. Retromind checks
@@ -2655,6 +2664,14 @@ permissions. Retromind performs bounded static inspection of its own extraction 
 permission only during publication. It can recognize straight-line shell wrappers that prepare the environment or
 working directory and invoke a verified local ELF executable. Helper programs rank below game targets. An
 unambiguous target is selected automatically, with an explicit manual-choice option in the package dialog.
+
+Downloadable browser packages use the `html` platform. The bounded start-page scan checks local
+HTML file structure, existing manifest hints and possible documentation. Manual packages can show
+both native and browser targets. The original relative structure is installed with the selected
+page and exact installation receipt. Replacement validates a retained page against the new
+package or asks for a new target before publishing. Play verifies the installed receipt and safe
+page again and hands the absolute local path to the standard Linux desktop opener as one
+argument. The handoff has no tracked game process. Browser storage stays with the browser.
 
 The launch target and credential-free receipt are published with the directory using a no-replacement rename.
 The media item uses paths matching the confirmed installation path's portable or absolute form. The media editor

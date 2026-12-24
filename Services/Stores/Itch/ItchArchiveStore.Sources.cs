@@ -37,7 +37,7 @@ internal sealed partial class ItchArchiveStore
         internal ItchPackageSelection Selection => new(0, Guid.Empty,
             new(Receipt.UploadId, Receipt.BuildId, Path.GetFileName(Receipt.PackagePath), Receipt.Length,
                 DisplayVersion, Receipt.Platform == "linux", Receipt.Platform == "windows",
-                ItchUploadStatus.Ready, Receipt.Evidence.Offer.DisplayName, Receipt.Evidence.Offer.Channel),
+                ItchUploadStatus.Ready, Receipt.Evidence.Offer.DisplayName, Receipt.Evidence.Offer.Channel, Html: Receipt.Platform == ItchPlatform.Browser),
             Receipt.Platform);
     }
 

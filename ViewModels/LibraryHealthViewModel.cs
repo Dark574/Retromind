@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Models;
@@ -23,7 +23,10 @@ public sealed record LibraryHealthIssueRow(
     string OwnerText,
     string NodePathText,
     string LocationText,
-    string SizeText);
+    string SizeText)
+{
+    public string FullText => string.Join("\n", TypeText, OwnerText, LocationText);
+}
 
 public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
 {
@@ -53,7 +56,36 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowEmptyResult))]
     private bool _hasReport;
 
-    public ObservableCollection<LibraryHealthIssueRow> VisibleIssues { get; } = new();
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedIssue))]
+    private LibraryHealthIssueRow? _selectedIssue;
+
+    [ObservableProperty] private IReadOnlyList<LibraryHealthIssueRow> _visibleIssues = [];
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(TableWidth))]
+    private GridLength _typeWidth = new(310);
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(TableWidth))]
+    private GridLength _ownerWidth = new(220);
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(TableWidth))]
+    private GridLength _locationWidth = new(460);
+
+    // Keep room for the vertical scrollbar without moving either set of columns.
+    public double TableWidth => TypeWidth.Value + OwnerWidth.Value + LocationWidth.Value + 20;
+    public bool HasSelectedIssue => SelectedIssue != null;
+    public string FindingDetailsText => T("LibraryHealth.FindingDetails", "Full finding");
+
+    internal double ColumnWidthAt(int column) =>
+        (column == 0 ? TypeWidth : column == 1 ? OwnerWidth : LocationWidth).Value;
+
+    internal void ResizeColumn(int column, double width)
+    {
+        var value = new GridLength(Math.Clamp(width, column == 2 ? 140 : 100, 1600));
+        switch (column)
+        {
+            case 0: TypeWidth = value; break;
+            case 1: OwnerWidth = value; break;
+            case 2: LocationWidth = value; break;
+        }
+    }
     public IReadOnlyList<LibraryHealthFilterOption> FilterOptions { get; }
 
     public string Title => T("LibraryHealth.Title", "Library check");
@@ -61,7 +93,7 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         "LibraryHealth.Description",
         "Checks library references, managed media folders and the confirmed GOG installer archive.");
     public string ScanText => T("LibraryHealth.Scan", "Check again");
-    public string CancelText => T("Button_Cancel", "Cancel");
+    public string CancelText => DownloadStrings.Cancel;
     public string CopyReportText => T("LibraryHealth.CopyReport", "Copy report");
     public string CloseText => T("Button_Close", "Close");
     public string TypeHeader => T("LibraryHealth.Header.Type", "Problem");
@@ -224,9 +256,8 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         var rows = SelectedFilter.Kind.HasValue
             ? _allRows.Where(row => row.Issue.Kind == SelectedFilter.Kind.Value)
             : _allRows;
-        VisibleIssues.Clear();
-        foreach (var row in rows)
-            VisibleIssues.Add(row);
+        SelectedIssue = null;
+        VisibleIssues = rows.ToArray();
     }
 
     private int Count(LibraryHealthIssueKind kind) =>

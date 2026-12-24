@@ -9,7 +9,9 @@ namespace Retromind.Helpers;
 
 internal static class SystemFileManagerLauncher
 {
-    internal static async Task<bool> OpenLinuxDirectoryAsync(string path, CancellationToken ct)
+    internal static Task<bool> OpenLinuxDirectoryAsync(string path, CancellationToken ct) => OpenLinuxPathAsync(path, ct);
+
+    internal static async Task<bool> OpenLinuxPathAsync(string path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         try

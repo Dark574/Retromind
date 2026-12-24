@@ -14,16 +14,18 @@ namespace Retromind.ViewModels;
 
 public sealed class LocalArchiveGameChoice
 {
-    internal LocalArchiveGameChoice(LocalArchiveGameLink link, string title, string details, GameArchiveProductKey? archiveProduct = null)
+    internal LocalArchiveGameChoice(LocalArchiveGameLink link, string title, string details, GameArchiveProductKey? archiveProduct = null, Guid? localProduct = null)
     {
         Link = link;
         Title = title;
         Details = details;
         ArchiveProduct = archiveProduct;
+        LocalProduct = localProduct;
     }
 
     internal LocalArchiveGameLink Link { get; }
     internal GameArchiveProductKey? ArchiveProduct { get; }
+    internal Guid? LocalProduct { get; }
     public string Title { get; }
     public string Details { get; }
     public string Label => Title + " · " + Details;
@@ -41,11 +43,11 @@ internal static class LocalArchiveGameChoices
     };
 
     internal static LocalArchiveGameChoice? Create(LocalArchiveGameKind kind, Guid? archive, string id, string title, string detail,
-        GameArchiveProductKey? archiveProduct = null)
+        GameArchiveProductKey? archiveProduct = null, Guid? localProduct = null)
     {
         var hint = title.Length > 256 ? title[..256] : title;
         var link = LocalArchiveGameLink.TryCreate(kind, archive, id, LocalArchiveManifest.IsLabel(hint, 256) ? hint : null);
-        return link == null ? null : new(link, title, string.IsNullOrWhiteSpace(detail) ? Source(kind) : Source(kind) + " · " + detail, archiveProduct);
+        return link == null ? null : new(link, title, string.IsNullOrWhiteSpace(detail) ? Source(kind) : Source(kind) + " · " + detail, archiveProduct, localProduct);
     }
 
     internal static IEnumerable<LocalArchiveGameChoice> Local(LocalArchiveManifest? manifest) =>
@@ -72,7 +74,10 @@ internal static class LocalArchiveGameChoices
                 var provider = StoreProviderBadgeHelper.GetBadgeText(item);
                 var path = item.GetPrimaryFile()?.Path;
                 var detail = string.Join(" · ", new[] { provider, category, path }.Where(value => !string.IsNullOrWhiteSpace(value)));
-                if (Create(LocalArchiveGameKind.Library, null, item.Id, item.Title, detail, StoreArchiveProduct(item)) is { } choice)
+                var storedProduct = item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.LocalArchiveProduct);
+                Guid? localProduct = storedProduct is { Length: 38 } && storedProduct.StartsWith("local:", StringComparison.Ordinal) &&
+                    Guid.TryParseExact(storedProduct.AsSpan(6), "N", out var local) ? local : null;
+                if (Create(LocalArchiveGameKind.Library, null, item.Id, item.Title, detail, StoreArchiveProduct(item), localProduct) is { } choice)
                     candidates.Add(choice);
             }
             foreach (var child in node.Children) Visit(child, category);

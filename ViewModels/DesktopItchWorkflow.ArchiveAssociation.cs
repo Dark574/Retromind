@@ -51,7 +51,7 @@ internal sealed partial class DesktopItchWorkflow
         var providerTitle = first.Association.Title ?? ItchArchiveMetadata.Label(game.Title);
         if (platform < 0) return new(first.ProductKey, game.Title, new(gameId, Title: providerTitle));
         var variants = packages.Where(entry => entry.Association.GameId == gameId && entry.Association.UploadId != null &&
-            (platform < 0 || entry.Receipt.Platform == (platform == 0 ? "linux" : "windows")))
+            (platform < 0 || entry.Receipt.Platform == ItchPlatform.At(platform)))
             .DistinctBy(entry => (entry.Association.UploadId, entry.Association.BuildId)).Select(entry =>
                 new ItchChoiceDialog.Choice<ItchArchiveAssociation>(entry.Association with { Title = providerTitle }, ArchiveEntryText(entry) + "\n" +
                     (entry.Association.Offer?.DisplayName ?? entry.Association.Offer?.Filename ?? ""))).ToArray();
@@ -76,8 +76,8 @@ internal sealed partial class DesktopItchWorkflow
                 ItchPackageList packages;
                 using (BeginBusyCursor(owner))
                     packages = await provider.GetPackagesAsync(gameId, timeout.Token);
-                var choices = UploadChoices(packages).Where(choice => choice.Value.Upload.Id > 0 && choice.Value.Platform is ("linux" or "windows") &&
-                    (platform < 0 || choice.Value.Platform == (platform == 0 ? "linux" : "windows"))).Select(choice =>
+                var choices = UploadChoices(packages).Where(choice => choice.Value.Upload.Id > 0 && ItchPlatform.IsSupported(choice.Value.Platform) &&
+                    (platform < 0 || choice.Value.Platform == ItchPlatform.At(platform))).Select(choice =>
                     new ItchChoiceDialog.Choice<ItchArchiveAssociation>(
                         new(gameId, choice.Value.Upload.Id, choice.Value.Upload.BuildId, ItchArchiveOffer.From(choice.Value.Upload), providerTitle),
                         choice.Label + (choice.Value.Upload.Filename.Length > 0 && choice.Value.Upload.Filename != choice.Value.Upload.Label
@@ -118,7 +118,7 @@ internal sealed partial class DesktopItchWorkflow
             label.Text = BindingText(selected, title);
         }
         var choice = new ItchChoiceDialog.Choice<ItchArchiveStore.Entry>(entry, ArchiveEntryText(entry));
-        var platform = entry.Receipt.Platform == "linux" ? 0 : 1;
+        var platform = ItchPlatform.Index(entry.Receipt.Platform);
         var accepted = await ItchChoiceDialog.ChooseAsync(owner, T("Itch.Archive.EditBinding", "Edit provider association"), [choice],
             T("Itch.Archive.Continue", "Continue"), choice, label, extraActions:
             [

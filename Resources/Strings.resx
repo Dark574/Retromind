@@ -149,9 +149,11 @@ Use Pause to stop the selected transfer and Resume to continue. Cancel ends the 
 
 In Settings → Download Manager, set the daily time window and Automatic game updates. Keep Retromind running during the window. Start now bypasses the window for the selected job. The MB/s limit applies to GOG and supported itch.io downloads. Set it to 0 for no limit. Epic has no reliable speed limit.
 
-GOG downloads a separate installer. When Install becomes available, the package is ready and the game still needs to be updated. You can start a prepared GOG installer while the rest of the queue is paused. itch.io can download a package first and then install it, depending on the job and your settings. Continue on the desktop if you need to choose a launch program. Epic uses Legendary to write into the game folder during the download. In Download only mode, Epic updates wait for your approval. Resume the queue before starting an Epic update or repair.
+GOG downloads a separate installer. When Install becomes available, the package is ready and the game still needs to be updated. You can start a prepared GOG installer while the rest of the queue is paused. itch.io can download a package first and then install it, depending on the job and your settings. Continue on the desktop if you need to choose a launch file. Epic uses Legendary to write into the game folder during the download. In Download only mode, Epic updates wait for your approval. Resume the queue before starting an Epic update or repair.
 
-To turn it off, clear Enable Download Manager under Settings → Download Manager and save. You can still open Download Manager from the title bar while jobs are outstanding.</value></data>
+To turn it off, clear Enable Download Manager under Settings → Download Manager and save. You can still open Download Manager from the title bar while jobs are outstanding.
+
+Use Open on itch.io for browser projects without a package. For a downloadable browser game, select HTML5 (Browser). If you download the game manually, select the downloaded file. Retromind installs the whole package. If several launch files fit, choose the page by its relative path. Select Play to open the installed page in your default browser. Games that need a web server cannot start this way. Some games save in the browser. Use the same browser and installation folder when possible. Retromind does not transfer those saves.</value></data>
     <data name="Help.Workflow.Archive.Title" xml:space="preserve"><value>Game archive</value></data>
     <data name="Help.Workflow.Archive.Description" xml:space="preserve"><value>Keep installers and use them again offline.</value></data>
     <data name="Help.Workflow.Archive.Details" xml:space="preserve"><value>In Settings → Download Manager, turn on Enable game archive. Open the Game archive tab, choose a folder, select Confirm archive target, and save. Open Game archive from the title bar.
@@ -168,7 +170,9 @@ A relative archive path stays based on the Retromind data folder in a portable s
 
 For packages you download manually, put them in itch.io, choose Import existing itch.io packages, and confirm the suggested or manual details. Packages already in the archive can stay in place. If you copy an external package into the archive, the original stays where it was.
 
-Downloaded a game as a ZIP? Copy it to Lokal and choose Add… → Add local installer… Select the ZIP itself. If it has several possible launch files, choose the one that starts the installer. For a multipart setup, include the matching BIN files. Use Edit… to add or remove companion files later. Removing a companion from the package keeps the file on disk. A transfer you explicitly approve from another archive can move files. Review the selection before saving.</value></data>
+Downloaded a game as a ZIP? Copy it to Lokal and choose Add… → Add local installer… Select the ZIP itself. If it has several possible launch files, choose the one that starts the installer. For a multipart setup, include the matching BIN files. Use Edit… to add or remove companion files later. Removing a companion from the package keeps the file on disk. A transfer you explicitly approve from another archive can move files. Review the selection before saving.
+
+For a main game, choose Link to an existing game… to link it to a library entry, or Create a new local game for a separate archive entry. Choose an archive group to add another version to it. Use Edit… to change or remove the link. Linking leaves your library entry as it is and does not install the game.</value></data>
     <data name="Help.Workflow.Archive.Addons.Title" xml:space="preserve"><value>How do I organize add-ons and patches?</value></data>
     <data name="Help.Workflow.Archive.Addons.Details" xml:space="preserve"><value>DLC means downloadable add-on content. You can register a local DLC or patch as its own package before you have the main game. Later, use Edit… to link it to the main game. When you install the main package, choose any available add-ons and set their order. The main game goes first. If an add-on fails, check the job before trying it again.
 
@@ -236,7 +240,9 @@ To make a safety backup first, open Settings → Data, enable automatic metadata
 2. Click a statistic such as Favorites to see the matching entries. A title in Most played or Recently played takes you to its library entry.
 3. Open Settings → Data → Check library... Retromind looks for missing launch or media files, unused files in managed media folders and inconsistent entries. Filter the findings if needed or choose Copy report.
 
-The check only reports what it finds. It leaves files intact. The search for unused media is limited to the media folders Retromind manages for existing categories.</value></data>
+The check only reports what it finds. It leaves files intact. The search for unused media is limited to the media folders Retromind manages for existing categories.
+
+Drag the borders of Problem, Item / category or File / value in the table header. Scroll horizontally if needed. Select a row and press Tab to reach Full finding. The problem, title and path all wrap there. Copy report still includes the full text.</value></data>
     <data name="Help.Workflow.MultiDisc.Title" xml:space="preserve"><value>Set up games with several discs</value></data>
     <data name="Help.Workflow.MultiDisc.Description" xml:space="preserve"><value>Keep a game’s discs together and put them in launch order.</value></data>
     <data name="Help.Workflow.MultiDisc.Details" xml:space="preserve"><value>1. Right-click the target category and choose Add Media.
@@ -1533,6 +1539,7 @@ The program may not have started correctly.</value>
     <data name="LibraryHealth.Header.Type" xml:space="preserve"><value>Problem</value></data>
     <data name="LibraryHealth.Header.Owner" xml:space="preserve"><value>Item / category</value></data>
     <data name="LibraryHealth.Header.Node" xml:space="preserve"><value>Library path</value></data>
+    <data name="LibraryHealth.FindingDetails" xml:space="preserve"><value>Full finding</value></data>
     <data name="LibraryHealth.Header.Location" xml:space="preserve"><value>File / value</value></data>
     <data name="LibraryHealth.Header.Size" xml:space="preserve"><value>Size</value></data>
     <data name="LibraryHealth.Summary.MissingAssets" xml:space="preserve"><value>Missing media</value></data>
@@ -4171,7 +4178,7 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Install.InconsistentBuild" xml:space="preserve"><value>The build does not match the upload</value></data>
     <data name="Itch.Install.BuildUnavailable" xml:space="preserve"><value>Full Wharf archive unavailable</value></data>
     <data name="Itch.Install.Preorder" xml:space="preserve"><value>Preorder placeholder</value></data>
-    <data name="Itch.Install.UnsupportedPlatform" xml:space="preserve"><value>No Linux or Windows package</value></data>
+    <data name="Itch.Install.UnsupportedPlatform" xml:space="preserve"><value>No supported Linux, Windows or HTML5 package</value></data>
     <data name="Itch.Install.UnsupportedFormat" xml:space="preserve"><value>Unsupported archive format. Use ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, 7z or RAR.</value></data>
     <data name="Itch.Install.ArchiveReaderUnavailable" xml:space="preserve"><value>The archive reader is unavailable</value></data>
     <data name="Itch.Install.UploadUnavailable" xml:space="preserve"><value>Download unavailable to this account</value></data>
@@ -4229,7 +4236,14 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Downloads.Reason.ItchAccountChanged" xml:space="preserve"><value>The itch.io sign-in changed. Cancel this order and select the package again.</value></data>
     <data name="Downloads.Reason.ItchDownloadDenied" xml:space="preserve"><value>itch.io denied access or the selected package is no longer available.</value></data>
     <data name="Downloads.Reason.ItchTargetUnavailable" xml:space="preserve"><value>The original installation volume is unavailable or has changed.</value></data>
-    <data name="Downloads.Reason.ItchInvalidPackage" xml:space="preserve"><value>The archive has an unsupported format, is damaged, or contains no supported game executable.</value></data>
+    <data name="Itch.Platform.Browser" xml:space="preserve"><value>HTML5 (browser)</value></data>
+    <data name="Itch.Install.ChooseStartTarget" xml:space="preserve"><value>Choose how to start the game</value></data>
+    <data name="Itch.Install.ConfirmStartTarget" xml:space="preserve"><value>Use this start file</value></data>
+    <data name="Itch.Launch.Html" xml:space="preserve"><value>HTML5 start page</value></data>
+    <data name="Itch.Browser.PageUnavailable" xml:space="preserve"><value>The saved start page is missing or cannot be opened safely. Check the game folder and restore the page or choose the package again.</value></data>
+    <data name="Itch.Browser.OpenFailed" xml:space="preserve"><value>The start page could not be opened in the browser. Check your default browser and try Play again.</value></data>
+    <data name="Downloads.Reason.ItchNoStartTarget" xml:space="preserve"><value>The archive unpacked successfully. It contains no suitable start file. Check that you chose the full game package for this platform.</value></data>
+    <data name="Downloads.Reason.ItchInvalidPackage" xml:space="preserve"><value>The archive is damaged or its format is unsupported. Choose an intact copy of the game package.</value></data>
     <data name="Downloads.Reason.ItchLocalSourceChanged" xml:space="preserve"><value>The selected local archive changed. Select the file again and queue a new installation.</value></data>
     <data name="Downloads.Reason.ItchLocalSourceUnavailable" xml:space="preserve"><value>The selected local archive is unavailable. Reconnect its drive or queue the installation with an accessible file.</value></data>
     <data name="Downloads.Reason.ItchExternalUnsupportedArchive" xml:space="preserve"><value>The external response could not be verified as a supported archive. Open the itch.io page or use a local archive.</value></data>
@@ -5182,6 +5196,13 @@ Destination
   <data name="LocalArchive.LinkInvalid" xml:space="preserve"><value>Game association is damaged. Choose a game again or clear the association.</value></data>
   <data name="LocalArchive.LinkUnavailable" xml:space="preserve"><value>Game currently unavailable or removed</value></data>
   <data name="LocalArchive.LinkNone" xml:space="preserve"><value>No associated game</value></data>
+  <data name="LocalArchive.LinkExistingGame" xml:space="preserve"><value>Link to an existing game…</value></data>
+  <data name="LocalArchive.NewMainGame" xml:space="preserve"><value>Create a new local game</value></data>
+  <data name="LocalArchive.NewMainGamePreview" xml:space="preserve"><value>This package gets its own group in the game archive.</value></data>
+  <data name="LocalArchive.MainGameTarget" xml:space="preserve"><value>Archive group for this package · {0}</value></data>
+  <data name="LocalArchive.MainGameRemoveEmpty" xml:space="preserve"><value>The previous group will be empty and will be removed from the archive.</value></data>
+  <data name="LocalArchive.AssignmentChanged" xml:space="preserve"><value>The archive group is ambiguous or has changed. Check the existing groups and select the target again.</value></data>
+  <data name="LocalArchive.AssignmentReferenced" xml:space="preserve"><value>A library entry refers to this package in its current archive group. Keep the package there to preserve the reference.</value></data>
   <data name="LocalArchive.LinkChoose" xml:space="preserve"><value>Choose game…</value></data>
   <data name="LocalArchive.LinkSearch" xml:space="preserve"><value>Find game</value></data>
   <data name="LocalArchive.LinkSelect" xml:space="preserve"><value>Select game</value></data>

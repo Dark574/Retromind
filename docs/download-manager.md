@@ -130,6 +130,12 @@ verified NTFS-3g configuration lacks the required no-replace rename. Initializin
 also require that operation. Retromind reports the restriction and preserves existing installer files.
 Existing independently configured archives stay at their previous locations until a future migration.
 
+When adding a local main-game installer, select **Link to an existing game…** to choose a library
+entry, or **Create a new local game** to give the installer its own archive entry. Select an existing
+archive group to add another version to that group. Use **Edit…** on the installer to add, change
+or remove the link later. Retromind updates the archive registration and leaves installed games and
+installer files in place.
+
 Both queued GOG downloads and manual installations use one readable archive folder per base game,
 for example `Spielearchiv/GOG/My_Game (123)/`. Main-game and DLC installer files are stored
 directly together in that folder when their names are distinct. If filenames match and contents differ,

@@ -35,7 +35,7 @@ internal sealed partial class DesktopItchWorkflow
         var available = entry.Available
             ? T("Itch.Archive.Available", "Available locally")
             : T("Itch.Archive.Unavailable", "Missing or changed");
-        return $"{receipt.Title} · {version} · {(receipt.Platform == "linux" ? "Linux" : "Windows")} · " +
+        return $"{receipt.Title} · {version} · {ItchPlatform.Label(receipt.Platform)} · " +
                $"{receipt.Length / (1024d * 1024d):N1} MiB\n{ArchiveOriginText(receipt.Origin)} · {available} · {receipt.ArchivedAt.ToLocalTime():g}";
     }
 
@@ -109,7 +109,7 @@ internal sealed partial class DesktopItchWorkflow
             categories, T("Itch.Archive.Continue", "Continue"), details: new TextBlock { Text = ArchiveEntryText(entry) });
         if (category == null)
             return false;
-        var platform = receipt.Platform == "linux" ? "Linux" : "Windows";
+        var platform = ItchPlatform.Label(receipt.Platform);
         var newItem = ItchArchiveMetadata.IsLocalProduct(product) ||
             receipt.Origin == ItchArchiveOrigin.Manual && entry.Association.GameId != ItchArchiveMetadata.ProviderId(product)
             ? new MediaItem
@@ -181,9 +181,14 @@ internal sealed partial class DesktopItchWorkflow
                 break;
             }
         stem = Path.GetFileNameWithoutExtension(stem);
-        var match = System.Text.RegularExpressions.Regex.Match(stem, @"[-_. ]+(linux|windows|win64|win32|win)(?:[-_. ]+(?:x64|x86_64|amd64))?$",
+        var match = System.Text.RegularExpressions.Regex.Match(stem, @"[-_. ]+(linux|windows|win64|win32|win|html5|html)(?:[-_. ]+(?:x64|x86_64|amd64))?$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        var platform = match.Success ? match.Groups[1].Value.Equals("linux", StringComparison.OrdinalIgnoreCase) ? "linux" : "windows" : null;
+        var platform = match.Success ? match.Groups[1].Value.ToLowerInvariant() switch
+        {
+            "linux" => "linux",
+            "html" or "html5" => ItchPlatform.Browser,
+            _ => "windows"
+        } : null;
         if (match.Success) stem = stem[..match.Index];
         if (platform != null && System.Text.RegularExpressions.Regex.IsMatch(stem, @"[A-Za-z][-_ ]v?\d{1,2}_\d{1,3}(?:_\d{1,3})?$"))
             stem = System.Text.RegularExpressions.Regex.Replace(stem, @"(?<=\d)_(?=\d)", ".");
@@ -199,8 +204,8 @@ internal sealed partial class DesktopItchWorkflow
         var suggested = SuggestArchiveImport(path);
         var title = new TextBox { MaxLength = 200, Text = suggested.Title };
         var version = new TextBox { MaxLength = 200, Text = suggested.Version };
-        var platform = new ComboBox { ItemsSource = new[] { "Linux", "Windows" },
-            SelectedIndex = suggested.Platform == "linux" ? 0 : suggested.Platform == "windows" ? 1 : -1 };
+        var platform = new ComboBox { ItemsSource = ItchPlatform.Labels(),
+            SelectedIndex = ItchPlatform.Index(suggested.Platform) };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var inside = StoreMutationSafety.Contains(folder, path);
         var pending = downloads.Snapshot().Select(row => row.Job)
@@ -258,7 +263,7 @@ internal sealed partial class DesktopItchWorkflow
                     error.Text = T("Itch.Archive.InvalidAssignment", "Enter a game title and select a platform.");
                     return Task.FromResult(false);
                 }
-                var os = platform.SelectedIndex == 0 ? "linux" : "windows";
+                var os = ItchPlatform.At(platform.SelectedIndex);
                 var offer = binding.Association.Offer ?? new ItchArchiveOffer(ItchArchiveMetadata.Label(Path.GetFileName(path)), null, null, null, null);
                 var plan = new ItchDownloadPlan(0, Guid.Empty, binding.Association.UploadId, binding.Association.BuildId, Guid.Empty, 0, 0, 0, null,
                     SharedStagingOnly: true, LocalSource: source, Archive: new(target, gameTitle, offer, Only: true, Import: true,

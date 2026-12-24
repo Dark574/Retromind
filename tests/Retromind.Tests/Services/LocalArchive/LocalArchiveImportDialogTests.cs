@@ -51,7 +51,7 @@ public sealed partial class LocalArchiveStoreTests
         await form.PrefillAsync([alpine]);
         Assert.True(form.ShowTitle);
         Assert.False(form.ShowProductChoice);
-        Assert.False(form.ShowGamePicker);
+        Assert.True(form.ShowGamePicker);
         Assert.Null(form.GameLink);
 
         ChangeType(form, LocalArchivePackageType.Patch);
@@ -100,7 +100,7 @@ public sealed partial class LocalArchiveStoreTests
         form.PackageName = "\u0001"; // hidden and unused
         await form.TargetSuggestionReady;
         Assert.Null(form.GameLink);
-        Assert.False(form.ShowGamePicker);
+        Assert.True(form.ShowGamePicker);
         Assert.False(form.ShowPackageName);
         Assert.False(form.ShowProductChoice);
         Assert.Equal("Close Combat I", form.TargetFolder);

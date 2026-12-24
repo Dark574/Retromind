@@ -190,7 +190,8 @@ public sealed partial class LocalArchiveStoreTests
         var source = await store.PrepareInstallAsync(new(reopened.Manifest.Archive, added.Product, added.Package), static x => x, default);
         Assert.Equal(added.Package, source.Package.Key.Package);
         var edited = await store.EditAsync(Edit(reopened, added.Product, added.Package) with { GameLink = null }, _ => true);
-        Assert.Equal(LocalArchiveManifest.CurrentVersion, edited.Catalog.Manifest.Version);
+        Assert.Equal(invalid ? LocalArchiveManifest.CurrentVersion : LocalArchiveManifest.PreviousVersion, edited.Catalog.Manifest.Version);
+        if (!invalid) Assert.Equal(reopened.Stamp, edited.Catalog.Stamp);
         Assert.Null(edited.Catalog.Index.Products[added.Product].Packages.Single().GameLink);
         Assert.Equal(original, edited.Catalog.Manifest.Files);
     }

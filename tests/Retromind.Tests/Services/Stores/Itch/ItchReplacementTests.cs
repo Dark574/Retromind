@@ -17,6 +17,54 @@ namespace Retromind.Tests.Services.Stores.Itch;
 public sealed class ItchReplacementTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task F28J01_UpdatesKeepThePageOrChooseAgainBeforePublishing(bool keepPath)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
+        const string page = "Nested/First page.html";
+        const string moved = "New folder/index.HTML";
+        const string html = "<!doctype html><html><canvas></canvas><script>void 0</script></html>";
+        var target = Path.Combine(root.CreateDirectory("games"), "Game");
+        var selection = Selection(null) with { Platform = ItchPlatform.Browser };
+        var plan = ItchDownloadPlan.Create(root.RootPath, selection, null, target) with
+        {
+            LocalSource = ItchLocalPackageSource.Capture(root.RootPath, CreateArchive(root, "first", new() { [page] = html }), true)
+        };
+        var initial = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Itch, DownloadKind.Installation, "", false, false, false,
+            DownloadState.Queued, Platform: ItchPlatform.Browser, StoreGameId: "101", Itch: plan);
+        var installer = new ItchInstallation(root.RootPath, initial);
+        var installTarget = installer.Target();
+        var work = await installer.OpenWorkAsync(installTarget, default);
+        using var source = installer.OpenPackage(work);
+        var artifact = await source.HashAsync(null, null, default);
+        var candidate = installer.Extract(installTarget, work, source, default);
+        var launch = Assert.Single(ItchLaunchTarget.Find(candidate.Directory, ItchPlatform.Browser));
+        var installed = installer.Publish(installTarget, candidate, artifact, launch, source);
+        var item = new MediaItem { Id = initial.ItemId };
+        var update = PlanReplacement(root, installed, null, "updated", new() { [keepPath ? page : moved] = html })
+            with { Platform = ItchPlatform.Browser };
+        var replacement = new ItchInstallation(root.RootPath, update);
+        var bound = replacement.Target();
+        var (old, receipt) = replacement.OpenPrevious(bound);
+        var updateWork = await replacement.OpenWorkAsync(bound, default);
+        using var input = replacement.OpenPackage(updateWork);
+        var downloaded = await input.HashAsync(null, null, default);
+        var unpacked = replacement.Extract(bound, updateWork, input, default);
+        var tree = new ItchReplacementTree(old, receipt, unpacked, default);
+        tree.Merge(ItchConflictResolution.KeepExisting, default);
+        var retained = DesktopItchWorkflow.ValidateReplacementLaunch(item, old, unpacked, receipt);
+        Assert.Equal(keepPath ? page : null, retained?.Path);
+        Assert.True(File.Exists(Path.Combine(target, page)));
+        var chosen = retained ?? Assert.Single(ItchLaunchTarget.Find(unpacked.Directory, ItchPlatform.Browser));
+        var published = replacement.PublishReplacement(bound, updateWork, unpacked, tree, downloaded, chosen, input);
+        Assert.True(published.Launch.Browser);
+        Assert.Equal(keepPath ? page : moved, published.Launch.Path);
+        Assert.Equal(keepPath, File.Exists(Path.Combine(target, page)));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

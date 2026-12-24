@@ -37,7 +37,7 @@ internal enum DownloadReason
     GogDlcInstallerUnavailable, GogPreparationCapacity, GogInstallationPartial,
     GogInstallationLimited, GogInstallationUncertain, GogDependencyBlocked, GogRecoveryConflict, GogRecoveredSourceReady,
     LocalSourceUnavailable, LocalSourceChanged, LocalInstallationUncertain, LocalChooseStartFile, LocalTargetChanged, LocalAdditionalFailed, LocalAdditionalStartMissing,
-    ItchArchiveCapacity, GogArchiveFolderConflict, GameArchiveDisabled
+    ItchArchiveCapacity, GogArchiveFolderConflict, GameArchiveDisabled, ItchNoStartTarget
 }
 
 internal sealed record DownloadJob(

@@ -134,9 +134,9 @@ internal sealed partial class ItchProvider
         Func<string> getCredential, CancellationToken ct, bool prepareDownload)
     {
         var reply = await butler.CallAsync(ItchRpcMethod.Uploads, new { gameId, fresh = true }, ct).ConfigureAwait(false);
-        var uploads = ParseFreshUploads(reply, gameId);
+        var uploads = ParseFreshUploads(reply, gameId, variants.Any(scope => scope.Variant.Platform == ItchPlatform.Browser));
         var byId = uploads.ToLookup(upload => upload.Id);
-        (bool Accessible, bool Bundle, long? Key, Uri? Page)? access = null;
+        PackageAccess? access = null;
         var probes = new Dictionary<long, ItchPackageTransfer.PartialIdentity?>();
         var historical = new Dictionary<(long Upload, long Build), long?>();
         var transfer = packageTransfer ?? ItchPackageTransfer.Shared;
@@ -157,7 +157,7 @@ internal sealed partial class ItchProvider
                 // An accessible list can omit an upload. Without access
                 // evidence we cannot distinguish permission from removal.
                 await RequireAccess().ConfigureAwait(false);
-                var alternatives = uploads.Where(candidate => (key.Platform == "linux" ? candidate.Linux : candidate.Windows) &&
+                var alternatives = uploads.Where(candidate => candidate.MatchesPlatform(key.Platform) &&
                     candidate.Status is ItchUploadStatus.Ready or ItchUploadStatus.ProbeRequired or ItchUploadStatus.External)
                     .Select(candidate => candidate.Id).Distinct().Count();
                 return Success(ItchArchiveUpdateReason.UploadMissing, alternatives: alternatives);
@@ -242,7 +242,7 @@ internal sealed partial class ItchProvider
         failure is ItchFailure.Catalog or ItchFailure.NotFound or ItchFailure.Forbidden or ItchFailure.DownloadDenied;
 
     // Shared fresh-list validation for installed and archived checks.
-    private static ItchUpload[] ParseFreshUploads(JsonElement reply, long gameId)
+    private static ItchUpload[] ParseFreshUploads(JsonElement reply, long gameId, bool browserGame = false)
     {
         if (ItchJson.Field(reply, "stale").ValueKind == JsonValueKind.True)
             throw new ItchException(ItchFailure.Offline);
@@ -255,11 +255,11 @@ internal sealed partial class ItchProvider
             ItchJson.Number(item, "gameId") is > 0 and var owner && owner != gameId ||
             ItchJson.Number(ItchJson.Field(item, "build"), "gameId") is > 0 and var buildGame && buildGame != gameId))
             throw new ItchException(ItchFailure.Catalog);
-        return items.Select(ItchUpload.Parse).ToArray();
+        return items.Select(item => ItchUpload.Parse(item, browserGame)).ToArray();
     }
 
     internal static bool MatchesArchiveVariant(ItchArchiveVariant variant, ItchUpload upload) =>
-        upload.Id == variant.Upload && (variant.Platform == "linux" ? upload.Linux : upload.Windows) &&
+        upload.Id == variant.Upload && upload.MatchesPlatform(variant.Platform) &&
         (upload.ChannelName == null || ItchArchiveMetadata.Label(upload.ChannelName) != null) &&
         variant.Channel == ItchArchiveMetadata.Label(upload.ChannelName) &&
         upload.Status is not (ItchUploadStatus.Demo or ItchUploadStatus.Extra or ItchUploadStatus.Preorder or ItchUploadStatus.InconsistentBuild) &&

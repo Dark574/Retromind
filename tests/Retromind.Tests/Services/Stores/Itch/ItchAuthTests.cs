@@ -299,6 +299,46 @@ public sealed class ItchAuthTests : IDisposable
         Assert.False(Directory.Exists(portable));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task F28J01_BrowserProjectOffersOnlyItsListedPackageOrAStorePage(bool downloadable)
+    {
+        var state = new ItchHostState(Path.Combine(_root.FullName, "host"), Path.Combine(_root.FullName, "portable"));
+        using (var workspace = state.Open())
+        {
+            workspace.PrepareSession();
+            ItchDownloadCredentialTests.CreateProfile(workspace.Database);
+        }
+        using var http = new HttpClient(new TokenEndpoint(_ => throw new InvalidOperationException()));
+        var provider = new ItchProvider(state, new ItchOAuth(http, (_, _) => throw new InvalidOperationException()),
+            (_, _) => Task.FromResult<IItchButler>(new FakeButler((method, _, _) =>
+                Task.FromResult(JsonSerializer.SerializeToElement<object>(method switch
+                {
+                    ItchRpcMethod.Profiles => new { profiles = new[] { new { id = 42, lastConnected = "before" } } },
+                    ItchRpcMethod.UseSavedLogin => new { profile = new { id = 42, lastConnected = "after" } },
+                    ItchRpcMethod.Ownership => new { downloadKeyId = 300L, source = "download_key" },
+                    ItchRpcMethod.Game => new { game = new { id = 101, type = "html", url = "https://example.itch.io/local" } },
+                    ItchRpcMethod.Uploads => downloadable
+                        ? new { uploads = new[] { new { id = 201, type = "default", filename = "game.zip", storage = "hosted" } } }
+                        : new { uploads = Array.Empty<object>() },
+                    _ => throw new InvalidOperationException("Unexpected RPC in browser fixture.")
+                })))));
+        var packages = await provider.GetPackagesAsync(101, default);
+        Assert.NotNull(packages.StorePage);
+        if (!downloadable)
+        {
+            Assert.Empty(packages.Uploads);
+            return;
+        }
+
+        Assert.True(Assert.Single(packages.Uploads).Html);
+        var plan = new ItchDownloadPlan(42, packages.Session, 201, null, Guid.NewGuid(), 1, 0, 0, null);
+        var platformConfirmed = await provider.WithDownloadCredentialAsync<bool>(101, plan,
+            ItchPlatform.Browser, (_, _, upload, _) => Task.FromResult(upload.MatchesPlatform(ItchPlatform.Browser)), default);
+        Assert.True(platformConfirmed);
+    }
+
     [Fact]
     public async Task BundleWithoutClaimNeverListsUploadsOrAuthorizesTransfer()
     {

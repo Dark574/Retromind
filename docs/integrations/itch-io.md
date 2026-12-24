@@ -54,7 +54,7 @@ save the package there too. No upload or build identifier is required for this m
 file. Retromind verifies the file and keeps its provider association without pretending the
 manual file was verified by itch.io.
 
-1. Open **Install** on a linked entry and select the Linux or Windows package, platform and version. The picker
+1. Open **Install** on a linked entry and select the package, platform and version. The picker
    prefers selectable native Linux packages and sorts recognizable versions newest first within each group. Earlier
    and unsupported packages remain visible, with a reason when a package cannot be used.
 2. Confirm the full game folder before queueing. Retromind suggests an unused folder below `Library/itchio`.
@@ -64,6 +64,17 @@ manual file was verified by itch.io.
    download and installation drives. The archive is verified and extracted before Retromind publishes the installation.
    Review the launch target when there are several options. The media editor shows the installed folder.
    See [Wine and Proton runner versions](../user/launching-games.md#wine-and-proton-runner-versions) for Windows launch setup.
+
+Choose **HTML5 (Browser)** for a downloadable browser game. For a manual download, select the file
+in the installation dialog. For an archived package, open the game archive and select **Install…**
+on that package. If Retromind finds multiple start files, select the game's HTML page by its relative
+path. It installs the whole folder, including resources used by the page. Select **Play** to open
+the installed page in your default browser. A project with only an online page opens through
+**Open on itch.io**.
+
+This works for games that can run from a local file. A game that needs a web server may not
+load from disk. Some games save in the browser. Use the same browser and installation folder
+when possible. Retromind does not move browser saves to a different profile or location.
 
 Supported package formats are ZIP, TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ, 7z and supported single-volume RAR.
 Encrypted archives and multipart RAR packages are rejected. Wharf downloads use complete builds. The queue resumes a partial
@@ -97,6 +108,8 @@ local archives. A proven newer compatible archive package can be selected and in
 possible rollback, a different classic upload or an unverified local version in the picker.
 Retromind preserves the game path, runner, prefix and launch options. If the saved executable or working directory
 would be missing, choose a compatible package or adjust those settings.
+For browser games, Retromind keeps the start page if the new package still contains it. If the path
+changes, choose an available start page before the old installation is replaced.
 
 Retromind prepares the package beside the game and exchanges the directories after checking for a running game.
 It carries forward saves, mods and edited originals. For conflicting paths, you can keep the existing files, use

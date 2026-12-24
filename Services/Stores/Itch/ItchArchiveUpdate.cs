@@ -28,7 +28,7 @@ internal sealed record ItchArchiveVariant(string Product, long? Game, long? Uplo
 
     internal bool CanCheck => Game > 0 && Upload > 0;
     internal bool IsValid => ItchArchiveMetadata.IsProductKey(Product) && Game > 0 && Upload > 0 &&
-        Platform is "linux" or "windows" && ItchArchiveMetadata.ValidLabel(Channel) && Enum.IsDefined(Origin);
+        ItchPlatform.IsSupported(Platform) && ItchArchiveMetadata.ValidLabel(Channel) && Enum.IsDefined(Origin);
 }
 
 internal sealed record ItchArchiveOnlineOffer(long? Build, ItchArchiveOffer Metadata,

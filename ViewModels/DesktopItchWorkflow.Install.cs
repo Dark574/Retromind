@@ -104,7 +104,7 @@ internal sealed partial class DesktopItchWorkflow
             var package = selected.Value;
             var retainedConfiguration = HasRetainedConfiguration(item, package.Platform);
             string? runnerId = retainedConfiguration ? item.RunnerVersionId : null;
-            if (package.Platform == "windows" && !retainedConfiguration)
+            if (package.Platform == "windows" && !retainedConfiguration && destination.LocalSource == null && archived?.Receipt.Origin != ItchArchiveOrigin.Manual)
             {
                 var runner = await ChooseRunnerAsync(owner, item);
                 if (runner == null)
@@ -382,7 +382,7 @@ internal sealed partial class DesktopItchWorkflow
                 throw new ItchException(ItchFailure.LocalSourceUnavailable);
             var source = await Task.Run(() => ItchLocalPackageSource.Capture(AppPaths.DataRoot, path, preferPortable));
             var upload = selection.Upload;
-            var platform = selection.Platform == "linux" ? "Linux" : "Windows";
+            var platform = ItchPlatform.Label(selection.Platform);
             var build = upload.BuildId is { } id ? "\n" + string.Format(CultureInfo.CurrentCulture,
                 T("Itch.Install.LocalBuild", "Build ID {0}"), id) : "";
             var template = archiveOnly
@@ -418,7 +418,9 @@ internal sealed partial class DesktopItchWorkflow
     internal static ItchChoiceDialog.Choice<ItchPackageSelection>[] ManualPackageChoices() =>
     [
         new(new(0, Guid.Empty, new(null, null, "", 0, null, true, false, ItchUploadStatus.External), "linux"), "Linux"),
-        new(new(0, Guid.Empty, new(null, null, "", 0, null, false, true, ItchUploadStatus.External), "windows"), "Windows")
+        new(new(0, Guid.Empty, new(null, null, "", 0, null, false, true, ItchUploadStatus.External), "windows"), "Windows"),
+        new(new(0, Guid.Empty, new(null, null, "", 0, null, false, false, ItchUploadStatus.External, Html: true),
+            ItchPlatform.Browser), ItchPlatform.Label(ItchPlatform.Browser))
     ];
 
     internal static IEnumerable<ItchChoiceDialog.Choice<ItchPackageSelection>> UploadChoices(ItchPackageList packages)
@@ -432,9 +434,10 @@ internal sealed partial class DesktopItchWorkflow
 
         IEnumerable<ItchChoiceDialog.Choice<ItchPackageSelection>> ChoicesForUpload(ItchUpload upload)
         {
-            var platforms = new List<(string Id, string Label)>(2);
+            var platforms = new List<(string Id, string Label)>(3);
             if (upload.Linux) platforms.Add(("linux", "Linux"));
             if (upload.Windows) platforms.Add(("windows", "Windows"));
+            if (upload.Html) platforms.Add((ItchPlatform.Browser, ItchPlatform.Label(ItchPlatform.Browser)));
             if (platforms.Count == 0)
                 platforms.Add(("", string.Join(", ", new[] { upload.Mac ? "macOS" : "", upload.Android ? "Android" : "" }
                     .Where(value => value.Length > 0))));
@@ -532,8 +535,19 @@ internal sealed partial class DesktopItchWorkflow
                   execution.Job.Itch.RunnerId == null && EnvironmentPathHelper.TryFindExecutableInCurrentPath("wine") != null
                     ? "wine" : null
                 : null;
-            if (!replacing && !keepConfiguration && execution.Job.Platform == "windows" && launcher == null)
-                return new DownloadOutcome(DownloadState.Failed, DownloadReason.ItchRunnerUnavailable);
+            async Task<bool> EnsureRunnerAsync(ItchLaunchTarget launch)
+            {
+                if (replacing || keepConfiguration || launch.Browser || execution.Job.Platform != "windows")
+                    return true;
+                if (launcher != null) return true;
+                if (execution.Job.Itch.RunnerId != null || CurrentWindow is not { IsVisible: true } owner ||
+                    await ChooseRunnerAsync(owner, item) is not { } choice)
+                    return false;
+                runner = choice.Value == null ? null : Workspace.Settings.RunnerVersions.FirstOrDefault(config => config.Id == choice.Value);
+                launcher = runner != null ? ResolveRunner(runner) :
+                    choice.Value == null && EnvironmentPathHelper.TryFindExecutableInCurrentPath("wine") != null ? "wine" : null;
+                return launcher != null;
+            }
 
             if (receipt == null)
             {
@@ -541,18 +555,20 @@ internal sealed partial class DesktopItchWorkflow
                     ItchArchiveStore.Overlaps(new ItchArchiveStore(AppPaths.DataRoot).Open(archiveTarget, execution.Settings).Path,
                         Path.Combine(root.Path, operation.FinalName)))
                     throw new ItchException(ItchFailure.ArchiveChanged);
-                var result = await PrepareAndPublishAsync(item, operation, root, execution, ct);
+                var result = await PrepareAndPublishAsync(item, operation, root, execution, EnsureRunnerAsync, ct);
                 if (result.Deferred is { } reason)
                     return new DownloadOutcome(reason switch
                     {
                         DownloadReason.GameActive => DownloadState.WaitingForGame,
-                        DownloadReason.ItchSharedDirectory => DownloadState.Failed,
+                        DownloadReason.ItchSharedDirectory or DownloadReason.ItchRunnerUnavailable => DownloadState.Failed,
                         DownloadReason.ItchReplacementConflict or DownloadReason.ItchLaunchChoice => DownloadState.Paused,
                         _ => DownloadState.Queued
                     }, reason);
                 receipt = result.Receipt;
                 published = receipt != null;
             }
+            else if (!await EnsureRunnerAsync(receipt.Launch))
+                return new DownloadOutcome(DownloadState.Failed, DownloadReason.ItchRunnerUnavailable);
             else if (!execution.BeginInstallation())
                 return replacing && downloads.IsPlaying(item.Id)
                     ? new DownloadOutcome(DownloadState.WaitingForGame, DownloadReason.GameActive)
@@ -574,7 +590,10 @@ internal sealed partial class DesktopItchWorkflow
                     return new DownloadOutcome(DownloadState.Failed, DownloadReason.UnsafeDirectory);
                 }
                 if (replacing && operation.Plan.Replacement?.RetainedFiles != true)
+                {
                     ApplyReplacementReceipt(item, receipt);
+                    if (receipt.Launch.Browser) ApplyBrowserStart(item, operation.StoredPath, receipt.Launch);
+                }
                 else
                     ApplyInstallation(item, operation, receipt, launcher, runner);
             }
@@ -602,6 +621,7 @@ internal sealed partial class DesktopItchWorkflow
                 ItchFailure.InsufficientSpace => new(DownloadState.WaitingForSpace, DownloadReason.InstallationSpace),
                 ItchFailure.InsufficientDownloadSpace => new(DownloadState.WaitingForSpace, DownloadReason.DownloadSpace),
                 ItchFailure.InvalidPackage => new(DownloadState.Failed, DownloadReason.ItchInvalidPackage),
+                ItchFailure.NoStartTarget => new(DownloadState.Failed, DownloadReason.ItchNoStartTarget),
                 ItchFailure.LocalSourceUnavailable => new(DownloadState.Failed, DownloadReason.ItchLocalSourceUnavailable),
                 ItchFailure.LocalSourceChanged => new(DownloadState.Failed, DownloadReason.ItchLocalSourceChanged),
                 ItchFailure.ExternalUnsafeAddress => new(DownloadState.Failed, DownloadReason.ItchExternalUnsafeAddress),
@@ -623,7 +643,8 @@ internal sealed partial class DesktopItchWorkflow
     }
 
     private async Task<(ItchInstallReceipt? Receipt, DownloadReason? Deferred)> PrepareAndPublishAsync(MediaItem item, ItchInstallation operation,
-        StoreDirectoryDeletionHelper.DirectoryIdentity root, DownloadExecution execution, CancellationToken ct)
+        StoreDirectoryDeletionHelper.DirectoryIdentity root, DownloadExecution execution,
+        Func<ItchLaunchTarget, Task<bool>> ensureRunner, CancellationToken ct)
     {
         var work = await Task.Run(() => operation.OpenWorkAsync(root, ct), ct);
         var local = operation.Plan.LocalSource != null || operation.Plan.ArchivedSource != null;
@@ -657,6 +678,8 @@ internal sealed partial class DesktopItchWorkflow
             var target = await PickLaunchTargetAsync(operation, candidate, package);
             if (target == null)
                 return (null, null);
+            if (!await ensureRunner(target))
+                return (null, DownloadReason.ItchRunnerUnavailable);
 
             return (await Task.Run(() => operation.Publish(root, candidate, package, target, input)), null);
         }
@@ -841,12 +864,13 @@ internal sealed partial class DesktopItchWorkflow
     }
 
     private async Task<ItchLaunchTarget?> PickLaunchTargetAsync(ItchInstallation operation,
-        ItchExtractedTree candidate, ItchLocalPackage package)
+        ItchExtractedTree candidate, ItchLocalPackage package, bool browserOnly = false)
     {
-        var platform = operation.Platform!;
-        var targets = await Task.Run(() => ItchLaunchTarget.Find(candidate.Directory, platform, package.LaunchTargets));
+        var platform = browserOnly ? ItchPlatform.Browser : operation.Platform!;
+        var allowBrowser = operation.Plan.LocalSource != null || operation.Plan.ArchivedSource?.Origin == ItchArchiveOrigin.Manual;
+        var targets = await Task.Run(() => ItchLaunchTarget.Find(candidate.Directory, platform, package.LaunchTargets, includeBrowser: allowBrowser));
         if (targets.All(target => target.Blocked))
-            throw new ItchException(ItchFailure.InvalidPackage);
+            throw new ItchException(ItchFailure.NoStartTarget);
         var automatic = ItchLaunchTarget.AutomaticChoice(targets);
         var target = operation.Plan.ChooseLaunchTarget ? null : automatic;
         if (target == null && CurrentWindow is { IsVisible: true } owner)
@@ -855,8 +879,8 @@ internal sealed partial class DesktopItchWorkflow
             var choices = targets.Select(option => new ItchChoiceDialog.Choice<ItchLaunchTarget>(option,
                 DescribeLaunchTarget(option, ReferenceEquals(option, recommended)), !option.Blocked)).ToArray();
             target = (await ItchChoiceDialog.ChooseAsync(owner,
-                T("Itch.Install.ChooseExecutable", "Select the game executable"), choices,
-                T("Itch.Install.ConfirmExecutable", "Use this executable"),
+                T("Itch.Install.ChooseStartTarget", "Choose how to start the game"), choices,
+                T("Itch.Install.ConfirmStartTarget", "Use this start file"),
                 choices.FirstOrDefault(choice => ReferenceEquals(choice.Value, recommended))))?.Value;
         }
         return target;
@@ -887,6 +911,7 @@ internal sealed partial class DesktopItchWorkflow
         {
             ItchExecutableKind.Elf => T("Itch.Launch.Elf", "Native Linux program (ELF)"),
             ItchExecutableKind.Windows => T("Itch.Launch.Windows", "Windows program"),
+            ItchExecutableKind.Html => T("Itch.Launch.Html", "HTML5 start page"),
             _ => T("Itch.Launch.Script", "Start script")
         };
         var function = target.Blocked ? T("Itch.Launch.Setup", "Installer or uninstaller unavailable as a start program") :
@@ -916,6 +941,11 @@ internal sealed partial class DesktopItchWorkflow
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = operation.StoredPath;
         item.CustomFields[CustomFieldKeyHelper.StoreInstallPlatform] = receipt.Platform;
         ApplyReplacementReceipt(item, receipt);
+        if (receipt.Launch.Browser)
+        {
+            ApplyBrowserStart(item, operation.StoredPath, receipt.Launch);
+            return;
+        }
         item.Files = [new MediaFileRef
         {
             Kind = Path.IsPathRooted(operation.StoredPath) ? MediaFileKind.Absolute : MediaFileKind.LibraryRelative,
@@ -935,6 +965,22 @@ internal sealed partial class DesktopItchWorkflow
         item.RunnerVersionId = runner?.Id;
         if (launcher != null && string.IsNullOrWhiteSpace(item.PrefixPath))
             item.PrefixPath = Path.Combine("Prefixes", $"itchio_{operation.ProductKey}");
+    }
+
+    private static void ApplyBrowserStart(MediaItem item, string storedPath, ItchLaunchTarget launch)
+    {
+        item.Files = [new MediaFileRef
+        {
+            Kind = Path.IsPathRooted(storedPath) ? MediaFileKind.Absolute : MediaFileKind.LibraryRelative,
+            Index = 1,
+            Path = Path.Combine(storedPath, launch.Path)
+        }];
+        item.WorkingDirectory = Path.Combine(storedPath, Path.GetDirectoryName(launch.Path) ?? "");
+        item.MediaType = MediaType.Native;
+        item.EmulatorId = null;
+        item.LauncherPath = null;
+        item.LauncherArgs = "";
+        item.RunnerVersionId = null;
     }
 
 }

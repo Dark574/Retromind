@@ -35,7 +35,7 @@ internal sealed record ItchArchiveOffer(string? Filename, string? DisplayName, s
         CatalogLength is null or > 0 && BuildNumber is null or > 0 && ParentBuildId is null or > 0 &&
         LinuxArchitecture is null or "all" or "386" or "amd64" && WindowsArchitecture is null or "all" or "386" or "amd64";
 
-    internal string? Architecture(string platform) => platform == "linux" ? LinuxArchitecture : WindowsArchitecture;
+    internal string? Architecture(string platform) => platform == "linux" ? LinuxArchitecture : platform == "windows" ? WindowsArchitecture : null;
 
     internal bool MatchesArchitecture(ItchArchiveOffer other, string platform) =>
         Architecture(platform) is not { } prior || other.Architecture(platform) is not { } current || prior == current;
@@ -117,7 +117,7 @@ internal sealed record ItchArchiveReceipt(Guid Generation, long? GameId, string 
         (Product == null || ItchArchiveMetadata.IsProductKey(Product) && Origin == ItchArchiveOrigin.Manual) &&
         OriginalAssociation.IsValid && (Origin == ItchArchiveOrigin.Manual || GameId > 0 && UploadId > 0 && ManualVersion == null) &&
         ItchArchiveMetadata.ValidVersion(ManualVersion) && (Origin == ItchArchiveOrigin.Manual || ProviderTitle == null) &&
-        Platform is "linux" or "windows" && Title != null && ItchArchiveMetadata.Label(Title) == Title &&
+        ItchPlatform.IsSupported(Platform) && Title != null && ItchArchiveMetadata.Label(Title) == Title &&
         Format != ItchArchiveFormat.Unknown && Enum.IsDefined(Format) && Enum.IsDefined(Origin) &&
         (InPlace ? !ReadablePath && Origin == ItchArchiveOrigin.Manual && ItchArchiveMetadata.IsAdoptablePath(PackagePath) :
             ReadablePath ? ItchArchiveMetadata.IsReadablePackagePath(PackagePath, Platform, Format) :
@@ -214,7 +214,7 @@ internal static class ItchArchiveMetadata
     {
         if (!IsAdoptablePath(path)) return false;
         var parts = path!.Split('/');
-        return parts.Length == 5 && parts[0] == "Games" && parts[2] == (platform == "linux" ? "Linux" : "Windows") &&
+        return parts.Length == 5 && parts[0] == "Games" && parts[2] == ItchPlatform.Folder(platform) &&
             parts.Skip(1).All(part => part == ItchDownloadPlan.SanitizeInstallName(part, "Package", 240)) &&
             !parts[4].Equals("receipt.json", StringComparison.OrdinalIgnoreCase) &&
             PackageSuffix(parts[4], format) != null;
