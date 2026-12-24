@@ -11,6 +11,52 @@ namespace Retromind.Services.Stores.Gog;
 
 internal sealed partial class GogArchiveManifestStore
 {
+    // A provider receipt can recover the variant of an already recorded installation
+    // fingerprint. Legacy filename/size hashes cannot establish that relationship.
+    internal static string? FindInstalledInstallerLanguage(DownloadSettings selection, GogInstalledSnapshot installed, CancellationToken ct)
+    {
+        if (selection.GameArchiveDisabled || !GogArchiveTarget.Capture(selection).IsConfirmed ||
+            !GogInstallerFingerprint.IsProviderSignature(installed.InstalledSignature))
+            return null;
+
+        try
+        {
+            using var archive = Open(selection);
+            using var lease = archive.TryExistingLease(exclusive: false, out _);
+            if (lease == null) return null;
+            var manifest = Read(archive, verifyDirectories: false);
+            if (manifest.Status != GogArchiveManifestStatus.Ready ||
+                manifest.Assignments.FirstOrDefault(entry => entry.ProductId == installed.StoreGameId) is not { } assignment)
+                return null;
+
+            var receipts = new List<GogArchivePackageReceipt>();
+            ReadPackagesInDirectory(archive, assignment.RelativePath, receipts, [], ct);
+            foreach (var receipt in receipts)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!SameBinding(receipt.Assignment, assignment) || receipt.Platform != installed.Platform ||
+                    receipt.Evidence != GogArchiveReceiptEvidence.Provider || receipt.Pending != null || receipt.HasRemoval ||
+                    receipt.Files.Any(file => file.ProviderSize != file.Size) ||
+                    !IncludesInstaller(manifest.Assignments, assignment, receipt.SourceDirectory,
+                        receipt.Files.Select(file => file.RelativePath)))
+                    continue;
+
+                var package = LocalArchivePackage(receipt);
+                if (string.Equals(GogInstallerFingerprint.BuildSignature(package), installed.InstalledSignature,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    archive.VerifyLease();
+                    return GogInstallerFingerprint.NormalizeOptionalLanguage(receipt.Language);
+                }
+            }
+        }
+        catch (Exception ex) when (IsFileError(ex) || ex is System.Text.Json.JsonException or InvalidDataException)
+        {
+            // An unavailable or damaged archive does not prevent an independent online check.
+        }
+        return null;
+    }
+
     internal GogQueuedStagingRelease? RecoverCompletedStagingRelease(DownloadSettings selection, DownloadJob job, CancellationToken ct)
     {
         var binding = job.GogPlan?.Base.Staging;

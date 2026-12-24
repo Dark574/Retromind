@@ -20,7 +20,7 @@ internal sealed partial class GogArchiveManifestStore
     internal sealed partial class RemovalIndex
     {
         internal async Task<ArchiveRemovalBlock> RemoveAsync(GogArchiveManifestStore store, DownloadSettings settings,
-            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current)
+            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current, GogFamilyRemovalChoice? family = null)
         {
             var finalizer = store.WithRemovalQueue(queue);
             if (_overview.Manifest.Document?.Removal is { } retirement && IsCompletedRetirement(retirement))
@@ -37,7 +37,7 @@ internal sealed partial class GogArchiveManifestStore
                     _ => StaleMetadata
                 };
             }
-            var removed = await RemoveConfirmedAsync(store, settings, confirmed, queue, current).ConfigureAwait(false);
+            var removed = await RemoveConfirmedAsync(store, settings, confirmed, queue, current, family).ConfigureAwait(false);
             if (removed == None && confirmed.CanPlan && !confirmed.CanReturn &&
                 _overview.Receipts.Any(r => r.Assignment.ProductId == confirmed.Key.Product && CompletedRemoval(r)) &&
                 await finalizer.FinishCompletedRemovalsAsync(settings, [confirmed.Key.Product], current).ConfigureAwait(false) ==
@@ -46,7 +46,7 @@ internal sealed partial class GogArchiveManifestStore
         }
 
         private Task<ArchiveRemovalBlock> RemoveConfirmedAsync(GogArchiveManifestStore store, DownloadSettings settings,
-            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current) => Task.Run(() =>
+            ArchiveRemovalPlan confirmed, DownloadManagerService queue, Func<bool> current, GogFamilyRemovalChoice? family) => Task.Run(() =>
         {
             if (!confirmed.CanPlan && !confirmed.CanReturn || !current()) return StaleMetadata;
             using var reservation = queue.ReserveRemovalPlan(confirmed);
@@ -57,6 +57,7 @@ internal sealed partial class GogArchiveManifestStore
                 {
                     if (!plan.SamePreview(confirmed) || !current()) return;
                     var receipt = _packages.GetValueOrDefault(plan.Key.Package);
+                    if (family != null && (receipt == null || !ReplacementStillPresent(store, settings, archive, receipt, family))) return;
                     var assignment = _assignments[plan.Key.Product];
                     var binding = receipt == null ? new GogRemovalBinding(plan.Key.Product,
                         new(plan.Directory, plan.Files.Single(f => f.EntryPoint).Name),
@@ -101,6 +102,7 @@ internal sealed partial class GogArchiveManifestStore
                         Require(current() && archive.FindDirectory(plan.Directory) == (plan.Snapshot!.SourceMissing ? (EntryIdentity?)null : source.Identity) &&
                             archive.FindDirectory(folder) == openedMetadata?.Identity &&
                             queue.GetRemovalUse(plan) == ArchiveUse.None &&
+                            (family == null || receipt != null && ReplacementStillPresent(store, settings, archive, receipt, family)) &&
                             changes.All(r => queue.GetManualArchiveUse(plan.Key with { Package = r.GenerationId, Revision = r.PackageRevision }) == ArchiveUse.None));
                     }
                     void VerifyOwners()

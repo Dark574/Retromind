@@ -31,7 +31,9 @@ public static class GogArchiveStrings
     public static string ArchiveUpdateHint => Get("Updates.ArchiveHint", "Updates for archived GOG variants are added to the download queue automatically.");
 
     internal static string DescribeCheckProblem(GogArchiveCheckProblem problem) =>
-        problem.Endpoint == GogArchiveApiEndpoint.Checksum && problem.Issue is GogArchiveCheckIssue.Network or GogArchiveCheckIssue.HttpError
+        problem.Field == GogArchiveCheckField.FileList
+            ? Get("Updates.Issue.FileList", "The provider returned an inconsistent installer file list. Retry or select the installer manually.")
+            : problem.Endpoint == GogArchiveApiEndpoint.Checksum && problem.Issue is GogArchiveCheckIssue.Network or GogArchiveCheckIssue.HttpError
             ? Get("Updates.Issue.ChecksumRequestFailed", "The checksum document could not be retrieved. Retry the product check.")
             : Get("Updates.Issue." + problem.Issue, "The comparison could not be completed. Retry the product check.");
 
@@ -46,6 +48,7 @@ public static class GogArchiveStrings
         GogArchiveCheckField.TotalSize => "total_size",
         GogArchiveCheckField.Md5 => "md5",
         GogArchiveCheckField.Available => "available",
+        GogArchiveCheckField.FileList => Get("Updates.Field.FileList", "Installer file list"),
         _ => Get("OverviewUnknown", "Unknown")
     };
 

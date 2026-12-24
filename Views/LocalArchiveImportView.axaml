@@ -27,12 +27,22 @@
                             </Grid>
                             <TextBlock Text="{Binding InstallerDirectory}" TextTrimming="CharacterEllipsis" Opacity="0.8"
                                        ToolTip.Tip="{Binding Installer}" IsVisible="{Binding InstallerDirectory, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding !IsEdit}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding CanEditParts}">
                                 <TextBlock Text="{Binding TotalSize}" VerticalAlignment="Center" />
                                 <Button Grid.Column="1" Content="{Binding PickPartsLabel}" Command="{Binding SelectParts}" />
                             </Grid>
-                            <TextBlock Text="{Binding EditCompanions}" TextWrapping="Wrap" IsVisible="{Binding IsEdit}" />
-                            <ItemsControl ItemsSource="{Binding Parts}" IsVisible="{Binding !IsEdit}">
+                            <StackPanel IsVisible="{Binding ShowZipChoices}" Spacing="4">
+                                <TextBlock Text="{Binding ZipEntryLabel}" />
+                                <ComboBox ItemsSource="{Binding ZipChoices}" SelectedItem="{Binding ZipInstaller}" HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:LocalArchiveImportViewModel+ZipChoice">
+                                            <TextBlock Text="{Binding Path}" ToolTip.Tip="{Binding Path}" TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </StackPanel>
+                            <TextBlock Text="{Binding RegisteredZipEntry}" IsVisible="{Binding RegisteredZipEntry, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding Parts}" IsVisible="{Binding CanEditParts}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:LocalArchiveImportViewModel+PartChoice">
                                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">

@@ -78,7 +78,7 @@ public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
             Assert.Equal(GogArchivePlanKind.ReplaceDifferentPackage, plan.Kind);
             Assert.Single(plan.GenerationIds);
             Assert.Equal(files.Length, plan.Offer.Files.Length);
-            Assert.All(plan.Offer.Files, part => Assert.Equal(32, part.Md5.Length));
+            Assert.All(plan.Offer.Files, part => Assert.Equal(32, part.Md5?.Length));
         }
         else
             Assert.Null(comparison.Plan);

@@ -235,11 +235,14 @@ public sealed partial class GogInstallService
             return null;
 
         var resolvedFiles = new List<GogInstallerDownloadFile>();
+        var parts = ReadArchiveParts(selectedInstaller, filesElement, out var fileListProblem);
+        if (fileListProblem != null)
+            throw new InvalidDataException("GOG returned an inconsistent installer file list.");
         var index = 0;
-        foreach (var file in filesElement.EnumerateArray())
+        foreach (var file in parts)
         {
             index++;
-            var downlinkEndpoint = GetString(file, "downlink");
+            var downlinkEndpoint = file.Downlink;
             if (string.IsNullOrWhiteSpace(downlinkEndpoint))
                 throw new InvalidDataException($"GOG installer part {index} is missing its download link.");
 
@@ -249,7 +252,7 @@ public sealed partial class GogInstallService
 
             var fallbackName = $"installer_part_{index:D2}";
             var fileName = ResolveFileName(resolvedLink.DownloadUrl, fallbackName);
-            var size = GetLong(file, "size");
+            var size = file.Size;
 
             resolvedFiles.Add(new GogInstallerDownloadFile(
                 resolvedLink.DownloadUrl,
@@ -1723,7 +1726,7 @@ public sealed partial class GogInstallService
         out GogDownloadChecksum checksum) => TryParseDownloadChecksum(reader, out checksum, out _);
 
     private static bool TryParseDownloadChecksum(XmlReader reader, out GogDownloadChecksum checksum,
-        out GogArchiveCheckProblem? problem)
+        out GogArchiveCheckProblem? problem, string? expectedName = null)
     {
         checksum = new GogDownloadChecksum(null, null);
         problem = null;
@@ -1734,9 +1737,21 @@ public sealed partial class GogInstallService
             return false;
         }
 
+        if (expectedName != null && root.Attribute("name") is { } name &&
+            !string.Equals(name.Value, expectedName, StringComparison.Ordinal))
+        {
+            problem = new(GogArchiveCheckIssue.ConflictingEvidence, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.Root);
+            return false;
+        }
+
         if (string.Equals(root.Attribute("available")?.Value, "0", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(root.Attribute("available")?.Value, "false", StringComparison.OrdinalIgnoreCase))
         {
+            if (!string.IsNullOrEmpty(root.Attribute("md5")?.Value))
+            {
+                problem = new(GogArchiveCheckIssue.ConflictingEvidence, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.Available);
+                return false;
+            }
             problem = new(GogArchiveCheckIssue.ChecksumUnavailable, GogArchiveApiEndpoint.Checksum, Field: GogArchiveCheckField.Available);
             return true;
         }
@@ -1972,6 +1987,7 @@ public sealed partial class GogInstallService
         string? language = null)
     {
         installer = default;
+        language = GogInstallerFingerprint.NormalizeOptionalLanguage(language);
 
         if (!productRoot.TryGetProperty("downloads", out var downloads) || downloads.ValueKind != JsonValueKind.Object)
             return false;
@@ -1986,8 +2002,8 @@ public sealed partial class GogInstallService
             if (!string.Equals(GetString(candidate, "os"), osName, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            if (language != null && !string.Equals(GetString(candidate, "language"), language, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(GetString(candidate, "language"), "neutral", StringComparison.OrdinalIgnoreCase))
+            var candidateLanguage = GogInstallerFingerprint.NormalizeOptionalLanguage(GetString(candidate, "language"));
+            if (language != null && candidateLanguage != language && candidateLanguage != "neutral")
                 continue;
 
             if (!HasInstallerFiles(candidate))
@@ -2001,7 +2017,7 @@ public sealed partial class GogInstallService
 
         installer = candidates
             .OrderByDescending(c => language == null ? IsPreferredLanguage(GetString(c, "language")) :
-                string.Equals(GetString(c, "language"), language, StringComparison.OrdinalIgnoreCase))
+                GogInstallerFingerprint.NormalizeOptionalLanguage(GetString(c, "language")) == language)
             .First();
         return true;
     }
@@ -2101,10 +2117,12 @@ public sealed partial class GogInstallService
             return string.Empty;
 
         var parts = new List<string>();
-        foreach (var file in files.EnumerateArray())
+        var normalized = ReadArchiveParts(installer, files, out var problem);
+        if (problem != null) return string.Empty;
+        foreach (var file in normalized)
         {
-            var downlink = GetString(file, "downlink")?.Trim() ?? string.Empty;
-            var size = GetLong(file, "size")?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+            var downlink = file.Downlink?.Trim() ?? string.Empty;
+            var size = file.Size?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
             if (downlink.Length > 0)
                 parts.Add($"{downlink}|{size}");
         }
@@ -2147,14 +2165,8 @@ public sealed partial class GogInstallService
         return false;
     }
 
-    private static bool IsPreferredLanguage(string? language)
-    {
-        if (string.IsNullOrWhiteSpace(language))
-            return false;
-
-        return string.Equals(language, "en", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(language, "en-US", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsPreferredLanguage(string? language) =>
+        GogInstallerFingerprint.NormalizeLanguage(language) is "en" or "en-us";
 
     internal static string SelectPrimaryInstallerFile(IReadOnlyList<string> files, GogInstallPlatform platform)
     {

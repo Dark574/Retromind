@@ -88,7 +88,7 @@ internal sealed class GogArchiveAdoptionSession(GogArchiveManifestStore store, D
         _excludedAfterScan.Count > 0 && names.Any(name => _excludedAfterScan.Contains(new(source, name)));
 
     internal IEnumerable<GogArchivePackageReceipt> RecordedForImport(string source) =>
-        _receiptsBySource[source].Where(receipt => IncludesProduct(receipt.Assignment.ProductId) &&
+        _receiptsBySource[source].Where(receipt => receipt.Evidence != GogArchiveReceiptEvidence.LocalDownload && IncludesProduct(receipt.Assignment.ProductId) &&
             IncludesImportSelection(source, receipt.Assignment.ProductId, receipt.Files.Select(file => file.RelativePath)) &&
             HasUsableMetadata(receipt) &&
             store.IsRecordedAtCurrentLocation(settings, snapshot, receipt));

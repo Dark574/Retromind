@@ -33,6 +33,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("finished")]
     [InlineData("windows")]
     [InlineData("windows-missing")]
+    [InlineData("family-native")]
+    [InlineData("windows-family")]
     [InlineData("mixed")]
     public async Task LocalArchiveRunsTheSelectedMainGameAndReconcilesAcrossProcesses(string scenario)
     {
@@ -49,11 +51,24 @@ public sealed partial class DesktopGogQueuedInstallationTests
             var wine = root.CreateFile("runners/wine", $$"""
                 #!/bin/sh
                 set -eu
+                if [ "$(basename "$1")" = patch.exe ]; then
+                    test "$1" = "$PWD/patch.exe"
+                    test "$WINEPREFIX" = "$(cat {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("family-prefix"))}})"
+                    test -f {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("Library/Games/New/start.exe"))}}
+                    test -f {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("retromind_tree.json"))}}
+                    printf '%s\n' patch >> {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("offline-starts"))}}
+                    printf patched > {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("Library/Games/New/patched"))}}
+                    exit 0
+                fi
                 test "$1" = "$PWD/setup.exe"
                 test "$(cat ./setup-1.bin)" = part1
                 test "$(cat ./setup-2.bin)" = part2
                 test "$(cat ./setup-3.bin)" = part3
                 test -d "$WINEPREFIX/drive_c"
+                mkdir -p "$WINEPREFIX/drive_c/windows"
+                printf 'WINE REGISTRY Version 2\n' > "$WINEPREFIX/system.reg"
+                printf 'WINE REGISTRY Version 2\n' > "$WINEPREFIX/user.reg"
+                printf '%s' "$WINEPREFIX" > {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("family-prefix"))}}
                 cp "$1" "$2/start.exe"
                 printf '%s\n' 1.0 >> {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("offline-starts"))}}
                 """);
@@ -93,13 +108,25 @@ public sealed partial class DesktopGogQueuedInstallationTests
             chmod +x "$1/start.sh"
             """ : "#!/bin/sh\nexit 90\n");
         var unknown = root.CreateFile("Spielearchiv/Lokal/unknown/setup.sh", "#!/bin/sh\nexit 91\n");
-        var patch = root.CreateFile("Spielearchiv/Lokal/patch/setup.sh", "#!/bin/sh\nexit 92\n");
+        var patch = root.CreateFile("Spielearchiv/Lokal/patch/setup.sh", scenario == "family-native" ? $$"""
+            #!/bin/sh
+            set -eu
+            test -f {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("Library/Games/New/start.sh"))}}
+            grep -Fq 'Local.ArchiveInstallReceipt' {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("retromind_tree.json"))}}
+            printf '%s\n' patch >> {{LaunchCommandLineHelper.QuoteIfNeeded(calls)}}
+            printf patched > {{LaunchCommandLineHelper.QuoteIfNeeded(root.GetPath("Library/Games/New/patched"))}}
+            """ : "#!/bin/sh\nexit 92\n");
         if (scenario.StartsWith("windows", StringComparison.Ordinal))
         {
             File.Delete(first);
             first = LocalGameInstallerTests.MakePe(root, "Spielearchiv/Lokal/old/setup.exe");
             for (var index = 1; index <= 3; index++)
                 root.CreateFile($"Spielearchiv/Lokal/old/setup-{index}.bin", $"part{index}");
+            if (scenario == "windows-family")
+            {
+                File.Delete(patch);
+                patch = LocalGameInstallerTests.MakePe(root, "Spielearchiv/Lokal/patch/patch.exe");
+            }
         }
         var older = await Add(first, null, LocalArchivePackageType.MainGame, "Main game", "1.0");
         var newer = await Add(second, older.Product, LocalArchivePackageType.MainGame, "Main game", "1.2");
@@ -138,7 +165,9 @@ public sealed partial class DesktopGogQueuedInstallationTests
         await Child(scenario switch { "prepared" => "resume-prepared", "started" => "resume-uncertain",
             "finished" => "resume-finished", "save" => "resume-save", _ => "verify" }, 0);
 
-        Assert.Equal(["1.0"], File.ReadAllLines(calls));
+        Assert.Equal(scenario is "family-native" or "windows-family" ? ["1.0", "patch"] : new[] { "1.0" }, File.ReadAllLines(calls));
+        if (scenario is "family-native" or "windows-family")
+            Assert.Equal("patched", File.ReadAllText(root.GetPath("Library/Games/New/patched")));
         var current = Assert.Single(await library.LoadAsync());
         if (scenario == "started")
         {
@@ -233,6 +262,12 @@ public sealed partial class DesktopGogQueuedInstallationTests
                                 setup.Arguments = LaunchCommandLineHelper.QuoteIfNeeded(setup.Destination) + " " + Environment.ProcessId;
                                 if (scenario.StartsWith("windows", StringComparison.Ordinal))
                                     setup.Runner = Assert.Single(setup.Runners, runner => runner.ProfileId == "fake-wine");
+                                if (scenario is "family-native" or "windows-family")
+                                {
+                                    Assert.Empty(setup.LocalFamily!.Selected);
+                                    setup.LocalFamily.All.Execute(null);
+                                    Assert.Single(setup.LocalFamily.Selected);
+                                }
                                 if (scenario == "windows-missing")
                                     File.Delete(root.GetPath("Spielearchiv/Lokal/old/setup-2.bin"));
                                 var file = root.GetPath("Spielearchiv/Lokal/old/setup.sh");
@@ -248,7 +283,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                                 break;
                             case LocalInstallFinishViewModel finish:
                                 Assert.Contains(finish.Candidates, candidate => candidate.Path.EndsWith(
-                                    scenario == "windows" ? "start.exe" : "start.sh", StringComparison.Ordinal));
+                                    scenario.StartsWith("windows", StringComparison.Ordinal) ? "start.exe" : "start.sh", StringComparison.Ordinal));
                                 if (scenario == "finished") Environment.Exit(78);
                                 if (scenario == "save") root.CreateDirectory("retromind_tree.tmp");
                                 window.Close(true);
@@ -256,7 +291,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
                             case string when window is ConfirmView:
                                 window.Close(true);
                                 break;
-                            case string when window is InfoView:
+                            case string message when window is InfoView:
+                                if (scenario is "family-native" or "windows-family") Console.WriteLine(message);
                                 window.Close();
                                 break;
                         }
@@ -379,6 +415,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 "save" => DownloadReason.SavePending, "missing" or "windows-missing" => DownloadReason.LocalSourceUnavailable, _ => DownloadReason.LocalSourceChanged
             }, job.Reason);
             Assert.Equal(0, denied.Count);
+            if (scenario is "family-native" or "windows-family")
+                Assert.Equal(LocalArchiveInstallPhase.Applied, Assert.Single(job.LocalArchive!.Family!).Phase);
             var starts = root.GetPath("offline-starts");
             Console.WriteLine($"Local archive {scenario}: {job.State}/{job.Reason}, provider requests={denied.Count}, installer starts=" +
                 (File.Exists(starts) ? File.ReadAllLines(starts).Length : 0));

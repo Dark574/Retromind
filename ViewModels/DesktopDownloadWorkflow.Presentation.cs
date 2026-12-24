@@ -160,6 +160,15 @@ internal sealed partial class DesktopDownloadWorkflow
                 await OpenLocalImportAsync([]);
             });
         overview = model;
+        model.ConfirmFamilyRemoval = async (main, overview, choices) =>
+        {
+            var prompt = GogArchiveInventoryViewModel.DescribeRemoval(main, overview);
+            var confirmation = new ConfirmView { Title = prompt.Title, DataContext = prompt.Message };
+            confirmation.SetButtonLabels(prompt.Confirm, Resources.Strings.Button_Cancel);
+            confirmation.PreferCancel();
+            var selected = confirmation.ShowFamilyRemoval(main, overview, choices);
+            return await confirmation.ShowDialog<bool>(dialog) ? selected() : null;
+        };
         model.ConfigureLocalTransfer(OpenLocalImportAsync);
         async Task OpenLocalImportAsync(string[] paths)
         {

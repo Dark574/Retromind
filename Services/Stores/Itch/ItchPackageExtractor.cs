@@ -62,8 +62,14 @@ internal static class ItchPackageExtractor
     internal static ItchArchiveFormat Validate(FileStream package, CancellationToken ct) =>
         Process(package, null, ct).Format;
 
+    // Enumerate a ZIP using exactly the extraction path and object-type checks.
+    // The visitor may inspect an entry's header without expanding its payload.
+    internal static Dictionary<string, ItchOriginalEntry> InspectZip(FileStream package, Action<string, long, Stream> visitor, CancellationToken ct) =>
+        Process(package, null, ct, visitor).Originals;
+
     private static (Dictionary<string, ItchOriginalEntry> Originals, ItchArchiveFormat Format) Process(FileStream package,
-        StoreDirectoryDeletionHelper.DirectoryIdentity? directory, CancellationToken ct)
+        StoreDirectoryDeletionHelper.DirectoryIdentity? directory, CancellationToken ct,
+        Action<string, long, Stream>? zipVisitor = null)
     {
         var budget = MaxExpandedBytes;
         if (directory is { } destination)
@@ -84,6 +90,8 @@ internal static class ItchPackageExtractor
         package.ReadExactly(magic);
         package.Position = 0;
         var format = ItchArchiveReader.FromMagic(magic);
+        if (zipVisitor != null && format != ItchArchiveFormat.Zip)
+            throw new ItchException(ItchFailure.InvalidPackage);
         if (format is ItchArchiveFormat.TarGzip or ItchArchiveFormat.TarBzip2 or ItchArchiveFormat.TarXz or ItchArchiveFormat.Unknown)
         {
             if (format == ItchArchiveFormat.Unknown)
@@ -222,6 +230,12 @@ internal static class ItchPackageExtractor
             using var parent = target == null ? null : OpenParents(target, parts, isDirectory ? parts.Length : parts.Length - 1);
             if (isDirectory)
                 return;
+            if (zipVisitor != null)
+            {
+                zipVisitor(prefix, length, stream!);
+                originals.Add(prefix, new(prefix, length, "", 0));
+                return;
+            }
             using var file = parent?.OpenRegularFile(parts[^1], FileMode.CreateNew, FileAccess.Write, null, out _);
             using var hash = file == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var accumulator = crc.HasValue ? new Crc32Accumulator() : null;

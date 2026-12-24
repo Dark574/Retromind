@@ -99,6 +99,29 @@
                         <CheckBox Content="{Binding CleanLabel}" IsChecked="{Binding Clean}" IsVisible="{Binding CanClean}" />
                     </StackPanel>
                 </Panel>
+                <Panel IsVisible="{Binding LocalFamily, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+                    <StackPanel DataContext="{Binding LocalFamily}" Spacing="6">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" />
+                        <WrapPanel ItemSpacing="8">
+                            <Button Content="{Binding AllLabel}" Command="{Binding All}" />
+                            <Button Content="{Binding ClearLabel}" Command="{Binding Clear}" />
+                        </WrapPanel>
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                                        <CheckBox IsChecked="{Binding Selected}">
+                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+                                        </CheckBox>
+                                        <Button Grid.Column="1" Content="↑" Command="{Binding Earlier}" ToolTip.Tip="{Binding EarlierLabel}" />
+                                        <Button Grid.Column="2" Content="↓" Command="{Binding Later}" ToolTip.Tip="{Binding LaterLabel}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Panel>
                 <Expander Header="{Binding AdvancedLabel}" IsVisible="{Binding IsInstalling}" HorizontalAlignment="Stretch">
                     <StackPanel Spacing="6">
                         <StackPanel IsVisible="{Binding ShowAdditionalPrefixDetails}" Spacing="4">

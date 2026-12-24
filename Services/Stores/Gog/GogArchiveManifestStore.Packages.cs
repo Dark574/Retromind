@@ -101,7 +101,7 @@ internal sealed partial class GogArchiveManifestStore
                         retired.Add(receipt);
                         continue;
                     }
-                    if (source != null && !unreliable.Contains(receipt.Assignment.RelativePath) &&
+                    if (receipt.Evidence != GogArchiveReceiptEvidence.LocalDownload && source != null && !unreliable.Contains(receipt.Assignment.RelativePath) &&
                         !receipt.HasRemoval &&
                         (receipt.SourceIdentity is not { } expectedSource ||
                             GogArchiveRecordedFileStamp.SameLocalIdentity(expectedSource, source.Identity)) &&

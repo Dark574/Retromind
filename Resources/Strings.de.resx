@@ -464,7 +464,7 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="Gog.Update.CheckNow" xml:space="preserve"><value>Nach GOG-Updates suchen</value></data>
     <data name="Gog.Update.CheckAvailable" xml:space="preserve"><value>Ein GOG-Update ist verfügbar.</value></data>
     <data name="Gog.Update.CheckUpToDate" xml:space="preserve"><value>Für die installierte Plattform ist derzeit kein Update verfügbar.</value></data>
-    <data name="Gog.Update.CheckNoBaseline" xml:space="preserve"><value>Der Update-Status konnte nicht ermittelt werden, weil die installierte Version unbekannt ist.</value></data>
+    <data name="Gog.Update.CheckNoBaseline" xml:space="preserve"><value>Der Update-Status konnte nicht ermittelt werden, weil die installierte Version und die Installationssignatur fehlen.</value></data>
     <data name="Gog.Update.CheckNoAuth" xml:space="preserve"><value>Melde dich vor der Update-Prüfung bei GOG an.</value></data>
     <data name="Gog.Update.CheckInFlight" xml:space="preserve"><value>Für dieses Spiel läuft bereits eine Update-Prüfung.</value></data>
     <data name="Gog.Update.CheckNotApplicable" xml:space="preserve"><value>Dieses Spiel ist derzeit nicht über GOG installiert.</value></data>
@@ -2276,7 +2276,16 @@ Dieser Vorgang kann nicht rückgängig gemacht werden.</value>
     <data name="Downloads.Reason.GogNetworkInactivity" xml:space="preserve"><value>Der GOG-Server sendet keine Daten mehr. Versuche es erneut, um den Download fortzusetzen.</value></data>
     <data name="Downloads.Reason.GogChecksumUnavailable" xml:space="preserve"><value>Die Prüfsummeninformationen für den GOG-Installer sind vorübergehend nicht verfügbar.</value></data>
     <data name="Downloads.Reason.GogChecksumInvalid" xml:space="preserve"><value>GOG hat ungültige Prüfsummeninformationen für den Installer geliefert.</value></data>
-    <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>GOG hat zu wenige Informationen bereitgestellt, um die installierte Revision zu bestätigen.</value></data>
+    <data name="Gog.Update.CheckIdentityUnverified" xml:space="preserve"><value>Für die Bestätigung der installierten Revision fehlen Prüfsummen im aktuellen GOG-Angebot.</value></data>
+    <data name="Gog.Update.CheckLegacyIdentity" xml:space="preserve"><value>Für dieses Spiel ist eine ältere Installationssignatur aus Dateinamen und Kataloggrößen gespeichert. Die genaue installierte Revision lässt sich damit auch bei vollständigem GOG-Angebot nicht bestätigen.</value></data>
+    <data name="Gog.Update.CheckInstalledIdentityMissing" xml:space="preserve"><value>Für dieses Spiel fehlt eine verwendbare Installationssignatur. Die genaue installierte Revision lässt sich nicht bestätigen.</value></data>
+    <data name="Gog.Update.CheckInstalledLanguageUnknown" xml:space="preserve"><value>Die Sprache des installierten GOG-Installers konnte nicht bestätigt werden. Ein zuverlässiger Vergleich mit dem aktuellen Angebot ist daher nicht möglich.</value></data>
+    <data name="Gog.Update.CheckLanguageMismatch" xml:space="preserve"><value>Das GOG-Installerangebot hat eine andere Sprache als die gespeicherte Installation.</value></data>
+    <data name="Gog.Update.CheckProviderLanguageMissing" xml:space="preserve"><value>Im GOG-Installerangebot fehlt die für den Vergleich benötigte Sprachangabe.</value></data>
+    <data name="Gog.Update.CheckInstallerUnknown" xml:space="preserve"><value>Für die installierte Plattform und die bekannte Sprache wurde kein passender GOG-Installer gefunden.</value></data>
+    <data name="Gog.Update.CheckChecksumInvalid" xml:space="preserve"><value>GOG hat ungültige Installer-Prüfsummeninformationen bereitgestellt.</value></data>
+    <data name="Gog.Update.CheckChecksumUnavailable" xml:space="preserve"><value>Die GOG-Installer-Prüfsummeninformationen konnten nicht abgerufen werden.</value></data>
+    <data name="Gog.Update.CheckRetainedUpdate" xml:space="preserve"><value>In der Bibliothek wird weiterhin ein Update angezeigt.</value></data>
     <data name="Gog.Update.SharedDirectoryConfirm" xml:space="preserve"><value>Der Installationsordner von „{0}“ wird auch von diesen Einträgen verwendet:
 {1}
 
@@ -6010,4 +6019,29 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="Downloads.DirectInstallUnavailable" xml:space="preserve">
     <value>Die Installation konnte nicht gestartet werden. Prüfe die ausstehenden Downloadaufträge.</value>
   </data>
+  <data name="GogArchive.Picker.RestrictedDownload" xml:space="preserve"><value>Mit lokaler Prüfung archivieren …</value></data>
+  <data name="GogArchive.Picker.RestrictedExplanation" xml:space="preserve"><value>Für dieses Angebot fehlt eine nutzbare GOG-Prüfsumme. Nach einem ausdrücklich bestätigten Download kann die lokale Integrität erfasst werden.</value></data>
+  <data name="GogArchive.Picker.ManualImport" xml:space="preserve"><value>Prüfe das Angebot erneut oder lade es aus der GOG-Bibliothek herunter und wähle die Datei über Lokalen Installer hinzufügen aus.</value></data>
+  <data name="GogArchive.Picker.MissingGroup" xml:space="preserve"><value>Der Installergruppe fehlt eine eindeutige Kennung.</value></data>
+  <data name="GogArchive.Picker.OpenWebsite" xml:space="preserve"><value>GOG-Bibliothek öffnen</value></data>
+  <data name="GogArchive.Picker.OpenWebsiteFailed" xml:space="preserve"><value>Öffne https://www.gog.com/account im Browser.</value></data>
+  <data name="GogArchive.Picker.RestrictedConfirm" xml:space="preserve"><value>Diese Installer mit ausschließlich lokalen Integritätsnachweisen archivieren? GOG liefert keine vollständigen Prüfsummen. Diese Pakete bleiben bei der Anbieterprüfung ungeklärt und vor automatischer Entfernung geschützt.</value></data>
+  <data name="Gog.Archive.RetryBlockedJob" xml:space="preserve"><value>Der Auftrag für {0} im Download-Manager ({1}, {2}) verwendet diese Installation weiterhin. Schließe den Auftrag ab oder brich ihn ab und wiederhole anschließend die Archivierung.</value></data>
+  <data name="GogArchive.Delete.SelectAllDlc" xml:space="preserve"><value>Alle geeigneten DLCs auswählen</value></data>
+  <data name="GogArchive.Delete.ClearDlc" xml:space="preserve"><value>DLC-Auswahl zurücksetzen</value></data>
+  <data name="GogArchive.Delete.ReplacementVersion" xml:space="preserve"><value>Ersatz: {0}</value></data>
+  <data name="GogArchive.Delete.UnclearOrder" xml:space="preserve"><value>Versionsreihenfolge unklar</value></data>
+  <data name="GogArchive.Delete.FamilyResult" xml:space="preserve"><value>{0} von {1} ausgewählten Installersätzen entfernt. {2}</value></data>
+  <data name="GogArchive.Delete.FamilySummary" xml:space="preserve"><value>{0} ausgewählte Installersätze · {1} Dateien · {2} freigebbar</value></data>
+  <data name="LocalArchive.ZipEntry" xml:space="preserve"><value>Installer im ZIP-Archiv</value></data>
+  <data name="LocalArchive.ZipChooseEntry" xml:space="preserve"><value>Wähle den Installer innerhalb des ZIP-Archivs aus.</value></data>
+  <data name="LocalArchive.FamilyTitle" xml:space="preserve"><value>Zusatzpakete installieren</value></data>
+  <data name="LocalArchive.FamilyEarlier" xml:space="preserve"><value>Früher installieren</value></data>
+  <data name="LocalArchive.FamilyLater" xml:space="preserve"><value>Später installieren</value></data>
+  <data name="LocalArchive.FamilyAll" xml:space="preserve"><value>Hauptspiel und alle geeigneten Zusatzpakete</value></data>
+  <data name="LocalArchive.FamilyOnlyMain" xml:space="preserve"><value>Nur Hauptspiel</value></data>
+  <data name="LocalArchive.FamilyDependencies" xml:space="preserve"><value>Das Hauptspiel wird zuerst installiert. Wähle einzelne Pakete und lege ihre anschließende Installationsreihenfolge fest. Weitere Abhängigkeiten und Versionskompatibilität sind unbekannt. Pakete mit gleichem Namen erfordern eine Einzelauswahl.</value></data>
+  <data name="LocalArchive.FamilyConfirm" xml:space="preserve"><value>Die folgenden Pakete in dieser Reihenfolge nach {0} ({1}) installieren?</value></data>
+  <data name="GogArchive.Updates.Issue.FileList" xml:space="preserve"><value>Der Anbieter liefert eine widersprüchliche Installer-Dateiliste. Wiederhole die Prüfung oder wähle den Installer manuell aus.</value></data>
+  <data name="GogArchive.Updates.Field.FileList" xml:space="preserve"><value>Installer-Dateiliste</value></data>
 </root>

@@ -170,6 +170,7 @@ internal sealed partial class LocalMediaSetupViewModel : ViewModelBase
     }
 
     public ArchiveDlcSelectionViewModel? ArchiveDlcs { get; internal set; }
+    public LocalArchiveFamilySelectionViewModel? LocalFamily { get; internal set; }
     internal Func<Avalonia.Controls.Window, Task<bool>>? ConfirmArchiveInstall { get; set; }
 
     private static bool IsInstalledRunner(LocalInstallRunner? runner) =>

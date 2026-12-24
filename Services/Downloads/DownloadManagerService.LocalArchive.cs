@@ -42,7 +42,8 @@ public sealed partial class DownloadManagerService
     {
         State: DownloadState.RepairRequired,
         LocalArchive.Phase: LocalArchiveInstallPhase.Ready or LocalArchiveInstallPhase.ChooseStart or LocalArchiveInstallPhase.SavePending or LocalArchiveInstallPhase.Failed
-    };
+    } || job is { State: DownloadState.RepairRequired, LocalArchive: { Phase: LocalArchiveInstallPhase.Applied,
+        NextFamilyStep.Phase: LocalArchiveInstallPhase.Ready or LocalArchiveInstallPhase.Failed } };
 
     internal static bool CanEndLocalArchive(DownloadJob job) =>
         job.State == DownloadState.RepairRequired && job.LocalArchive is { HasResult: false };
@@ -54,7 +55,7 @@ public sealed partial class DownloadManagerService
             if (_stopping || _persistenceFailed || _active?.Id == id ||
                 _jobs.Find(job => job.Id == id) is not { LocalArchive: { } plan } job)
                 return false;
-            if (plan.Additional && LaunchProcessOwnership.HasRunningSession(id))
+            if (LaunchProcessOwnership.HasRunningSession(id))
                 return false;
             if (end)
                 return CanEndLocalArchive(job) && Update(job with
@@ -63,6 +64,8 @@ public sealed partial class DownloadManagerService
                 });
             if (!CanContinueLocalArchive(job) || GameplayPauseApplies)
                 return false;
+            if (plan.Phase == LocalArchiveInstallPhase.Applied && plan.NextFamilyStep is { Phase: LocalArchiveInstallPhase.Failed } failed)
+                plan = plan.ChangeFamilyStep(failed with { Phase = LocalArchiveInstallPhase.Ready, ExitCode = null });
             if (!Update(job with { State = DownloadState.Queued, Reason = DownloadReason.None, InstallRequested = true, OverrideWindow = true,
                 LocalArchive = plan.Phase == LocalArchiveInstallPhase.Failed ? plan with
                 { Phase = LocalArchiveInstallPhase.Ready, ExitCode = null } : plan }))
@@ -77,6 +80,10 @@ public sealed partial class DownloadManagerService
     {
         lock (_gate)
         {
+            if (_active is { Installing: true } familyActive && familyActive.Id == id && !_persistenceFailed &&
+                phase == LocalArchiveInstallPhase.Started && _jobs.Find(job => job.Id == id) is
+                    { State: DownloadState.Installing, LocalArchive: { Phase: LocalArchiveInstallPhase.Applied, NextFamilyStep: { Phase: LocalArchiveInstallPhase.Ready } step } family } familyJob)
+                return Update(familyJob with { LocalArchive = family.ChangeFamilyStep(step with { Phase = LocalArchiveInstallPhase.Started }) });
             if (_active is not { Installing: true } active || active.Id != id || _persistenceFailed ||
                 _jobs.Find(job => job.Id == id) is not { State: DownloadState.Installing, LocalArchive: { } plan } job ||
                 (plan.Phase, phase) is not (
@@ -95,6 +102,14 @@ public sealed partial class DownloadManagerService
     {
         lock (_gate)
         {
+            if (_active is { Installing: true } familyActive && familyActive.Id == id && !_persistenceFailed &&
+                _jobs.Find(job => job.Id == id) is { State: DownloadState.Installing, LocalArchive: { Phase: LocalArchiveInstallPhase.Applied,
+                    NextFamilyStep: { Phase: LocalArchiveInstallPhase.Started } step } family } familyJob)
+            {
+                var stepPhase = reason == DownloadReason.LocalAdditionalFailed ? LocalArchiveInstallPhase.Failed : LocalArchiveInstallPhase.Applied;
+                var changedFamily = familyJob with { Reason = reason, LocalArchive = family.ChangeFamilyStep(step with { Phase = stepPhase, ExitCode = exitCode }) };
+                return DownloadQueueStore.IsValid(changedFamily) && Update(changedFamily);
+            }
             if (_active is not { Installing: true } active || active.Id != id || _persistenceFailed ||
                 _jobs.Find(job => job.Id == id) is not { State: DownloadState.Installing,
                     LocalArchive: { Additional: true, Phase: LocalArchiveInstallPhase.Started } plan } job)
@@ -108,13 +123,15 @@ public sealed partial class DownloadManagerService
     internal bool IsLocalAdditionalReserved(string item)
     {
         lock (_gate)
-            return _jobs.Exists(job => job.ItemId == item && job.LocalArchive is { Additional: true } &&
+            return _jobs.Exists(job => job.ItemId == item && job.LocalArchive is ({ Additional: true } or { Phase: LocalArchiveInstallPhase.Applied, NextFamilyStep: not null }) &&
                 !CanRemoveHistory(job));
     }
 
     private static DownloadJob RecoverLocalArchive(DownloadJob job)
     {
         var plan = job.LocalArchive!;
+        if (plan is { Phase: LocalArchiveInstallPhase.Applied, Family: not null } && job.State != DownloadState.Cancelled)
+            return SettleLocalFamily(job, plan, recovered: true);
         if (plan is { Additional: true, Phase: LocalArchiveInstallPhase.Applied })
             return job with { State = DownloadState.Completed, InstallRequested = false, OverrideWindow = false };
         if (plan is { Additional: true, Phase: LocalArchiveInstallPhase.Failed } && job.State != DownloadState.Cancelled)
@@ -134,6 +151,25 @@ public sealed partial class DownloadManagerService
         });
     }
 
+    private static DownloadJob SettleLocalFamily(DownloadJob job, LocalArchiveInstallPlan plan, bool recovered = false)
+    {
+        if (job.State == DownloadState.Cancelled && plan.NextFamilyStep?.Phase != LocalArchiveInstallPhase.Started)
+            return job;
+        if (plan.NextFamilyStep == null)
+            return job with { State = DownloadState.Completed, InstallRequested = false, OverrideWindow = false };
+        if (plan.NextFamilyStep is { Phase: LocalArchiveInstallPhase.Started } started)
+            return RestoreRepair(job with { Reason = DownloadReason.LocalInstallationUncertain,
+                LocalArchive = plan.ChangeFamilyStep(started with { Phase = LocalArchiveInstallPhase.Uncertain }) });
+        if (plan.NextFamilyStep.Phase is LocalArchiveInstallPhase.Failed or LocalArchiveInstallPhase.Uncertain)
+            return RestoreRepair(job);
+        if (job.Reason == DownloadReason.LocalAdditionalStartMissing || !recovered && job.State is DownloadState.RepairRequired or DownloadState.Failed)
+            return RestoreRepair(job);
+        if (recovered && job.State is not (DownloadState.Installing or DownloadState.Downloading) ||
+            !recovered && job.State != DownloadState.Completed)
+            return job;
+        return job with { State = DownloadState.Queued, Reason = DownloadReason.None, InstallRequested = true, OverrideWindow = true };
+    }
+
     private DownloadJob ConfirmLocalArchive(DownloadJob job)
     {
         if (job is not { State: DownloadState.RepairRequired, LocalArchive: { Phase: LocalArchiveInstallPhase.SavePending } plan } ||
@@ -143,7 +179,8 @@ public sealed partial class DownloadManagerService
             return job;
         return job with
         {
-            State = DownloadState.Completed, Reason = DownloadReason.None, InstallRequested = false, OverrideWindow = false,
+            State = plan.NextFamilyStep != null ? DownloadState.Queued : DownloadState.Completed, Reason = DownloadReason.None,
+            InstallRequested = plan.NextFamilyStep != null, OverrideWindow = plan.NextFamilyStep != null,
             LocalArchive = plan with { Phase = LocalArchiveInstallPhase.Applied }
         };
     }

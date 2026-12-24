@@ -12,6 +12,10 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Added
+- Archive ZIP files containing local installers, choose their entry point and install offline with the original archive and adjacent files intact.
+- Edit the file membership of an existing local installer package without deleting the original files. Change its game assignment and find related patches and expansions together.
+- Install selected local expansions and patches after the main game's successful installation, with a confirmed target, execution order and individual recovery status.
+- Review related superseded GOG DLC installers when manually removing an older main-game installer, and confirm the exact files and recoverable space together.
 - Install manually downloaded itch.io packages directly from their existing library entry when the store has no direct download. Open the store page, return to the same dialog, select a package and optionally enter its version or archive the file.
 - Configure the Game archive and Download Manager independently. Existing archive files and queued orders are retained, and manually started itch.io installations show their own progress when the manager is disabled.
 - Choose the base game, all matching DLC installers or individual DLCs when manually archiving a GOG game. Review already available and pending installer sets and the estimated remaining transfer before confirming.
@@ -115,6 +119,10 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+- Explain why a GOG installation revision cannot be verified, including older installer signatures, unknown languages and missing provider checksums. Recover a missing installer language from an exact, previously verified archive fingerprint when available.
+- Recognize duplicate identical GOG installer entries, report specific download restrictions and allow explicitly confirmed, locally checked archiving when provider checksums are unavailable.
+- Identify prepared installation orders that block GOG archiving and reconcile outstanding archive retries when the exact installer has already been archived.
+- Explain when multiple independently selected ignored installers need separate local imports, including files outside the visible part of the list.
 - Automatically archive newly installed GOG DLCs beside an already assigned base game, including assignments limited to individual installer sets. Retry retained DLC installers without downloading or installing them again.
 - Recognize ordered GOG version numbers with matching textual prefixes and suffixes, including explicit GOG revisions and release-candidate sequences. Protect installers when version formats, release channels or date-like labels make the order ambiguous. Existing installer pairs without a proven replacement relationship remain protected.
 - Show local patches and other additional packages at the archive product when their linked library game is subsequently connected to GOG or itch.io. The original library link remains intact when changing or removing the store connection.

@@ -119,9 +119,14 @@ internal sealed partial class DesktopGogWorkflow
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or ArgumentException)
             {
+                var reason = GogArchivePublication.FailureReason(ex);
+                var detail = reason == DownloadReason.ArchiveBusy && manager.PendingDirectArchiveBlocker(item.Id) is { } blocker
+                    ? string.Format(T("Gog.Archive.RetryBlockedJob", "Download Manager order for {0} ({1}, {2}) is still using this installation. Finish or cancel that order in the Download Manager, then retry archiving."),
+                        item.Title, T("Downloads.State." + blocker.State, blocker.State.ToString()), blocker.Id.ToString("N")[..8])
+                    : GogArchiveVolume.Message(reason);
                 messages.Add((release.Direct!.IsDlc ? release.ProductTitle ?? release.GameId : item.Title) + " · " +
                     string.Format(T("Gog.Archive.RetryFailedFormat", "The retained installer could not be archived. {0}"),
-                    GogArchiveVolume.Message(GogArchivePublication.FailureReason(ex))) + Environment.NewLine + release.Path);
+                    detail) + Environment.NewLine + release.Path);
             }
         }
         item.NotifyStorePresentationChanged();

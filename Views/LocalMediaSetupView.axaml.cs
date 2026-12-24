@@ -20,7 +20,16 @@ public partial class LocalMediaSetupView : Window
     private LocalMediaSetupViewModel Model => (LocalMediaSetupViewModel)DataContext!;
     private IStorageProvider Picker => _pickerOverride ?? StorageProvider;
 
-    public LocalMediaSetupView() => AvaloniaXamlLoader.Load(this);
+    public LocalMediaSetupView()
+    {
+        AvaloniaXamlLoader.Load(this);
+        Opened += (_, _) =>
+        {
+            if (DataContext is not LocalMediaSetupViewModel { LocalFamily: not null }) return;
+            var screen = Screens.ScreenFromWindow(this);
+            Height = Math.Min(760, screen == null ? 760 : screen.WorkingArea.Height / screen.Scaling - 48);
+        };
+    }
 
     internal Task<bool> OpenAsync(Window owner, IStorageProvider? storage, bool selectFileImmediately = true)
     {

@@ -101,6 +101,16 @@ public sealed partial class GogArchiveInventoryViewModel
         if (!CanTransferIgnored || _ignoredInventory?.Manifest?.Root is not { } root) return;
         var paths = _selectedIgnoredRows.SelectMany(row => row.Evidence.Entry.Files.Select(name =>
             Path.Combine(root, row.Evidence.Entry.Directory, name))).Distinct(StringComparer.Ordinal).ToArray();
+        var entries = await Task.Run(() => paths.Where(Retromind.Services.LocalArchive.LocalArchiveZip.IsInstaller).ToArray());
+        if (_disposed || !CanTransferIgnored || _ignoredInventory?.Manifest?.Root != root ||
+            !paths.ToHashSet(StringComparer.Ordinal).SetEquals(_selectedIgnoredRows.SelectMany(row => row.Evidence.Entry.Files.Select(name =>
+                Path.Combine(root, row.Evidence.Entry.Directory, name))))) return;
+        if (entries.Length > 1)
+        {
+            IgnoredStatus = LocalArchiveStrings.Get("SelectOneInstaller") + Environment.NewLine +
+                string.Join(Environment.NewLine, entries.Select(path => Path.GetRelativePath(root, path)));
+            return;
+        }
         await _transferLocal!(paths);
     }
 

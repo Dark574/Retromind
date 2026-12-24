@@ -89,6 +89,7 @@ internal sealed partial class GogArchiveManifestStore
                 // receipt does not establish which unignored files are free.
                 if (!registered && assignment.HasDirectoryScope && names.Any(name =>
                     ContainsDirectory(assignment.RelativePath, name.Directory) &&
+                    !LocalArchiveZip.IsZip(name.FileName) &&
                     !ignored[name.Directory].Contains(name.FileName, StringComparer.Ordinal) &&
                     !receipts.Any(receipt => receipt.Assignment.ProductId == assignment.ProductId)))
                     throw new LocalArchiveException(LocalArchiveFailure.AlreadyRegistered, assignment.RelativePath);

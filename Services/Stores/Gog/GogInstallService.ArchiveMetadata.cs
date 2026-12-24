@@ -121,6 +121,9 @@ public sealed partial class GogInstallService
             await ReadArchiveJsonAsync(response, ct).ConfigureAwait(false)));
         if (link == null)
             return (result with { Problem = new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Downlink) }, null);
+        if (!Uri.TryCreate(link.DownloadUrl, UriKind.Absolute, out var payload) || payload.Scheme != Uri.UriSchemeHttps ||
+            payload.UserInfo.Length != 0 || !payload.IsDefaultPort)
+            return (result with { Problem = new(GogArchiveCheckIssue.InvalidMetadata, GogArchiveApiEndpoint.Downlink) }, null);
 
         var name = ResolveFileName(link.DownloadUrl, string.Empty);
         if (string.IsNullOrWhiteSpace(name) || GogInstallerStagingPathHelper.SanitizeFileName(name) != name ||
@@ -145,7 +148,9 @@ public sealed partial class GogInstallService
             return result with { Problem = new(GogArchiveCheckIssue.ChecksumLinkInvalid, GogArchiveApiEndpoint.Checksum,
                 Field: GogArchiveCheckField.ChecksumLink) };
 
-        if (!checksums.TryGetValue(uri.AbsoluteUri, out var resolved))
+        // A shared checksum URL is not sufficient to bind a document to a different file.
+        var key = uri.AbsoluteUri + "\n" + name + "\n" + part.Size;
+        if (!checksums.TryGetValue(key, out var resolved))
         {
             try
             {
@@ -155,15 +160,17 @@ public sealed partial class GogInstallService
                     .ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
                 resolved = await ReadArchiveChecksumDocumentAsync(response, uri, name, part.Size, ct).ConfigureAwait(false);
-                checksums.Add(uri.AbsoluteUri, resolved);
+                checksums.Add(key, resolved);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or
                 TimeoutException or OperationCanceledException or InvalidDataException or InvalidOperationException)
             {
                 // Repeated references to this checksum in the same comparison retain the
                 // actual failure. Authentication and provider-limit exceptions still propagate.
-                checksums[uri.AbsoluteUri] = new(null, GogArchiveCheckProblem.FromException(ex, GogArchiveApiEndpoint.Checksum));
-                throw;
+                if (ex is GogArchiveRateLimit or HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden })
+                    throw;
+                resolved = new(null, GogArchiveCheckProblem.FromException(ex, GogArchiveApiEndpoint.Checksum));
+                checksums[key] = resolved;
             }
         }
         return result with { Size = resolved.Checksum?.TotalSize, Md5 = resolved.Checksum?.Md5, Problem = resolved.Problem };
@@ -214,7 +221,7 @@ public sealed partial class GogInstallService
                 return Reject(GogArchiveCheckIssue.ChecksumDocumentEmpty, GogArchiveCheckField.Document);
             using var stream = new MemoryStream(bytes, writable: false);
             using var reader = XmlReader.Create(stream, CreateChecksumXmlReaderSettings());
-            var valid = TryParseDownloadChecksum(reader, out var checksum, out problem);
+            var valid = TryParseDownloadChecksum(reader, out var checksum, out problem, installerName);
             return new(valid ? checksum : null, problem == null ? null : problem with { HttpStatus = status, ResponseFormat = format });
         }
         catch (Exception ex) when (ex is XmlException or InvalidDataException || problem != null && ex is HttpIOException)

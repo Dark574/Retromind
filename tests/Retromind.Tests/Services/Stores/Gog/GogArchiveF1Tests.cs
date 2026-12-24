@@ -85,6 +85,117 @@ public sealed class GogArchiveF1Tests
     }
 
     [Fact]
+    public async Task F28H01_CloseCombatLegacyCatalogSignatureRemainsUnverifiedWithCurrentArchive()
+    {
+        const string product = "2078946998";
+        const string version = "2024.01.01.01";
+        const string name = "setup_close_combat_modern_tactics_2024.01.01.01_(70883).exe";
+        const long catalogSize = 921_698_304;
+        using var root = new TemporaryDirectory();
+        using var api = new Api([product], [product]);
+        api.AddProduct(product, "Close Combat: Modern Tactics", [], api.Group("windows", "en", "installer_windows_en",
+            version, api.Part(name, "synthetic installer", catalogSize: catalogSize)));
+        root.CreateFile("archive/Game/" + name, "synthetic installer");
+        var setup = await Prepare(root, api, new GogArchiveAssignment(product, "Close Combat: Modern Tactics", "Game"));
+        var receipt = Saved(await Adopt(api, setup));
+        GogObservedOffer? shared = null;
+        api.Installer.OfferObserved += offer => shared = offer;
+        var overview = await setup.Store.LoadOverviewAsync(setup.Settings);
+        var comparison = await api.Inventory.CompareArchiveAsync(setup.Store, setup.Settings, overview);
+        Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(comparison.Variants).Status);
+        var archiveObservation = Assert.IsType<GogObservedOffer>(shared);
+        Assert.True(archiveObservation.FromArchive);
+        var requests = api.MetadataRequests;
+        var observed = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveUpdatePackageAsync(product, GogInstallPlatform.Windows, " ", default));
+        Assert.Equal(requests, api.MetadataRequests);
+        Assert.Equal(Assert.Single(receipt.Files).ProviderSize, Assert.Single(observed.Files).Size);
+        var directPackage = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveInstallerPackageAsync(product, GogInstallPlatform.Windows, default));
+        var legacy = GogInstallerFingerprint.BuildLegacySignature(directPackage);
+        Assert.Equal(catalogSize, Assert.Single(directPackage.Files).Size);
+        var installed = new GogInstalledSnapshot("item", product, GogInstallPlatform.Windows, version, legacy, [], null);
+        Assert.NotEqual(legacy, GogInstallerFingerprint.BuildLegacySignature(observed));
+        Assert.Equal(GogInstallerFingerprint.BuildSignature(directPackage), GogInstallerFingerprint.BuildSignature(observed));
+        foreach (var offer in new[] { directPackage, observed })
+        {
+            var (result, metadata) = GogUpdateCheckService.EvaluateOffer(installed, offer, DateTimeOffset.UtcNow);
+            Assert.Equal(GogUpdateResult.Unverified, result);
+            Assert.Equal("identity_legacy", metadata.Status);
+            Assert.False(metadata.UpdateAvailable);
+            Assert.Null(metadata.VerifiedInstallerLanguage);
+        }
+        Assert.Null(GogArchiveManifestStore.FindInstalledInstallerLanguage(setup.Settings, installed, default));
+
+        var game = new MediaItem
+        {
+            Title = "Close Combat: Modern Tactics",
+            LauncherPath = root.GetPath("archive/Game/" + name),
+            CustomFields = new()
+            {
+                [CustomFieldKeyHelper.StoreProviderId] = "gog", [CustomFieldKeyHelper.StoreGameId] = product,
+                [CustomFieldKeyHelper.StoreInstallPath] = root.GetPath("installed"),
+                [CustomFieldKeyHelper.StoreInstallPlatform] = "windows",
+                [CustomFieldKeyHelper.StoreInstalledVersion] = version,
+                [CustomFieldKeyHelper.StoreInstalledInstallerSignature] = legacy
+            }
+        };
+        var node = new MediaNode { Name = "Fixture" };
+        node.Items.Add(game);
+        var workspace = new DesktopStoreWorkspace(new() { Downloads = setup.Settings },
+            () => null, () => null, () => [node], () => false, () => false, _ => { }, _ => node, _ => null,
+            () => Task.FromResult(true), () => { }, () => { }, () => { }, _ => Task.CompletedTask, (_, _) => Task.CompletedTask);
+        var provider = new GogProvider(api.Auth, api.Library);
+        var workflow = new DesktopGogWorkflow(workspace, provider, provider, api.Installer, new(), null!);
+        AvaloniaTestDispatcher.EnsureStarted();
+        await UiThreadHelper.InvokeAsync(() => workflow.ApplyObservedOfferAsync(game, archiveObservation));
+        Assert.Equal("identity_legacy", game.CustomFields[CustomFieldKeyHelper.StoreUpdateLastStatus]);
+        string? status = null;
+        Assert.Equal(GogUpdateResult.Unverified, await workflow.CheckGogUpdatesForItemCoreAsync(game, true, default,
+            observeMetadata: metadata => status = metadata.Status));
+        Assert.Equal("identity_legacy", status);
+        Assert.Equal(legacy, game.CustomFields[CustomFieldKeyHelper.StoreInstalledInstallerSignature]);
+        Assert.False(game.CustomFields.ContainsKey(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage));
+        Assert.False(GogMediaItemStateHelper.HasAnyUpdateAvailable(game));
+        Assert.Equal(Retromind.Resources.Strings.ResourceManager.GetString("Gog.Update.CheckLegacyIdentity", Retromind.Resources.Strings.Culture),
+            DesktopGogWorkflow.GogUpdateCheckMessage(GogUpdateResult.Unverified, status, false));
+    }
+
+    [Fact]
+    public async Task F28H01_ArchiveReceiptRecoversOnlyTheMatchingInstalledProviderLanguage()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["11"], ["11"]);
+        api.AddProduct("11", "Game", [], api.Group("windows", "de", "de", "1", api.Part("setup.exe", "first")));
+        root.CreateFile("archive/Game/setup.exe", "first");
+        var setup = await Prepare(root, api, new GogArchiveAssignment("11", "Game", "Game"));
+        var receipt = Saved(await Adopt(api, setup));
+        var installed = new GogInstalledSnapshot("item", "11", GogInstallPlatform.Windows, "1",
+            GogInstallerFingerprint.BuildSignature(GogArchiveManifestStore.LocalArchivePackage(receipt)), [], null);
+        string? Recover(GogInstalledSnapshot state, DownloadSettings? settings = null) =>
+            GogArchiveManifestStore.FindInstalledInstallerLanguage(settings ?? setup.Settings, state, default);
+        Assert.Equal("de", Recover(installed));
+        Assert.Null(Recover(installed with { StoreGameId = "22" }));
+        Assert.Null(Recover(installed with { Platform = GogInstallPlatform.Linux }));
+        Assert.Null(Recover(installed with { InstalledSignature = "gog-v2:" + new string('a', 64) }));
+        Assert.Null(Recover(installed, setup.Settings with { GameArchiveDisabled = true }));
+        Assert.Null(Recover(installed, setup.Settings with { GogArchiveIdentity = null }));
+
+        api.AddProduct("11", "Game", [], api.Group("windows", "en", "en", "1", api.Part("english.exe", "english")),
+            api.Group("windows", " DE ", "de", "1", api.Part("setup.exe", "new german")));
+        var provider = new GogProvider(api.Auth, api.Library);
+        var service = new GogUpdateCheckService(provider, api.Installer);
+        GogUpdateMetadata? published = null;
+        var result = await service.CheckAsync(installed, true, metadata =>
+        {
+            published = metadata;
+            return Task.CompletedTask;
+        }, _ => Task.CompletedTask, default, (state, _) => Task.FromResult(Recover(state)));
+        Assert.Equal(GogUpdateResult.UpdateAvailable, result);
+        Assert.Equal("de", published!.VerifiedInstallerLanguage);
+        var current = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveUpdatePackageAsync("11", GogInstallPlatform.Windows, "de", default));
+        Assert.Equal(GogInstallerArchive.GetRevision(current), published.AvailableRevision);
+    }
+
+    [Fact]
     public async Task LibraryObservationChangesOnlyTheAffectedArchiveProductAndRetainsOtherRows()
     {
         using var root = new TemporaryDirectory();

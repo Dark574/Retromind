@@ -1615,6 +1615,12 @@ using their own current handles, package receipts and approval documents.
   declared-length, distinct-link, response-header and XML parser guards. The catalog size is a
   discovery hint; the exact size and whole-file MD5 in the checksum document establish provider identity.
   Structured checksum diagnostics retain field and byte-count information without storing a response body.
+  Identical repeated catalog parts with a valid file identity are normalized before offer comparison,
+  adoption and download preparation. Conflicting entries still invalidate the offer. An explicitly
+  selected manual download with an unambiguous HTTPS source and missing provider checksum evidence
+  can publish a locally checked receipt. Local SHA-256 evidence remains distinct from provider
+  verification and supplies neither a successful provider observation nor automatic cleanup authority.
+  A subsequent explicit provider verification can establish independent provider evidence in place.
   An archived update can become a manually installable managed queue entry with the same queue identity
   after all sources required by the existing installed family have been confirmed. The prepared plan
   pins those sources and uses the existing offline installation and recovery workflow.
@@ -1672,9 +1678,17 @@ using their own current handles, package receipts and approval documents.
   source. A pending installation can be associated with a separately verified replacement by its exact
   provider and payload identity. The passive removal
   preview releases its short exclusive lease before local installation preparation begins.
+  Direct-archive recovery recognizes a durable publication of the exact pending installer even
+  while another prepared order holds the staging source. The queue acknowledges the publication
+  and retains the shared physical source until its last consumer releases it.
   The initial overview establishes the reference index, and receipt writes during a controlled
   operation recheck the selected source and replacement and their possible owner directories.
   Numeric non-increasing versions and equal-content renames cannot authorize automatic removal.
+  The manual family removal dialog uses that same index and the unfiltered persisted family.
+  Each additional selection requires its own compatible complete replacement and unused source.
+  Unknown ordering requires a matching current provider observation and separate individual selection.
+  Confirmation covers the selected family; execution revalidates each exact plan and replacement,
+  using the existing individual removal journal and stopping at the first changed or failed scope.
 
   Local and itch.io manual archive removal reuse the same executor, reference index,
   queue reservation and confirmation. A selected local package can span several
@@ -1707,6 +1721,21 @@ using their own current handles, package receipts and approval documents.
   returning the captured files. Only durable local registration authorizes removing the exact
   transferred GOG ignore paths. Retained provider receipts and unrelated ignores are unchanged.
   The source marker and transfer intent are retired after the scoped metadata update.
+  Local packages can optionally record a relative ZIP installer entry point. The original ZIP and
+  any explicitly selected external companions form the checked package membership. Import uses
+  the shared safe ZIP reader, with full content checks for registration. Installation expands the
+  selected package into a private, operation-owned directory under the profile; adjacent members
+  and subdirectories are retained. The installer uses the ordinary verified source and execution
+  contract. Recovery removes owned temporary work only when its operation has no running process.
+  Existing regular installer revisions retain their earlier serialization. Membership edits keep
+  package identity, update only the affected file evidence and revision, and retain physical files.
+  An explicit local game link can move an additional package's registration to the target product
+  or detach it without moving its files. The queue pins the selected local package revisions.
+  A local family installation records its ordered additional steps in the existing local install
+  plan. Only a durably registered main-game receipt authorizes the next step. Each step validates
+  the installed target and runner or prefix through the ordinary additional-software workflow.
+  Applied steps survive restart, and an interrupted installer with an uncertain result requires a
+  deliberate end decision before another manual installation can be prepared.
 
   itch.io publication and explicit duplicate import retain the verified local package
   identity in the existing manifest, independently of HTTP validators. Older packages
@@ -1854,6 +1883,11 @@ using their own current handles, package receipts and approval documents.
   compares installed snapshots with the remote base-game and DLC packages. The GOG desktop workflow captures
   snapshots, applies results on the UI thread, marks the library dirty, and owns the manual result dialog. Catalog failures
   leave the last known DLC update state intact; the installer fingerprint format is shared with installation.
+  Complete recent provider offers can be reused across archive and library checks. For an installation with a
+  v2 fingerprint and missing language, the archive manifest service can recover the variant through an exact
+  fingerprint match against its provider receipt. This read-only lookup is scoped to the assigned product.
+  Installation revision comparisons use installation evidence and distinguish legacy signatures, missing signatures,
+  unresolved language and incomplete or failed provider checksum responses.
   GOG uninstall marks the owned game folder incomplete before deletion and removes its ownership marker after the
   other entries. It independently records game removal and optional prefix cleanup, so prefix errors or an
   interrupted prefix cleanup preserve the prefix path and allow confirmed game removal to be saved.

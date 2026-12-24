@@ -19,6 +19,20 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
 {
     public sealed record ProductChoice(Guid? Id, string Label, string? Title = null);
     public sealed record TypeChoice(LocalArchivePackageType Type, string Label);
+    public sealed record ZipChoice(string Path, string Platform);
+    public IReadOnlyList<ZipChoice> ZipChoices { get; private set; } = [];
+    public bool ShowZipChoices => ZipChoices.Count != 0;
+    public string ZipEntryLabel => Get("ZipEntry");
+    public string? RegisteredZipEntry => _edit?.Original.ZipEntry;
+    [ObservableProperty] private ZipChoice? _zipInstaller;
+
+    partial void OnZipInstallerChanged(ZipChoice? value)
+    {
+        if (_selection?.ZipEntries == null) return;
+        var selected = _selection.ZipEntries.FirstOrDefault(entry => entry.Path == value?.Path);
+        _selection = _selection with { ZipEntry = selected?.Path, Platform = selected?.Platform ?? _selection.Platform };
+        SelectionChanged();
+    }
 
     public sealed partial class PartChoice : ObservableObject
     {
@@ -164,6 +178,17 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
             Language = edit.Language;
             PackageType = PackageTypes.First(choice => choice.Type == edit.Type);
             ShowVariantName = edit.Type == LocalArchivePackageType.MainGame && edit.Name != edit.Title;
+            // Populate the form from the already loaded metadata. Only a membership
+            // change will require inspecting or hashing the actual files.
+            LocalArchiveSelectionFile Recorded(string path)
+            {
+                var file = catalog.Index.Files[path];
+                return new(path, file.RecordedStamp ?? new(default, file.Bytes, 0, 0, 0, 0), file.ParentIdentity);
+            }
+            var existing = edit.Original.Companions.Select(path => new LocalArchivePartCandidate(Recorded(path), true)).ToArray();
+            _selection = new(Recorded(edit.Original.Entry), edit.Original.Platform, existing, false, ZipEntry: edit.Original.ZipEntry);
+            foreach (var part in existing) AddPart(part.File, true);
+            SelectionChanged();
             _canRead = true;
             RefreshCommands();
         }
@@ -214,7 +239,6 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     }
     private string? GroupTitle => IsMainGame ? MainTitle : Optional(LinkedTitle) ?? EffectiveName;
     private Guid? MainDestination => Product?.Id ?? (_edit is { Original.Type: not LocalArchivePackageType.MainGame } ? _edit.Key.Product : null);
-    public string? EditCompanions => _edit == null ? null : string.Join(Environment.NewLine, _edit.Original.Companions);
     public string ArchivePath => _store.ArchiveFolder;
     public string OpenLabel => Get("OpenFolder");
     public string RefreshLabel => Get("Refresh");
@@ -251,6 +275,7 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public string CancelLabel => Get("CancelImport");
     public bool IsNewProduct => Product?.Id == null;
     public bool HasInstaller => _selection != null || IsEdit;
+    public bool CanEditParts => HasInstaller;
     public string? Installer => _selection?.Entry.Path ?? _edit?.Original.Entry;
     public string? InstallerName => Installer == null ? null : Path.GetFileName(Installer);
     public string? InstallerDirectory => Installer == null ? null : Path.GetDirectoryName(Installer);
@@ -265,7 +290,7 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
             !Parts.Any(part => part.Selected && part.File.Path == candidate.File.Path)));
     public string? TotalSize => _selection == null ? null : string.Format(Get("Size"),
         StoreDiskSpaceHelper.FormatByteSize(_selection.Entry.Stamp.Size + Parts.Where(part => part.Selected).Sum(part => part.File.Stamp.Size)));
-    public string? RequiredDetails => !HasInstaller ? null :
+    public string? RequiredDetails => !HasInstaller ? null : _selection?.ZipEntries != null && _selection.ZipEntry == null ? Get("ZipChooseEntry") :
         IsMainGame && !LocalArchiveManifest.IsLabel(MainTitle, 256) ? Get("NeedTitle") :
         !LocalArchiveManifest.IsLabel(EffectiveName, 256) ? Get("NeedName") : null;
 
@@ -482,6 +507,10 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         ClearSelection();
         var selection = await _store.InspectImportAsync(path, ct);
         _selection = selection;
+        ZipChoices = selection.ZipEntries?.Select(entry => new ZipChoice(entry.Path, entry.Platform.ToString())).ToArray() ?? [];
+        OnPropertyChanged(nameof(ZipChoices));
+        OnPropertyChanged(nameof(ShowZipChoices));
+        ZipInstaller = ZipChoices.SingleOrDefault(choice => choice.Path == selection.ZipEntry);
         foreach (var candidate in selection.Candidates)
             AddPart(candidate.File, candidate.Suggested);
         var proposal = LocalArchiveImportSuggestions.FromPath(selection.Entry.Path);
@@ -514,10 +543,10 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     internal Task PrefillAsync(string[] paths) => PerformAsync(async () =>
     {
         if (!_canRead || PendingTransfer != null || paths.Length == 0) return;
-        var entries = paths.Where(path => LocalInstallerSource.Inspect(path) != null).ToArray();
+        var entries = paths.Length == 1 && LocalArchiveZip.IsZip(paths[0]) ? paths : paths.Where(LocalArchiveZip.IsInstaller).ToArray();
         if (entries.Length != 1)
         {
-            Status = Get("SelectOneInstaller");
+            Status = Get("SelectOneInstaller") + Environment.NewLine + string.Join(Environment.NewLine, entries);
             return;
         }
         await SelectAsync(entries[0], CancellationToken.None);
@@ -555,6 +584,10 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private void ClearSelection()
     {
         _selection = null;
+        ZipChoices = [];
+        ZipInstaller = null;
+        OnPropertyChanged(nameof(ZipChoices));
+        OnPropertyChanged(nameof(ShowZipChoices));
         _targetRevision++;
         _checkingTarget = false;
         _targetProposal = null;
@@ -567,13 +600,14 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     private void SelectionChanged()
     {
         ConfirmedParts = false;
-        foreach (var property in new[] { nameof(Installer), nameof(InstallerName), nameof(InstallerDirectory), nameof(Platform), nameof(TotalSize), nameof(NeedsConfirmation), nameof(HasInstaller), nameof(RequiredDetails), nameof(NeedsTarget), nameof(TransferHint), nameof(TargetPath), nameof(AddLabel) })
+        foreach (var property in new[] { nameof(Installer), nameof(InstallerName), nameof(InstallerDirectory), nameof(Platform), nameof(TotalSize), nameof(NeedsConfirmation), nameof(HasInstaller), nameof(CanEditParts), nameof(RequiredDetails), nameof(NeedsTarget), nameof(TransferHint), nameof(TargetPath), nameof(AddLabel) })
             OnPropertyChanged(property);
         RefreshCommands();
     }
 
     private bool CanImport() => !Busy && _canRead && (PendingTransfer != null ? !_returning : HasInstaller && PackageType != null &&
         !_checkingTarget && LocalArchiveManifest.IsLabel(GroupTitle, 256) && LocalArchiveManifest.IsLabel(EffectiveName, 256) &&
+        (_selection?.ZipEntries == null || _selection.ZipEntry != null) &&
         LocalArchiveManifest.OptionalLabel(Optional(Version), 256) && LocalArchiveManifest.OptionalLabel(Optional(Language), 64) &&
         LocalArchiveManifest.OptionalLabel(Optional(OriginHint), 256) &&
         (!NeedsConfirmation || ConfirmedParts) && (!NeedsTarget || LocalArchiveStore.TransferPath(TargetFolder ?? "")));
@@ -587,7 +621,8 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
                 Destination = IsMainGame ? MainDestination : _edit.Key.Product,
                 Title = IsMainGame ? MainTitle! : EditedAdditionalTitle(),
                 Name = EffectiveName!, Type = PackageType!.Type, Version = Optional(Version), Language = Optional(Language),
-                GameLink = GameLink, OriginHint = Optional(OriginHint)
+                GameLink = GameLink, OriginHint = Optional(OriginHint), ConfirmedParts = ConfirmedParts,
+                CompanionSelection = CanEditParts ? Parts.Where(part => part.Selected).Select(part => part.File).ToArray() : null
             }, _packageInUse!, ct);
             EditSaved?.Invoke();
             return;

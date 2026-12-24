@@ -308,7 +308,7 @@ Required behavior for native GOG auth:
 
 A successful base-game install records the trimmed installer version in `Store.InstalledVersion` and the
 package fingerprint in `Store.InstalledInstallerSignature`. It records the normalized installer language in
-`Store.GogVerifiedInstallerLanguage` if every installer file has a provider MD5. Update checks resolve the
+`Store.GogVerifiedInstallerLanguage` if the language is present and every installer file has a provider MD5. Update checks resolve the
 package for the installed platform from the GOG product, downlink and checksum responses.
 
 | Fingerprint | Inputs and use |
@@ -327,15 +327,30 @@ previously captured local files and supports later reuse after verification. [Fi
 | Result | Evidence and published state |
 | --- | --- |
 | `available` | Both versions are nonempty and differ after trimming and case-insensitive comparison, and the selected installer language agrees with the stored verified language or no verified language is stored. A changed package can also qualify at the same or unknown version when current provider MD5s are complete, the stored signature has valid `gog-v2:` form, and its verified language matches the selected installer. These checks detect differences in comparable versions or packages. |
-| `up_to_date` | The resolved package has complete provider MD5s and its fingerprint matches the installed one. The check clears the base-game update flag and target revision and records the normalized language. |
-| `identity_unverified` | Some installed version or signature exists, but comparison establishes neither a change nor a matching verified package. Examples include an unchanged version paired with a legacy name-and-size hash, incomplete provider checksums with no comparable version change, and a different installer language without comparable evidence. |
+| `up_to_date` | The resolved package has complete provider MD5s, its fingerprint matches the installed one, and any stored verified language agrees. The check clears the base-game update flag and target revision and records the normalized language when supplied. |
+| `identity_legacy` | A complete current offer is available, but a legacy filename-and-catalog-size hash cannot establish the exact installed revision. |
+| `identity_installed_missing` | A complete offer exists, but the installed signature is missing or unusable. |
+| `identity_language_unknown` | The installed signature differs from the complete offer and the language of the installed installer has not been verified. |
+| `identity_language_mismatch`, `identity_provider_language_missing` | The provider language differs from the stored language or the provider does not supply the language required for comparison. |
+| `identity_unverified` | The offer lacks complete provider checksums and no comparable change has been established. |
 | `no_baseline` | The installed version and signature are both missing or blank. |
 
-The last two results preserve a previously true `Store.UpdateAvailable` and its saved target revision, if any.
+All unverified and no-baseline results preserve a previously true `Store.UpdateAvailable` and its saved target revision, if any.
 Without a prior update they publish a false flag and clear the target. An unavailable session, missing installer,
 or failed request records a retry without changing the prior flag or target. A check leaves the installed version
 and signature intact. Installed DLCs are evaluated separately. An unsuccessful catalog check or an ambiguous
 DLC comparison preserves a previous DLC flag. [Base-game rules](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogUpdateCheckService.cs#L217) · [Desktop publication](https://github.com/Dark574/Retromind/blob/main/ViewModels/DesktopGogWorkflow.Updates.cs#L196) · [DLC comparison](https://github.com/Dark574/Retromind/blob/main/Services/Stores/Gog/GogDlcUpdateComparer.cs)
+
+Blank stored languages are treated as unknown. For an installed v2 fingerprint with a missing language, a
+read-only lookup of provider receipts in the assigned product directory on the confirmed archive can
+recover the language when the complete fingerprint agrees exactly. The installed signature remains intact.
+This also permits comparison with a subsequent offer in the recovered language. An unavailable archive
+allows the independent online check to proceed. A freshly verified, unambiguous archive offer can supply
+the current provider metadata within the shared 15-second account-bound observation window. The library
+still evaluates its own installation fingerprint. Matching version labels or legacy catalog hashes alone
+cannot establish that the archived installer was used for the installed game. The archive's stored update
+status supplies no installation evidence. Missing installers and failed or invalid checksum requests receive
+specific messages and the existing retry intervals.
 
 ### 3) Target revisions, queue and older archives
 
@@ -668,6 +683,12 @@ result. Variant and version information remains available in the table tooltips 
 **Technical details**, together with paths, receipts and checksums. **Cleanup details** shows why
 a set is eligible or protected. The automatic retention policy is available in **Manage**.
 The **Delete installer…** action opens the confirmation of the selected current file set.
+For a superseded base-game installer, the same confirmation offers related DLC installer sets
+with independently established compatible replacements. Choose individual DLCs or select all
+clearly eligible DLCs. The base game is the initial selection. Where the version order is unclear,
+an individual choice requires a successful observation of the replacement as the current offer.
+The confirmation lists the selected files and reclaimable space. Each set is checked again before
+removal, and an interruption retains the existing recovery information.
 
 ### Installing from the archive
 
@@ -727,6 +748,12 @@ with a complete HTTP 200 response, a declared length smaller than the catalog pa
 no redirect, range, attachment or content encoding. The parser requires exact whole-file size and
 MD5 for archive comparisons. Catalog size differences alone do not establish changed installer bytes.
 Failed checksum checks retain the specific category and relevant field or observed byte counts.
+Repeated identical file entries in a GOG product response describe a single installer part.
+Conflicting entries prevent download planning. If the selected offer has a definitive missing
+checksum and an unambiguous authorized download, the installer picker can archive it after
+explicit confirmation with a local integrity receipt. Provider verification and automatic cleanup
+still require their own evidence. The picker explains restrictions and offers a link to the GOG
+library for manual download and subsequent local installer import.
 The archive summary counts completed product outcomes separately from variant updates and accepted
 download jobs. Use the check-failed or not-comparable filter and the selected product's existing
 technical details to investigate or retry a comparison.

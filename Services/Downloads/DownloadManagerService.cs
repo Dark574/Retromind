@@ -316,11 +316,21 @@ public sealed partial class DownloadManagerService
                 release.Direct is { Published: true } direct && direct.ItemId == itemId).ToArray();
     }
 
+    internal DownloadJob? PendingDirectArchiveBlocker(string itemId)
+    {
+        lock (_gate)
+            return _jobs.FirstOrDefault(job => job.ItemId == itemId && !CanRemoveHistory(job));
+    }
+
     internal async Task<bool> RetryDirectGogArchiveAsync(GogQueuedStagingRelease pending,
         Func<GogQueuedStagingRelease, DownloadSettings, Func<bool>, Task<GogQueuedStagingArchive>> publish)
     {
         if (pending.Direct is not { Published: true } direct || pending.AwaitingArchive == null)
             return false;
+        DownloadSettings initial;
+        lock (_gate) initial = _settings;
+        if (await Task.Run(() => TryReconcilePublishedGogArchive(pending, initial)).ConfigureAwait(false))
+            return true;
         using var access = TryBeginExclusiveInstallAccess(direct.ItemId);
         if (access == null)
             throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy);
@@ -414,12 +424,46 @@ public sealed partial class DownloadManagerService
     {
         var updated = _pendingGogStaging.Select(release => release == pending
             ? pending with { Archive = archive, AwaitingArchive = null, ArchiveFailure = DownloadReason.None } : release).ToArray();
-        if (!Persist(_jobs, _queuePaused, gogStaging: updated))
+        bool Matches(DownloadJob job) => job.CanRetryGogArchive && job.ArchiveTarget == archive.Target &&
+            job.StoreGameId == pending.GameId && job.Platform == pending.Platform &&
+            job.Revision == pending.Revision && job.PayloadRevision == pending.PayloadRevision;
+        var jobs = _jobs.Select(job => Matches(job) ? job with
+        {
+            GogArchivePendingAfterInstall = false, GogArchiveRetry = GogArchiveRetryStatus.Confirmed
+        } : job).ToList();
+        var completions = _pendingArchiveJobs.Where(job => !Matches(job)).ToArray();
+        if (!Persist(jobs, _queuePaused, completions, gogStaging: updated))
             return false;
         _pendingGogStaging = updated;
+        _pendingArchiveJobs = completions;
+        SetJobs(jobs);
         _gogStagingLeaseRetry.Remove(pending.Path);
         Notify();
         return true;
+    }
+
+    // Archive publication and release of its original staging files are separate.
+    // A prepared installation may still need the old staging source even after
+    // the same content has been durably published by another order.
+    private bool TryReconcilePublishedGogArchive(GogQueuedStagingRelease pending, DownloadSettings settings)
+    {
+        if (settings.GameArchiveDisabled || pending.AwaitingArchive != GogArchiveTarget.Capture(settings))
+            return false;
+        try
+        {
+            var confirmed = pending.ConfirmArchive(settings);
+            if (confirmed?.Archive is not { } archive) return false;
+            lock (_gate)
+            {
+                if (!_loaded || _stopping || _persistenceFailed || _settings.GameArchiveDisabled ||
+                    GogArchiveTarget.Capture(_settings) != archive.Target || !_pendingGogStaging.Contains(pending))
+                    return false;
+                archive.Open(settings, pending.Revision, pending.PayloadRevision).Verify();
+                return CompletePendingStagingArchive(pending, archive);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { return false; }
     }
 
     private GogQueuedStagingRelease ConfirmDirectStaging(GogQueuedStagingRelease release)
@@ -1112,6 +1156,7 @@ public sealed partial class DownloadManagerService
                 };
 
                 if (_settings.GameArchiveDisabled || !plan.IsValid || plan.Target != GogArchiveTarget.Capture(_settings) ||
+                    plan.Reason == GogArchiveDownloadReason.RestrictedArchiveOffer && !manualSelection ||
                     manualSelection && IsManualArchiveDownloadPending(plan, next) ||
                     next.Any(job => !IsHistory(job.State) &&
                         (job.ArchiveDownload is { } existing && (existing.SameVariant(plan) || existing.SamePackage(plan)) ||
@@ -1167,7 +1212,7 @@ public sealed partial class DownloadManagerService
             var job = _jobs[index];
             if (job.LocalArchive != null && action is DownloadAction.Retry or DownloadAction.Repair or DownloadAction.DiscardRepair ||
                 job.LocalArchive is { } local && (local.HasResult && action is DownloadAction.Cancel or DownloadAction.Remove ||
-                    action == DownloadAction.Cancel && local.Phase != LocalArchiveInstallPhase.Ready))
+                    action == DownloadAction.Cancel && local.ActionPhase != LocalArchiveInstallPhase.Ready))
                 return false;
             if (job.ItchCommitStarted && action is DownloadAction.Cancel or DownloadAction.DiscardRepair or DownloadAction.Remove)
                 return false;
@@ -1321,12 +1366,14 @@ public sealed partial class DownloadManagerService
     {
         try
         {
+            if (_itchDataRoot != null) LocalArchiveZipWork.Recover(_itchDataRoot);
             while (true)
             {
                 DownloadJob? next = null;
                 DownloadJob[]? completed = null;
                 IReadOnlyList<DownloadJob>? itchCleanup = null;
                 GogQueuedStagingRelease? gogStaging = null;
+                GogQueuedStagingRelease? gogConfirmation = null;
                 DownloadSettings settings;
                 TimeSpan? wait = null;
                 var probeVolume = false;
@@ -1384,7 +1431,11 @@ public sealed partial class DownloadManagerService
                         }
                         if (!retireItch && _gogStagingTransfer != null)
                             gogStaging = _pendingGogStaging.FirstOrDefault(release => IsGogStagingReady(release, ref wait));
-                        if (gogStaging == null && !retireItch)
+                        if (gogStaging == null && !retireItch && !settings.GameArchiveDisabled)
+                            gogConfirmation = _pendingGogStaging.FirstOrDefault(release => release.AwaitingArchive == archiveTarget &&
+                                (release.Direct == null || release.Direct.Published) && !CanReleaseGogStaging(release) &&
+                                !_gogStagingLeaseRetry.ContainsKey(release.Path));
+                        if (gogStaging == null && gogConfirmation == null && !retireItch)
                         {
                             var selected = SelectJob(settings);
                             next = selected.Item1;
@@ -1399,6 +1450,11 @@ public sealed partial class DownloadManagerService
                     ProcessItchCleanup(itchCleanup);
                 else if (retireItch)
                     await ProcessItchArchiveRetirementAsync(settings).ConfigureAwait(false);
+                else if (gogConfirmation != null)
+                {
+                    if (!TryReconcilePublishedGogArchive(gogConfirmation, settings))
+                        lock (_gate) _gogStagingLeaseRetry.TryAdd(gogConfirmation.Path, (0, null));
+                }
                 else if (gogStaging != null)
                 {
                     var released = false;
@@ -1443,6 +1499,8 @@ public sealed partial class DownloadManagerService
             return false;
         if (!_gogStagingLeaseRetry.TryGetValue(release.Path, out var retry))
             return true;
+        if (retry is { Attempts: 0, RetryAt: null })
+            return true; // An earlier confirmation was blocked by a source consumer, now released.
         if (retry.RetryAt == null)
             return false;
         if (retry.RetryAt.Value - _time.GetUtcNow() is { Ticks: > 0 } delay)
@@ -1467,11 +1525,12 @@ public sealed partial class DownloadManagerService
                 {
                     if (release.ConfirmArchive(_settings) is { } confirmed)
                     {
-                        if (!Checkpoint(confirmed))
+                        if (confirmed.Archive is not { } archive || !CompletePendingStagingArchive(release, archive))
                         {
                             _gogStagingLeaseRetry[release.Path] = (1, null);
                             return false;
                         }
+                        release = _pendingGogStaging.Single(entry => entry.Path == confirmed.Path);
                     }
                 }
                 catch (GogArchiveVolumeException)
@@ -1784,7 +1843,7 @@ public sealed partial class DownloadManagerService
             if (!IsWaiting(job.State) || _queuePaused && !CanRunDuringQueuePause(job) ||
                 job.Automatic && settings.AutomaticUpdates == AutomaticUpdateMode.Disabled)
                 continue;
-            if ((job.Itch?.Replacement != null || job.LocalArchive?.Additional == true) &&
+            if ((job.Itch?.Replacement != null || job.LocalArchive is { Additional: true } or { Phase: LocalArchiveInstallPhase.Applied, NextFamilyStep: not null }) &&
                 job.State == DownloadState.WaitingForGame && IsPlayingLocked(job.ItemId))
                 continue;
             var retry = job.RetryAt ?? _blockedUntil.GetValueOrDefault(job.Id);
@@ -1909,7 +1968,9 @@ public sealed partial class DownloadManagerService
                 finished = RestoreRepair(finished with { LocalArchive = local with { Phase = LocalArchiveInstallPhase.Uncertain },
                     Reason = local.Additional && finished.Reason == DownloadReason.LocalSourceChanged
                         ? finished.Reason : DownloadReason.LocalInstallationUncertain });
-            if (finished.LocalArchive is { Additional: true, Phase: LocalArchiveInstallPhase.Applied })
+            if (finished.LocalArchive is { Phase: LocalArchiveInstallPhase.Applied, Family: not null } localFamily)
+                finished = SettleLocalFamily(finished, localFamily);
+            else if (finished.LocalArchive is { Additional: true, Phase: LocalArchiveInstallPhase.Applied })
                 finished = finished with { State = DownloadState.Completed, InstallRequested = false, OverrideWindow = false,
                     Reason = current.Reason };
             else if (finished.LocalArchive is { } localPlan && !installationDeferred &&
@@ -2049,12 +2110,13 @@ public sealed partial class DownloadManagerService
     {
         lock (_gate)
         {
-            if (GameplayPauseApplies || active.StopForGameplay || (job.Itch?.Replacement != null || job.LocalArchive?.Additional == true) && IsPlayingLocked(job.ItemId))
+            var additional = job.LocalArchive is { Additional: true } or { Phase: LocalArchiveInstallPhase.Applied, NextFamilyStep: not null };
+            if (GameplayPauseApplies || active.StopForGameplay || (job.Itch?.Replacement != null || additional) && IsPlayingLocked(job.ItemId))
             {
                 active.InstallationDeferredForGameplay = true;
                 return false;
             }
-            if (_exclusiveInstallAccess || job.LocalArchive?.Additional != true && IsLocalAdditionalReserved(job.ItemId) ||
+            if (_exclusiveInstallAccess || !additional && IsLocalAdditionalReserved(job.ItemId) ||
                 _queuePaused && !CanRunDuringQueuePause(job) || _stopping || _persistenceFailed ||
                 active.InterruptedJob != null || token.IsCancellationRequested ||
                 _jobs.Find(current => current.Id == active.Id)?.GogPlan is { StopAfterCurrent: true } && job.GogPlan?.Decision != GogInstallDecision.Save ||
@@ -2171,6 +2233,9 @@ public sealed partial class DownloadManagerService
     {
         using var cancellation = new CancellationTokenSource();
         var wake = _wake.WaitAsync(cancellation.Token);
+        // A notification already waiting for the worker must be processed before
+        // arming a timer for a delay that is about to be recalculated.
+        if (wake.IsCompletedSuccessfully) return;
         var timer = delay.HasValue ? Task.Delay(delay.Value, _time, cancellation.Token) : null;
         var triggers = new List<Task> { wake };
         if (timer != null) triggers.Add(timer);
@@ -2438,6 +2503,8 @@ public sealed partial class DownloadManagerService
 
     private static DownloadJob CancelJob(DownloadJob job)
     {
+        if (job.LocalArchive is { Phase: LocalArchiveInstallPhase.Applied, NextFamilyStep.Phase: LocalArchiveInstallPhase.Ready })
+            return job with { State = DownloadState.Cancelled, Reason = DownloadReason.None, InstallRequested = false, OverrideWindow = false };
         if (job.GogPlan is { IsStandaloneDlc: true } standalone)
             return AbortGogFamily(job, standalone);
         if (job.GogPlan is { Version: 2, Decision: GogInstallDecision.Redownload } plan)

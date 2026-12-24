@@ -87,6 +87,13 @@ public sealed partial class GogArchiveInventoryViewModel
             {
                 var old = row.Key.Product;
                 _localCatalog = result.Catalog;
+                if (_localStock != null && result.Catalog.Index.Products[result.Product].Packages.FirstOrDefault(package => package.Id == row.Key.Package) is { } updated)
+                {
+                    var current = await _localStore!().CheckStockAsync(result.Catalog, updated);
+                    var states = _localStock.Files.Where(pair => result.Catalog.Index.Files.ContainsKey(pair.Key)).ToDictionary(StringComparer.Ordinal);
+                    foreach (var (path, state) in current.Files) states[path] = state;
+                    _localStock = new(states);
+                }
                 UpdateLocalProducts(old, result.Product);
                 RebuildGameArchiveRows(new(GameArchiveSource.Local, result.Product.ToString("N")), row.Key.Package);
             }

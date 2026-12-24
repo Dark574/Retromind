@@ -25,9 +25,9 @@ public sealed class DesktopGogUpgradeTests
 
     private static readonly UpgradeCase[] Cases =
     [
-        new("101", "Unchanged legacy Linux", "linux", " 1.0 ", LegacyLinux, "identity_unverified", false),
+        new("101", "Unchanged legacy Linux", "linux", " 1.0 ", LegacyLinux, "identity_legacy", false),
         new("102", "Legacy Windows with an outstanding update", "windows", "1.0", LegacyWindows,
-            "identity_unverified", true, ExistingUpdate: true),
+            "identity_legacy", true, ExistingUpdate: true),
         new("103", "Legacy Windows with a newer version", "windows", "1.0", LegacyWindows,
             "available", true, ExistingUpdate: true, RemoteVersion: "2.0",
             NewRevision: "F765613957E9EC64AE84ED05761A78BDBEC03799537D288B5E74F5EA9B7EA1F7"),

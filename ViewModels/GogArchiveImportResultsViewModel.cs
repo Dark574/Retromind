@@ -110,7 +110,7 @@ public sealed class GogArchiveImportResultsViewModel : ViewModelBase
                 GogArchiveStrings.Get("Import.Results.NewerOffer", "GOG offers a newer installer ({0})."),
                 FormatOffers(item.NewerOffers)));
 
-        foreach (var part in item.PartIssues ?? [])
+        foreach (var part in (item.PartIssues ?? []).Distinct())
         {
             var detail = part.Status == GogArchivePartStatus.WrongSize && part.ExpectedSize is { } expected &&
                 part.ObservedSize is { } observed

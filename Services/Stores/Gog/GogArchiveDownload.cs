@@ -35,7 +35,7 @@ internal sealed record GogArchiveTarget(string? Directory, string? Identity,
             System.IO.Path.GetDirectoryName(Directory) is { Length: > 0 } && IsConfirmed && SharedMountDepth is >= -1 and <= 1024);
 }
 
-internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, ArchiveOffer, UpdateVariant, ManualVariantUpdate }
+internal enum GogArchiveDownloadReason { FirstArchive, AdditionalVariant, ArchiveOffer, UpdateVariant, ManualVariantUpdate, RestrictedArchiveOffer }
 
 internal sealed record GogArchiveDownload(GogArchiveTarget Target, string Account, GogArchiveProduct Product,
     GogArchiveProduct? BaseProduct, string RelativeDirectory, GogInstallPlatform Platform, string Language, string GroupId,

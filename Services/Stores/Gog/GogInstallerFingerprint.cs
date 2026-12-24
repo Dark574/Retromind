@@ -18,6 +18,9 @@ internal static class GogInstallerFingerprint
 
     internal static string NormalizeLanguage(string? language) => language?.Trim().ToLowerInvariant() ?? string.Empty;
 
+    internal static string? NormalizeOptionalLanguage(string? language) =>
+        string.IsNullOrWhiteSpace(language) ? null : NormalizeLanguage(language);
+
     internal static bool IsProviderSignature(string? signature) =>
         signature?.StartsWith(ProviderPrefix, StringComparison.OrdinalIgnoreCase) == true &&
         IsSha256(signature[ProviderPrefix.Length..]);

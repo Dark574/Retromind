@@ -29,7 +29,7 @@ internal static class GogArchiveDownloadPlanning
     {
         var plans = new List<GogArchiveUpdatePlan> { plan };
         var unavailableDlc = 0;
-        if (plan.BaseProductId == null && snapshot.Comparison.AccountProducts.Any(product => product.BaseProductId == plan.ProductId))
+        if (plan.Kind != GogArchivePlanKind.RestrictedArchiveOffer && plan.BaseProductId == null && snapshot.Comparison.AccountProducts.Any(product => product.BaseProductId == plan.ProductId))
         {
             var comparison = await inventory.CompareArchiveAsync(store, snapshot.Settings, snapshot.Overview,
                 plan.ProductId, ct: ct, onlySelected: true, knownCatalog: snapshot.Comparison.AccountProducts,
@@ -97,7 +97,8 @@ internal static class GogArchiveDownloadPlanning
             var group = offer.GroupId!;
             var revision = GogArchivePackageReceipt.CurrentRevision(product.Id, new(offer.Platform, offer.Language,
                 group, offer.VersionLabel, offer.Files.Select(part => new GogArchiveFileMetadata(null, part.Name, part.Size, part.Md5)).ToArray()));
-            var reason = plan.Kind == GogArchivePlanKind.ReplaceDifferentPackage
+            var reason = plan.Kind == GogArchivePlanKind.RestrictedArchiveOffer ? GogArchiveDownloadReason.RestrictedArchiveOffer :
+                plan.Kind == GogArchivePlanKind.ReplaceDifferentPackage
                 ? GogArchiveDownloadReason.UpdateVariant :
                 plan.GenerationIds.Length != 0 ? GogArchiveDownloadReason.ArchiveOffer :
                 plan.RelativeDirectory == null ? GogArchiveDownloadReason.FirstArchive :

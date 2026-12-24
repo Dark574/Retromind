@@ -206,6 +206,8 @@ public partial class MainWindowViewModel
     {
         var job = execution.Job;
         var plan = job.LocalArchive!;
+        var family = plan.Additional ? null : plan;
+        var step = family?.NextFamilyStep;
         if (!CanStartLocalInstallation())
             return new(DownloadState.WaitingForGame, DownloadReason.GameActive, PayloadReady: true);
         if (CurrentWindow is not { } owner)
@@ -219,6 +221,16 @@ public partial class MainWindowViewModel
         try
         {
             var context = CaptureAdditionalContext(target);
+            if (family != null && step != null)
+            {
+                if (context == null || !FamilyBaseMatches(context) || step.Phase != LocalArchiveInstallPhase.Ready)
+                    return Needs(DownloadReason.LocalTargetChanged);
+                plan = new LocalArchiveInstallPlan(2, step.Source, family.Title, step.Version, family.Category,
+                    family.Target, family.Target, family.TargetIdentity!, true, context.Binding, context.Setup.Runner,
+                    context.Setup.ShowsWindows ? context.Setup.Prefix : null, context.Setup.ShowsWindows ? context.Setup.WindowsTarget : null,
+                    ArchiveEnvironmentBinding(context.Setup.GetInstallEnvironment(context.Setup.ShowsWindows)), null, null,
+                    context.PrefixIdentity, Additional: true, ComponentName: step.Name, RunnerIdentity: context.RunnerIdentity, WorkingCopy: true);
+            }
             if (context == null || !MatchesAdditionalPlan(context))
                 throw new IOException(Get("GameChanged", "The game or its launch configuration changed. Open the installer again."));
             var originalStart = target.GetPrimaryLaunchPath();
@@ -229,7 +241,7 @@ public partial class MainWindowViewModel
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, ct);
                 var token = linked.Token;
                 using var archive = plan.Source == null ? null : await store.OpenInstallerAsync(plan.Source,
-                    new OfflineProgress(execution), token, additional: true);
+                    new OfflineProgress(execution), token, additional: true, operation: job.Id);
                 using var external = plan.External == null ? null : OpenExternal(plan.External);
                 var source = archive?.Source ?? external!.Source;
                 var lease = (LocalInstallerLease?)archive ?? external!;
@@ -249,7 +261,7 @@ public partial class MainWindowViewModel
                 if (!_downloads.CheckpointOfflinePackage(job.Id, LocalArchiveInstallPhase.Started))
                     return Needs(DownloadReason.InstallInterrupted);
 
-                using var work = plan.WorkingCopy ? await AdditionalInstallerWork.CopyAsync(job.Id, archive!, token) : null;
+                using var work = plan.WorkingCopy && archive?.IsExtracted != true ? await AdditionalInstallerWork.CopyAsync(job.Id, archive!, token) : null;
                 if (work != null)
                     request = request with { Source = work.Source, WorkingDirectory = work.Source.Directory.Path };
                 try
@@ -269,7 +281,8 @@ public partial class MainWindowViewModel
                     return Needs(DownloadReason.LocalInstallationUncertain);
                 return new DownloadOutcome(DownloadState.Completed, reason, PayloadReady: true);
             });
-            if (outcome.State == DownloadState.Completed)
+            if (outcome.State == DownloadState.Completed && (family == null || outcome.Reason == DownloadReason.LocalAdditionalStartMissing ||
+                family.Family!.Count(component => component.Phase != LocalArchiveInstallPhase.Applied) == 1))
                 await ShowInfoDialog(owner, outcome.Reason == DownloadReason.LocalAdditionalStartMissing
                     ? Get("AdditionalStartMissing", "The installer exited successfully. The original game start file is now missing. Check the game in the media editor.")
                     : Get("AdditionalFinished", "The installer exited successfully. Check the game to confirm the additional software works."));
@@ -303,7 +316,22 @@ public partial class MainWindowViewModel
             StorePath(value.Directory.Path) == plan.Target && ArchiveTargetIdentity(value.Directory) == plan.AnchorIdentity &&
             value.Setup.Runner == plan.Runner && (!value.Setup.ShowsWindows || value.Setup.Prefix == plan.Prefix) &&
             value.PrefixIdentity == plan.PrefixIdentity && value.RunnerIdentity == plan.RunnerIdentity &&
-            ArchiveEnvironmentBinding(value.Setup.GetInstallEnvironment(value.Setup.ShowsWindows)) == plan.EnvironmentBinding;
+            ArchiveEnvironmentBinding(value.Setup.GetInstallEnvironment(value.Setup.ShowsWindows)) == plan.EnvironmentBinding &&
+            (family == null || FamilyBaseMatches(value));
+
+        bool FamilyBaseMatches(AdditionalContext value)
+        {
+            if (family == null || StoreInstallationReceipt.ReadLocalArchive(value.Item) is not { Store: DownloadStore.Local } saved ||
+                saved.Receipt != family.Receipt(job.Id) || saved.ArchiveGeneration != family.Source!.Key.Package.ToString("N") ||
+                saved.StoreGameId != family.Source.Key.Product.ToString("N") || saved.Platform != job.Platform ||
+                value.Node.Id != family.Category || StorePath(value.Directory.Path) != family.Target ||
+                ArchiveTargetIdentity(value.Directory) != family.TargetIdentity || value.PrefixIdentity != family.PrefixIdentity)
+                return false;
+            if (family.Runner == null) return value.Setup.Runner == null;
+            return value.Setup.Runner is { } runner && runner.Runtime == family.Runner.Runtime && runner.RunnerId == family.Runner.RunnerId &&
+                LocalGameInstaller.ResolveTool(runner.Executable) == LocalGameInstaller.ResolveTool(family.Runner.Executable) &&
+                runner.ProtonPath == family.Runner.ProtonPath;
+        }
 
         LocalAdditionalSource.Selection OpenExternal(LocalAdditionalSource reference)
         {

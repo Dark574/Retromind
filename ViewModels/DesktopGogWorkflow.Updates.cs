@@ -77,43 +77,66 @@ internal sealed partial class DesktopGogWorkflow
         if (!CanCheckGogUpdatesForItem(item))
             return;
 
+        string? status = null;
         var result = await CheckGogUpdatesForItemCoreAsync(
                 item,
                 force: true,
-                CancellationToken.None)
+                CancellationToken.None,
+                observeMetadata: metadata => status = metadata.Status)
             .ConfigureAwait(false);
 
         var hasAnyUpdate = await UiThreadHelper
             .InvokeAsync(() => GogMediaItemStateHelper.HasAnyUpdateAvailable(item))
             .ConfigureAwait(false);
 
+        await ShowInfoDialog(owner, GogUpdateCheckMessage(result, status, hasAnyUpdate), showCopyButton: false).ConfigureAwait(false);
+    }
+
+    internal static string GogUpdateCheckMessage(GogUpdateResult result, string? status, bool hasAnyUpdate)
+    {
         var message = result switch
         {
             GogUpdateResult.UpdateAvailable =>
                 T("Gog.Update.CheckAvailable", "A GOG update is available."),
-            GogUpdateResult.UpToDate or GogUpdateResult.Unverified when hasAnyUpdate =>
+            GogUpdateResult.UpToDate when hasAnyUpdate =>
                 T("Gog.Update.CheckAvailable", "A GOG update is available."),
             GogUpdateResult.UpToDate =>
                 T("Gog.Update.CheckUpToDate", "No update is currently available for the installed platform."),
-            GogUpdateResult.Unverified =>
-                T("Gog.Update.CheckIdentityUnverified", "GOG did not provide enough information to verify the installed revision."),
+            GogUpdateResult.Unverified => status switch
+            {
+                "identity_legacy" => T("Gog.Update.CheckLegacyIdentity", "The installed game has an older installer signature based on filenames and catalog sizes. Its exact revision cannot be verified even with a complete GOG offer."),
+                "identity_installed_missing" => T("Gog.Update.CheckInstalledIdentityMissing", "The installed game has no usable installer signature. Its exact revision cannot be verified."),
+                "identity_language_unknown" => T("Gog.Update.CheckInstalledLanguageUnknown", "The installed installer language could not be verified. The current offer cannot be reliably compared with the installation."),
+                "identity_language_mismatch" => T("Gog.Update.CheckLanguageMismatch", "The GOG installer offer has a different language from the recorded installation."),
+                "identity_provider_language_missing" => T("Gog.Update.CheckProviderLanguageMissing", "The GOG installer offer is missing language information needed for comparison."),
+                _ => T("Gog.Update.CheckIdentityUnverified", "Installer checksums needed to verify the installed revision are missing from the current GOG offer.")
+            },
             GogUpdateResult.NoBaseline =>
-                T("Gog.Update.CheckNoBaseline", "The update status could not be determined because the installed version is unknown."),
+                T("Gog.Update.CheckNoBaseline", "The update status could not be determined because the installed version and installer signature are missing."),
             GogUpdateResult.NoAuth =>
                 T("Gog.Update.CheckNoAuth", "Sign in to GOG before checking for updates."),
             GogUpdateResult.InFlight =>
                 T("Gog.Update.CheckInFlight", "An update check is already running for this game."),
             GogUpdateResult.NotApplicable =>
                 T("Gog.Update.CheckNotApplicable", "This game is not currently installed through GOG."),
+            GogUpdateResult.Failed when status == "unknown" =>
+                T("Gog.Update.CheckInstallerUnknown", "No suitable GOG installer was found for the installed platform and known language."),
+            GogUpdateResult.Failed when status == "checksum_invalid" =>
+                T("Gog.Update.CheckChecksumInvalid", "GOG returned invalid installer checksum information."),
+            GogUpdateResult.Failed when status == "checksum_unavailable" =>
+                T("Gog.Update.CheckChecksumUnavailable", "The GOG installer checksum information could not be retrieved."),
             _ =>
                 T("Gog.Update.CheckFailed", "The GOG update check failed.")
         };
 
-        await ShowInfoDialog(owner, message, showCopyButton: false).ConfigureAwait(false);
+        if (hasAnyUpdate && result is (GogUpdateResult.Unverified or GogUpdateResult.NoBaseline or GogUpdateResult.Failed))
+            message += "\n\n" + T("Gog.Update.CheckRetainedUpdate", "An update is still listed in the library.");
+        return message;
     }
 
     internal async Task<GogUpdateResult> CheckGogUpdatesForItemCoreAsync(
-        MediaItem item, bool force, CancellationToken ct, bool notifyUpdateFound = true)
+        MediaItem item, bool force, CancellationToken ct, bool notifyUpdateFound = true,
+        Action<GogUpdateMetadata>? observeMetadata = null)
     {
         var snapshot = await UiThreadHelper.InvokeAsync(() =>
                 force || !CustomFieldKeyHelper.IsExcludedFromAutomaticUpdates(item.CustomFields) ? CreateInstalledGogSnapshot(item) : null)
@@ -124,14 +147,25 @@ internal sealed partial class DesktopGogWorkflow
         snapshot = await RecoverInstalledVersionAsync(item, snapshot, ct).ConfigureAwait(false);
         return await _gogUpdateChecks.CheckAsync(
                 snapshot, force,
-                metadata => ApplyGogUpdateCheckMetadataAsync(item, snapshot, metadata, notifyUpdateFound),
+                metadata =>
+                {
+                    observeMetadata?.Invoke(metadata);
+                    return ApplyGogUpdateCheckMetadataAsync(item, snapshot, metadata, notifyUpdateFound);
+                },
                 available => UiThreadHelper.InvokeAsync(() =>
                 {
                     if (IsCurrentGogInstallation(item, snapshot))
                         SetGogDlcUpdateAvailability(item, available);
                 }),
-                ct)
+                ct, RecoverInstalledArchiveLanguageAsync)
             .ConfigureAwait(false);
+    }
+
+    private async Task<string?> RecoverInstalledArchiveLanguageAsync(GogInstalledSnapshot snapshot, CancellationToken ct)
+    {
+        var settings = await UiThreadHelper.InvokeAsync(() => Workspace.Settings.Downloads).ConfigureAwait(false);
+        return settings == null ? null : await Task.Run(
+            () => GogArchiveManifestStore.FindInstalledInstallerLanguage(settings, snapshot, ct), ct).ConfigureAwait(false);
     }
 
     private async Task<GogInstalledSnapshot> RecoverInstalledVersionAsync(MediaItem item, GogInstalledSnapshot snapshot, CancellationToken ct)
@@ -204,7 +238,7 @@ internal sealed partial class DesktopGogWorkflow
             lastStatus,
             needsAvailableRevision,
             HasExistingUpdate: hasUpdate,
-            VerifiedInstallerLanguage: fields.GetValueOrDefault(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage),
+            VerifiedInstallerLanguage: GogInstallerFingerprint.NormalizeOptionalLanguage(fields.GetValueOrDefault(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage)),
             HasExistingDlcUpdate: GogMediaItemStateHelper.IsTruthyCustomField(
                 fields.GetValueOrDefault(CustomFieldKeyHelper.StoreDlcUpdateAvailable)));
     }
@@ -231,6 +265,11 @@ internal sealed partial class DesktopGogWorkflow
             if (!IsCurrentGogInstallation(item, snapshot) ||
                 metadata.CheckedUtc is { } at && ReadGogUpdateTimestamp(item.CustomFields,
                     CustomFieldKeyHelper.StoreUpdateLastCheckedUtc) > at)
+                return false;
+            var currentLanguage = GogInstallerFingerprint.NormalizeOptionalLanguage(
+                item.CustomFields.GetValueOrDefault(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage));
+            if (currentLanguage != snapshot.VerifiedInstallerLanguage &&
+                (metadata.VerifiedInstallerLanguage == null || currentLanguage != metadata.VerifiedInstallerLanguage))
                 return false;
 
             var fields = new Dictionary<string, string>(item.CustomFields, StringComparer.Ordinal);
@@ -281,11 +320,22 @@ internal sealed partial class DesktopGogWorkflow
         if (snapshot.StoreGameId == observed.Product.Id)
         {
             snapshot = await RecoverInstalledVersionAsync(item, snapshot, CancellationToken.None);
-            if (snapshot.VerifiedInstallerLanguage != null ||
+            var package = observed.ToPackage();
+            var matches = string.Equals(GogInstallerFingerprint.BuildSignature(package), snapshot.InstalledSignature,
+                StringComparison.OrdinalIgnoreCase);
+            var recoveredLanguage = snapshot.VerifiedInstallerLanguage == null && !matches &&
+                GogInstallerFingerprint.IsProviderSignature(snapshot.InstalledSignature)
+                ? await RecoverInstalledArchiveLanguageAsync(snapshot, CancellationToken.None) : null;
+            var knownLanguage = snapshot.VerifiedInstallerLanguage ?? recoveredLanguage;
+            if (knownLanguage != null && knownLanguage != observed.Offer.Language)
+                return;
+            if (knownLanguage != null ||
                 observed.Offer.Language is "en" or "neutral" ||
-                GogInstallerFingerprint.BuildSignature(observed.ToPackage()) == snapshot.InstalledSignature)
+                matches)
             {
-                var (_, metadata) = GogUpdateCheckService.EvaluateOffer(snapshot, observed.ToPackage(), observed.CheckedAt);
+                var (_, metadata) = GogUpdateCheckService.EvaluateOffer(
+                    snapshot with { VerifiedInstallerLanguage = knownLanguage }, package, observed.CheckedAt);
+                metadata = metadata with { VerifiedInstallerLanguage = metadata.VerifiedInstallerLanguage ?? recoveredLanguage };
                 await ApplyGogUpdateCheckMetadataAsync(item, snapshot, metadata, notifyUpdateFound: false);
             }
             return;
@@ -350,9 +400,8 @@ internal sealed partial class DesktopGogWorkflow
         fields.Remove(CustomFieldKeyHelper.LocalArchiveVersion);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledVersion, version);
         SetField(fields, CustomFieldKeyHelper.StoreInstalledInstallerSignature, signature);
-        if (providerVerified)
-            SetField(fields, CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage,
-                GogInstallerFingerprint.NormalizeLanguage(package.Language));
+        if (providerVerified && GogInstallerFingerprint.NormalizeOptionalLanguage(package.Language) is { } language)
+            SetField(fields, CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage, language);
         else
             fields.Remove(CustomFieldKeyHelper.StoreGogVerifiedInstallerLanguage);
         var knownOffer = fields.GetValueOrDefault(CustomFieldKeyHelper.StoreAvailableRevision);

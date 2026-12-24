@@ -18,6 +18,8 @@
             <TextBlock x:Name="Message" Text="{Binding}" FontSize="16" TextWrapping="Wrap" MaxWidth="300" />
         </ScrollViewer>
 
+        <StackPanel x:Name="FamilyOptions" IsVisible="False" Spacing="6" />
+
         <ListBox x:Name="DetailsList" IsVisible="False" Height="230"
                  ScrollViewer.HorizontalScrollBarVisibility="Auto" />
         <Expander x:Name="CollapsibleDetails" IsVisible="False" HorizontalAlignment="Stretch">

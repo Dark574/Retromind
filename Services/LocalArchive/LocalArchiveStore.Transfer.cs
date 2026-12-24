@@ -48,12 +48,18 @@ internal sealed partial class LocalArchiveStore
             var source = ClassifySource(path);
             using var root = new DirectoryHandle(source.Root, source.Identity);
             var picked = ObserveSource(root, source, path);
+            if (source.Kind != LocalTransferKind.External && source.Identity.MountId != volume.Root.Identity.MountId)
+                throw new LocalArchiveException(LocalArchiveFailure.UnsupportedFileSystem, path);
+            if (LocalArchiveZip.IsZip(path))
+            {
+                var entries = LocalArchiveZip.Inspect(path, picked.Stamp, ct);
+                return new LocalArchiveSelection(picked, entries[0].Platform, [], false, source, entries,
+                    entries.Length == 1 ? entries[0].Path : null);
+            }
             var entry = LocalInstallerSource.Inspect(path);
             if (entry == null) throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller, path);
             if (entry.Stamp != picked.Stamp) throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, path);
             var parts = FindSourceCompanions(root, source, picked, entry.Platform, ct);
-            if (source.Kind != LocalTransferKind.External && source.Identity.MountId != volume.Root.Identity.MountId)
-                throw new LocalArchiveException(LocalArchiveFailure.UnsupportedFileSystem, path);
             return new LocalArchiveSelection(picked, entry.Platform, parts.Candidates, parts.LargeFolder, source);
         }, ct);
 
@@ -251,10 +257,12 @@ internal sealed partial class LocalArchiveStore
         {
             if (ObserveSource(root, source, file.Path) != file)
                 throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, file.Path);
-            if (file != request.Selection.Entry && LocalInstallerSource.Inspect(file.Path) != null)
+            if (file != request.Selection.Entry && LocalArchiveZip.IsInstaller(file.Path))
                 throw new LocalArchiveException(LocalArchiveFailure.DifferentPackage, file.Path);
         }
-        ValidateParts(request, FindSourceCompanions(root, source, request.Selection.Entry, request.Selection.Platform, ct),
+        if (request.Selection.ZipEntry != null) ValidateZip(request, request.Selection.Entry.Path, ct);
+        ValidateParts(request, request.Selection.ZipEntry != null ? (Array.Empty<LocalArchivePartCandidate>(), false) :
+            FindSourceCompanions(root, source, request.Selection.Entry, request.Selection.Platform, ct),
             files.Select(file => file.Path).ToHashSet(StringComparer.Ordinal));
         if (source.Kind == LocalTransferKind.External &&
             StoreDiskSpaceHelper.TryGetAvailableBytes(volume.Path, out var available) &&

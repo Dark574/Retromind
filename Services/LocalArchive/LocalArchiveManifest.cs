@@ -18,7 +18,8 @@ internal sealed record LocalArchiveFile(string Path, long Bytes, string Sha256, 
     FileStamp? RecordedStamp = null, EntryIdentity? ParentIdentity = null);
 internal sealed record LocalArchivePackage(Guid Id, LocalArchivePackageType Type, string Name,
     LocalInstallPlatform Platform, string Entry, string[] Companions, DateTimeOffset RegisteredAt,
-    string? Version = null, string? Language = null, LocalArchiveGameLink? GameLink = null, string? OriginHint = null);
+    string? Version = null, string? Language = null, LocalArchiveGameLink? GameLink = null, string? OriginHint = null,
+    string? ZipEntry = null);
 internal sealed record LocalArchiveProduct(Guid Id, string Title, LocalArchivePackage[] Packages);
 internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArchiveProduct[] Products, LocalArchiveFile[] Files,
     ArchiveManifestRemoval? Removal = null, Guid? CompletedRemoval = null)
@@ -80,7 +81,8 @@ internal sealed record LocalArchiveManifest(int Version, Guid Archive, LocalArch
                     !Enum.IsDefined(package.Type) || !Enum.IsDefined(package.Platform) || !IsLabel(package.Name, 256) ||
                     !OptionalLabel(package.Version, 256) || !OptionalLabel(package.Language, 64) || !OptionalLabel(package.OriginHint, 256) ||
                     package.RegisteredAt == default || string.IsNullOrEmpty(package.Entry) || !entries.TryAdd(package.Entry, package) ||
-                    package.Companions == null || package.Companions.Length >= MaxPackageFiles)
+                    package.Companions == null || package.Companions.Length >= MaxPackageFiles ||
+                    package.ZipEntry != null && (!LocalArchiveZip.IsZip(package.Entry) || !IsPath(package.ZipEntry)))
                     throw Corrupt();
 
                 var members = new HashSet<string>(StringComparer.Ordinal) { package.Entry };

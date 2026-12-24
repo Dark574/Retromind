@@ -81,13 +81,23 @@ public sealed partial class GogInstallService
 
         var group = exact[0];
         var files = new List<GogInstallerDownloadFile>(group.Parts.Length);
+        var restricted = plan.Reason == GogArchiveDownloadReason.RestrictedArchiveOffer;
         var checksums = new Dictionary<string, GogArchiveChecksumResult>(StringComparer.Ordinal);
         foreach (var part in group.Parts)
         {
             EnsureCurrent();
             var (metadata, link) = await ResolveArchivePartAsync(part, token, checksums, () => { }, () => { }, ct)
                 .ConfigureAwait(false);
-            if (link == null || metadata is not { Name: { } name, Size: > 0, Md5.Length: 32 } || !metadata.Md5.All(Uri.IsHexDigit))
+            if (link == null || metadata.Name is not { } name)
+                throw new GogInstallerChecksumException("GOG could not verify all parts of the chosen installer.", false);
+            if (restricted && metadata.Md5 == null && metadata.Problem?.AllowsRestrictedDownload == true && (metadata.Size ?? part.Size) is > 0)
+            {
+                // The user explicitly accepted local integrity evidence. Never retry a rejected checksum
+                // through the less restrictive regular installer metadata path.
+                files.Add(new(link.DownloadUrl, name, metadata.Size ?? part.Size));
+                continue;
+            }
+            if (metadata is not { Size: > 0, Md5.Length: 32 } || !metadata.Md5.All(Uri.IsHexDigit))
                 throw new GogInstallerChecksumException("GOG could not verify all parts of the chosen installer.", false);
             files.Add(new(link.DownloadUrl, name, metadata.Size, link.ChecksumUrl)
             {
@@ -101,7 +111,7 @@ public sealed partial class GogInstallService
             ProductTitle = data.Title, BaseProductId = parent, GroupId = group.Id, Language = group.Language
         };
         _ = GogInstallerArchive.GetSafeFileNames(package);
-        if (GogInstallerArchive.GetRevision(package) != plan.ProviderRevision)
+        if (restricted == GogInstallerFingerprint.HasProviderIdentity(package) || GogInstallerArchive.GetRevision(package) != plan.ProviderRevision)
             throw new GogArchiveOfferChanged();
         return (package, session);
 

@@ -9,6 +9,40 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveIgnoredInventoryTests
 {
+    [Fact]
+    public async Task F28H_HiddenSecondInstallerIsReportedBeforeOpeningLocalImport()
+    {
+        using var root = new TemporaryDirectory();
+        var first = Retromind.Tests.Services.LocalInstall.LocalGameInstallerTests.MakePe(root, "archive/Star Control II/uqm-0.8-win32.exe");
+        var second = Retromind.Tests.Services.LocalInstall.LocalGameInstallerTests.MakePe(root, "archive/Wing Commander Saga/darkest-dawn.exe");
+        var part = root.CreateFile("archive/Star Control II/uqm-0.8-win32-1.bin", "data");
+        var settings = GogArchiveManifestTests.Confirm(root);
+        var store = new GogArchiveManifestStore();
+        await Seed(root, settings, store, [new("Star Control II", [Path.GetFileName(first), Path.GetFileName(part)]),
+            new("Wing Commander Saga", [Path.GetFileName(second)])]);
+        using var api = new Api([], [], signedIn: false);
+        using var vm = new GogArchiveInventoryViewModel(api.Inventory, () => settings, () => Task.FromResult<string?>(null),
+            _ => Task.FromResult(false), store);
+        var calls = new List<string[]>();
+        vm.ConfigureLocalTransfer(paths => { calls.Add(paths); return Task.CompletedTask; });
+        await vm.LoadAssignments.ExecuteAsync(null);
+        await vm.OpenIgnoredInventory.ExecuteAsync(null);
+        vm.SelectAllIgnored.Execute(null);
+        // A virtualized/scrolled list can show only one checked row. The filter
+        // itself intentionally clears rows it excludes, so keep both in its data source.
+        Assert.All(vm.VisibleIgnoredRows, row => Assert.True(row.Marked));
+        await vm.TransferIgnoredSelection.ExecuteAsync(null);
+        Assert.Empty(calls);
+        Assert.Contains("Star Control II/uqm-0.8-win32.exe", vm.IgnoredStatus);
+        Assert.Contains("Wing Commander Saga/darkest-dawn.exe", vm.IgnoredStatus);
+        Assert.All(vm.VisibleIgnoredRows, row => Assert.True(row.Marked));
+        vm.ClearIgnoredSelection.Execute(null);
+        vm.IgnoredSearch = "Star Control";
+        vm.SelectAllIgnored.Execute(null);
+        await vm.TransferIgnoredSelection.ExecuteAsync(null);
+        Assert.Equal(new[] { first, part }.Order(), Assert.Single(calls).Order());
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private static async Task<GogArchiveManifestSnapshot> Seed(TemporaryDirectory root, DownloadSettings settings,

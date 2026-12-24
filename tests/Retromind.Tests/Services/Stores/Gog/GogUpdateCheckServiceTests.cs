@@ -73,7 +73,7 @@ public sealed class GogUpdateCheckServiceTests
         }, IgnoreDlc, CancellationToken.None);
 
         Assert.Equal(GogUpdateResult.Unverified, await Check(snapshot));
-        Assert.Equal(new GogUpdateMetadata("identity_unverified", false, clock.GetUtcNow()), Assert.Single(updates));
+        Assert.Equal(new GogUpdateMetadata(checksums ? "identity_legacy" : "identity_unverified", false, clock.GetUtcNow()), Assert.Single(updates));
 
         updates.Clear();
         Assert.Equal(GogUpdateResult.UpdateAvailable, await Check(snapshot with { InstalledVersion = "0.9" }));
@@ -138,12 +138,76 @@ public sealed class GogUpdateCheckServiceTests
         Assert.Equal(GogUpdateResult.UpdateAvailable, await Check(verified));
         Assert.Equal(GogInstallerArchive.GetRevision(current), published!.AvailableRevision);
         Assert.Equal(GogUpdateResult.Unverified, await Check(snapshot));
+        Assert.Equal("identity_language_unknown", published!.Status);
 
         current = current with { Language = "de" };
         Assert.Equal(GogUpdateResult.Unverified, await Check(verified));
+        Assert.Equal("identity_language_mismatch", published!.Status);
         current = Remote with { Language = "en", Version = "" };
         Assert.Equal(GogUpdateResult.Unverified, await Check(verified));
         Assert.Null(published!.AvailableRevision);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void F28H01_EmptyVerifiedLanguageCanBeRecoveredFromMatchingProviderSignature(string? storedLanguage)
+    {
+        var package = Remote with
+        {
+            Language = "en",
+            Files = Remote.Files.Select(file => file with { Checksum = new(file.Size, new string('a', 32)) }).ToArray()
+        };
+        var snapshot = Snapshot() with
+        {
+            InstalledSignature = GogInstallerFingerprint.BuildSignature(package),
+            VerifiedInstallerLanguage = storedLanguage
+        };
+        var (result, metadata) = GogUpdateCheckService.EvaluateOffer(snapshot, package, DateTimeOffset.UtcNow);
+        Assert.Equal(GogUpdateResult.UpToDate, result);
+        Assert.Equal("en", metadata.VerifiedInstallerLanguage);
+        var conflict = GogUpdateCheckService.EvaluateOffer(snapshot with { VerifiedInstallerLanguage = "de" }, package, DateTimeOffset.UtcNow);
+        Assert.Equal(GogUpdateResult.Unverified, conflict.Result);
+        Assert.Equal("identity_language_mismatch", conflict.Metadata.Status);
+    }
+
+    [Fact]
+    public void F28H01_CompleteOfferDistinguishesMissingInstalledEvidenceAndMissingProviderLanguage()
+    {
+        var package = Remote with
+        {
+            Language = "en",
+            Files = Remote.Files.Select(file => file with { Checksum = new(file.Size, new string('a', 32)) }).ToArray()
+        };
+        var snapshot = Snapshot() with { InstalledSignature = null, HasExistingUpdate = true };
+        var missing = GogUpdateCheckService.EvaluateOffer(snapshot, package, DateTimeOffset.UtcNow);
+        Assert.Equal("identity_installed_missing", missing.Metadata.Status);
+        Assert.Null(missing.Metadata.UpdateAvailable);
+        var missingLanguage = GogUpdateCheckService.EvaluateOffer(snapshot with
+        {
+            InstalledSignature = GogInstallerFingerprint.BuildSignature(package), VerifiedInstallerLanguage = "en"
+        }, package with { Language = null }, DateTimeOffset.UtcNow);
+        Assert.Equal("identity_provider_language_missing", missingLanguage.Metadata.Status);
+        Assert.Null(missingLanguage.Metadata.UpdateAvailable);
+    }
+
+    [Theory]
+    [InlineData(true, "checksum_invalid")]
+    [InlineData(false, "checksum_unavailable")]
+    public async Task F28H01_ChecksumFailuresRetainTheExistingUpdateAndRetryDeadline(bool invalid, string status)
+    {
+        var clock = new ManualClock();
+        var service = CreateService(getPackage: (_, _, _) => Task.FromException<GogInstallerPackage?>(
+            new GogInstallerChecksumException("fixture", invalid)), clock: clock);
+        GogUpdateMetadata? published = null;
+        var result = await service.CheckAsync(Snapshot() with { HasExistingUpdate = true }, true, metadata =>
+        {
+            published = metadata;
+            return Task.CompletedTask;
+        }, IgnoreDlc, CancellationToken.None);
+        Assert.Equal(GogUpdateResult.Failed, result);
+        Assert.Equal(new GogUpdateMetadata(status, null, null, clock.GetUtcNow().AddMinutes(15)), published);
     }
 
     [Fact]

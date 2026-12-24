@@ -297,7 +297,7 @@ internal sealed partial class GogArchiveManifestStore
         }
         var provider = GogInstallerFingerprint.HasProviderIdentity(package) &&
             !string.IsNullOrWhiteSpace(package.Language);
-        if (order != null && !provider)
+        if (order != null && (order.Reason == GogArchiveDownloadReason.RestrictedArchiveOffer) == provider)
             throw new GogArchiveOfferChanged();
 
         var active = receipts.Where(candidate => MatchesDownload(candidate) && !candidate.HasRemoval &&

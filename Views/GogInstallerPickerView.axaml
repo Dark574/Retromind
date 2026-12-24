@@ -55,9 +55,11 @@
         <StackPanel Grid.Row="3" Spacing="4">
             <TextBlock Text="{Binding ProductCount}" Opacity="0.8" />
             <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding DownloadRestriction}" IsVisible="{Binding ShowDownloadRestriction}" TextWrapping="Wrap" />
         </StackPanel>
         <WrapPanel Grid.Row="4" HorizontalAlignment="Right" ItemSpacing="8">
             <Button Content="{x:Static p:GogArchiveStrings.ReloadCatalog}" Command="{Binding ReloadCatalog}" IsVisible="{Binding !Busy}" />
+            <Button Content="{Binding OpenGogLibraryLabel}" Command="{Binding OpenGogLibrary}" IsVisible="{Binding ShowDownloadRestriction}" />
             <Button Content="{x:Static p:DownloadStrings.Cancel}" Command="{Binding Cancel}" IsVisible="{Binding Busy}" />
             <Button Content="{Binding QueueLabel}" Command="{Binding Queue}" />
         </WrapPanel>

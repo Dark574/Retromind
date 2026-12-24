@@ -15,7 +15,7 @@ internal enum GogArchiveUpdateStatus
 }
 
 internal enum GogArchiveComparisonStatus { Complete, Partial, SignInRequired, AccessDenied, RateLimited, AccountChanged, ArchiveChanged, Unavailable }
-internal enum GogArchivePlanKind { ReplaceDifferentPackage, ArchiveCurrentOffer }
+internal enum GogArchivePlanKind { ReplaceDifferentPackage, ArchiveCurrentOffer, RestrictedArchiveOffer }
 
 internal enum GogArchiveCheckIssue
 {
@@ -27,7 +27,7 @@ internal enum GogArchiveCheckIssue
     ChecksumMetadataIncomplete, ChecksumLinkInvalid
 }
 
-internal enum GogArchiveCheckField { ChecksumLink, Document, Root, ContentType, ContentLength, ResponseHeaders, TotalSize, Md5, Available }
+internal enum GogArchiveCheckField { ChecksumLink, Document, Root, ContentType, ContentLength, ResponseHeaders, TotalSize, Md5, Available, FileList }
 internal enum GogChecksumResponseFormat { Xml, BinaryOctetStream, ApplicationOctetStream, Other, Missing }
 
 // Persist only the classified cause and request stage. Exception messages, response bodies,
@@ -45,6 +45,11 @@ internal sealed record GogArchiveCheckProblem(GogArchiveCheckIssue Issue, GogArc
         GogArchiveCheckIssue.ChecksumSizeMissing or GogArchiveCheckIssue.ChecksumSizeInvalid or GogArchiveCheckIssue.ChecksumDigestMissing or
         GogArchiveCheckIssue.ChecksumDigestInvalid or GogArchiveCheckIssue.ChecksumFormatUnsupported or GogArchiveCheckIssue.ChecksumMetadataTooLarge or
         GogArchiveCheckIssue.ChecksumMetadataIncomplete or GogArchiveCheckIssue.ChecksumLinkInvalid;
+
+    // Only explicit absence, never an invalid or conflicting checksum or a temporary network failure.
+    internal bool AllowsRestrictedDownload => Issue is GogArchiveCheckIssue.MissingChecksumLink or GogArchiveCheckIssue.ChecksumUnavailable or GogArchiveCheckIssue.ChecksumDigestMissing ||
+        Issue == GogArchiveCheckIssue.ChecksumDocumentEmpty && HttpStatus == 204 ||
+        Issue == GogArchiveCheckIssue.HttpError && Endpoint == GogArchiveApiEndpoint.Checksum && HttpStatus is 404 or 410;
 
     internal static GogArchiveCheckProblem FromException(Exception error, GogArchiveApiEndpoint? endpoint = null) => error switch
     {
@@ -72,7 +77,7 @@ internal sealed record GogArchiveCheckProblem(GogArchiveCheckIssue Issue, GogArc
     };
 }
 
-internal sealed record GogArchiveOfferPart(string Name, long Size, string Md5);
+internal sealed record GogArchiveOfferPart(string Name, long Size, string? Md5);
 internal sealed record GogArchiveOffer(GogInstallPlatform Platform, string Language, string? GroupId,
     string VersionLabel, ImmutableArray<GogArchiveOfferPart> Files);
 internal sealed record GogArchiveUpdatePlan(string ArchiveId, string ProductId, string? BaseProductId,

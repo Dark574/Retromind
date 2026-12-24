@@ -261,7 +261,7 @@ public sealed partial class DownloadManagerTests
             Assert.True(manager.Enqueue("game", DownloadStore.Gog, DownloadKind.Update));
             var waiting = Assert.Single(manager.Snapshot()).Job.Id;
             await ObserveJobAsync(manager, waiting, row => row.State == DownloadState.WaitingForWindow);
-            var timer = await clock.TakeWindowTimerAfterQueueWakeAsync();
+            var timer = await clock.TakeTimerAsync();
             Assert.Equal(DownloadManagerService.WindowRecheckInterval, timer.Delay);
             if (changeZone)
                 clock.Zone = TimeZoneInfo.CreateCustomTimeZone("Fixture+2", TimeSpan.FromHours(2), "Fixture+2", "Fixture+2");
@@ -350,7 +350,7 @@ public sealed partial class DownloadManagerTests
             Assert.True(manager.Enqueue("waiting", DownloadStore.Gog, DownloadKind.Update));
             var waiting = manager.Snapshot().Single(row => row.Job.ItemId == "waiting").Job.Id;
             await ObserveJobAsync(manager, waiting, row => row.State == DownloadState.WaitingForWindow);
-            var timer = await clock.TakeWindowTimerAfterQueueWakeAsync();
+            var timer = await clock.TakeTimerAsync();
             clock.SetHour(19);
             Assert.True(timer.TryFire());
             await ObserveJobAsync(manager, waiting, row => row.State == DownloadState.Completed);
@@ -459,16 +459,6 @@ public sealed partial class DownloadManagerTests
             return await TakeTimerAsync(timeout.Token);
         }
 
-        internal async Task<ManualTimer> TakeWindowTimerAfterQueueWakeAsync()
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            // Publishing WaitingForWindow signals the queue. Its first timer is
-            // discarded by that wake even if it is still live when we read it.
-            var queueWakeTimer = await _timers.Reader.ReadAsync(timeout.Token);
-            await queueWakeTimer.Disposal.WaitAsync(timeout.Token);
-            return await TakeTimerAsync(timeout.Token);
-        }
-
         private async Task<ManualTimer> TakeTimerAsync(CancellationToken ct)
         {
             while (await _timers.Reader.ReadAsync(ct) is { } timer)
@@ -484,10 +474,8 @@ public sealed partial class DownloadManagerTests
         private const int Fired = 1;
         private const int DisposedState = 2;
         private int _state;
-        private readonly TaskCompletionSource _disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TimeSpan Delay { get; } = delay;
         internal bool Disposed => Volatile.Read(ref _state) == DisposedState;
-        internal Task Disposal => _disposal.Task;
         internal bool TryFire()
         {
             if (Interlocked.CompareExchange(ref _state, Fired, Pending) != Pending)
@@ -498,7 +486,6 @@ public sealed partial class DownloadManagerTests
         public void Dispose()
         {
             Interlocked.Exchange(ref _state, DisposedState);
-            _disposal.TrySetResult();
         }
         public ValueTask DisposeAsync()
         {

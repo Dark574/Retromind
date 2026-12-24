@@ -174,6 +174,9 @@ public sealed partial class DownloadManagerService
                 if (job.LocalArchive?.Source?.Key is { } local && local.Archive.ToString("N") == key.Archive &&
                     local.Product.ToString("N") == key.Product && local.Package.ToString("N") == key.Package)
                     return SourceUse(job);
+                if (job.LocalArchive?.Family?.Any(step => step.Phase != LocalArchiveInstallPhase.Applied &&
+                    step.Source.Key.Archive.ToString("N") == key.Archive && step.Source.Key.Product.ToString("N") == key.Product &&
+                    step.Source.Key.Package.ToString("N") == key.Package) == true) return SourceUse(job);
                 if (job.Itch?.ArchivedSource is { } source && source.Target.Id.ToString("N") == key.Archive &&
                     source.Generation.ToString("N") == key.Package) return SourceUse(job);
                 if (job.Itch?.Archive is { } order && order.Target.Id.ToString("N") == key.Archive &&

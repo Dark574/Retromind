@@ -239,7 +239,11 @@ internal sealed partial class DesktopDownloadWorkflow
                 if (main.Planned.CreatesDirectory)
                     prompt += Environment.NewLine + GogArchiveStrings.Get("Queue.CreateDirectory",
                         "Confirm to create the listed new folders. Assign an existing folder in the import assistant first if applicable.");
-                selected = await DesktopDialogs.ShowConfirmAsync(dialog, prompt) ? [main] : null;
+                var restricted = main.Download.Reason == GogArchiveDownloadReason.RestrictedArchiveOffer;
+                if (restricted)
+                    prompt += Environment.NewLine + Environment.NewLine + GogArchiveStrings.Get("Picker.RestrictedConfirm",
+                        "Archive these installers with local integrity evidence only? GOG does not provide complete checksums. These packages will not be marked current or eligible for automatic removal.");
+                selected = await DesktopDialogs.ShowConfirmAsync(dialog, prompt, preferCancel: restricted) ? [main] : null;
             }
             if (selected == null) return new(0, Cancelled: true);
             if (ct.IsCancellationRequested || workspace.Settings.Downloads is not { } settings ||

@@ -17,7 +17,8 @@ namespace Retromind.Services.LocalArchive;
 internal sealed record LocalArchiveSelectionFile(string Path, FileStamp Stamp, EntryIdentity? Parent = null);
 internal sealed record LocalArchivePartCandidate(LocalArchiveSelectionFile File, bool Suggested);
 internal sealed record LocalArchiveSelection(LocalArchiveSelectionFile Entry, LocalInstallPlatform Platform,
-    LocalArchivePartCandidate[] Candidates, bool LargeFolder, LocalTransferSource? Transfer = null);
+    LocalArchivePartCandidate[] Candidates, bool LargeFolder, LocalTransferSource? Transfer = null,
+    LocalArchiveZipEntry[]? ZipEntries = null, string? ZipEntry = null);
 internal sealed record LocalArchiveImport(LocalArchiveSelection Selection, LocalArchiveSelectionFile[] Companions,
     Guid? Product, string? Title, LocalArchivePackageType Type, string Name, string? Version, string? Language,
     bool ConfirmedParts, LocalArchiveGameLink? GameLink = null, string? OriginHint = null, string? TargetFolder = null);
@@ -32,6 +33,13 @@ internal sealed partial class LocalArchiveStore
         VerifyMarker(volume);
         var relative = RelativePath(volume, selected);
         var picked = Observe(volume, relative);
+        if (LocalArchiveZip.IsZip(relative))
+        {
+            var entries = LocalArchiveZip.Inspect(Path.Combine(volume.Path, relative), picked.Stamp, ct);
+            VerifyMarker(volume);
+            return new LocalArchiveSelection(picked, entries[0].Platform, [], false, ZipEntries: entries,
+                ZipEntry: entries.Length == 1 ? entries[0].Path : null);
+        }
         var entry = LocalInstallerSource.Inspect(Path.Combine(volume.Path, relative));
         if (entry == null)
             throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller, relative);
@@ -70,7 +78,9 @@ internal sealed partial class LocalArchiveStore
         using var volume = OpenVolume(allowMissing: false)!;
         VerifyMarker(volume);
         VerifyFiles(volume, selected, ct);
-        var detected = FindCompanions(volume, entry, request.Selection.Platform, ct);
+        if (request.Selection.ZipEntry != null)
+            ValidateZip(request, Path.Combine(volume.Path, entry.Path), ct);
+        var detected = request.Selection.ZipEntry != null ? (Array.Empty<LocalArchivePartCandidate>(), false) : FindCompanions(volume, entry, request.Selection.Platform, ct);
         ValidateParts(request, detected, paths);
         using var archive = OpenMetadata(volume, write: true)!;
         if (groupAdditional) request = ResolveAdditionalGroup(archive, request);
@@ -111,6 +121,9 @@ internal sealed partial class LocalArchiveStore
             throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails);
 
         var entry = request.Selection.Entry;
+        if (LocalArchiveZip.IsZip(entry.Path) != (request.Selection.ZipEntry != null) ||
+            request.Selection.ZipEntry != null && !IsPath(request.Selection.ZipEntry))
+            throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails);
         var selected = request.Companions.Prepend(entry).ToArray();
         var paths = selected.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
         if (request.Selection.Transfer == null && selected.Any(file => !TransferPath(file.Path)))
@@ -123,6 +136,7 @@ internal sealed partial class LocalArchiveStore
     private static void ValidateParts(LocalArchiveImport request,
         (LocalArchivePartCandidate[] Candidates, bool LargeFolder) detected, HashSet<string> paths)
     {
+        if (request.Selection.ZipEntry != null) return;
         var entry = request.Selection.Entry;
         var selectedBinNames = request.Companions.Where(part => Path.GetDirectoryName(part.Path) == Path.GetDirectoryName(entry.Path))
             .Select(part => Path.GetFileName(part.Path)).ToArray();
@@ -135,6 +149,27 @@ internal sealed partial class LocalArchiveStore
         if (!request.ConfirmedParts && (detected.LargeFolder || detected.Candidates.Any(part => !paths.Contains(part.File.Path))))
             throw new LocalArchiveException(LocalArchiveFailure.UnconfirmedParts);
 
+    }
+
+    private static void ValidateZip(LocalArchiveImport request, string path, CancellationToken ct, bool validateContent = true)
+    {
+        var companions = ZipCompanionPaths(request.Selection.Entry.Path, request.Companions);
+        if (!LocalArchiveZip.Inspect(path, request.Selection.Entry.Stamp, ct, validateContent, companions).Any(entry =>
+            entry.Path == request.Selection.ZipEntry && entry.Platform == request.Selection.Platform))
+            throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller, path);
+    }
+
+    private static string[] ZipCompanionPaths(string zip, IEnumerable<LocalArchiveSelectionFile> parts)
+    {
+        var paths = parts.Select(part =>
+        {
+            var relative = Path.GetRelativePath(Path.GetDirectoryName(zip) is { Length: > 0 } directory ? directory : ".", part.Path);
+            if (!TransferPath(relative)) throw new LocalArchiveException(LocalArchiveFailure.OutsideArchive, part.Path);
+            return relative;
+        }).ToArray();
+        if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length)
+            throw new LocalArchiveException(LocalArchiveFailure.InvalidDetails);
+        return paths;
     }
 
     private async Task<LocalArchiveImportResult> RegisterAsync(Volume volume, Metadata archive, LocalArchiveImport request,
@@ -151,6 +186,37 @@ internal sealed partial class LocalArchiveStore
         if (index.Entries.TryGetValue(entry.Path, out var registered) && !registered.Companions.Order(StringComparer.Ordinal).SequenceEqual(companions))
             throw new LocalArchiveException(LocalArchiveFailure.DifferentPackage, entry.Path);
 
+        var (newFiles, refreshedFiles, filesHashed, bytesHashed) = await RecordMembersAsync(volume, index, selected,
+            progress, ct, copiedHashes).ConfigureAwait(false);
+
+        VerifyFiles(volume, selected, ct);
+        if (registered != null)
+            throw new LocalArchiveException(LocalArchiveFailure.AlreadyRegistered, entry.Path);
+        if (archive.Manifest.Files.Length + newFiles.Count > MaxFiles || index.Entries.Count >= MaxPackages ||
+            product == null && archive.Manifest.Products.Length >= MaxProducts)
+            throw new LocalArchiveException(LocalArchiveFailure.ArchiveTooLarge);
+
+        var package = new LocalArchivePackage(packageId ?? Guid.NewGuid(), request.Type, request.Name, request.Selection.Platform,
+            entry.Path, companions, DateTimeOffset.UtcNow, request.Version, request.Language, request.GameLink, request.OriginHint, request.Selection.ZipEntry);
+        var products = archive.Manifest.Products;
+        var updated = product == null ? new LocalArchiveProduct(productId ?? Guid.NewGuid(), request.Title!, [package])
+            : product with { Packages = [.. product.Packages, package] };
+        archive.Save(archive.Manifest with
+        {
+            Products = product == null ? [.. products, updated] : products.Select(value => value.Id == updated.Id ? updated : value).ToArray(),
+            Files = [.. archive.Manifest.Files.Select(file => refreshedFiles.GetValueOrDefault(file.Path, file)), .. newFiles]
+        }, () =>
+        {
+            _beforeManifestPublish?.Invoke();
+            VerifyFiles(volume, selected, ct);
+        });
+        return new(updated.Id, package.Id, filesHashed, bytesHashed);
+    }
+
+    private static async Task<(List<LocalArchiveFile> NewFiles, Dictionary<string, LocalArchiveFile> RefreshedFiles, int FilesHashed, long BytesHashed)>
+        RecordMembersAsync(Volume volume, LocalArchiveIndex index, LocalArchiveSelectionFile[] selected,
+            IProgress<LocalArchiveProgress>? progress, CancellationToken ct, IReadOnlyDictionary<string, string>? copiedHashes = null)
+    {
         var newFiles = new List<LocalArchiveFile>();
         var refreshedFiles = new Dictionary<string, LocalArchiveFile>(StringComparer.Ordinal);
         long total = 0;
@@ -176,7 +242,7 @@ internal sealed partial class LocalArchiveStore
                 index.Files.TryGetValue(file.Path, out var previous);
                 if (previous != null && previous.Bytes != file.Stamp.Size)
                     throw new LocalArchiveException(LocalArchiveFailure.ChangedFile, file.Path);
-                if (observation == null || previous?.Observation != observation)
+                if (observation == null || previous?.Observation != observation || previous?.Damaged == true)
                 {
                     var digest = copiedHashes?.GetValueOrDefault(file.Path);
                     if (digest == null)
@@ -191,7 +257,7 @@ internal sealed partial class LocalArchiveStore
                         newFiles.Add(new(file.Path, file.Stamp.Size, digest, observation,
                             RecordedStamp: file.Stamp, ParentIdentity: file.Parent));
                 }
-                if (previous != null && (previous.RecordedStamp != file.Stamp || previous.ParentIdentity != file.Parent))
+                if (previous != null && (previous.Damaged || previous.RecordedStamp != file.Stamp || previous.ParentIdentity != file.Parent))
                     refreshedFiles[file.Path] = previous with { Observation = observation, RecordedStamp = file.Stamp,
                         ParentIdentity = file.Parent, Damaged = false };
                 processed += file.Stamp.Size;
@@ -203,28 +269,7 @@ internal sealed partial class LocalArchiveStore
             ArrayPool<byte>.Shared.Return(buffer);
         }
 
-        VerifyFiles(volume, selected, ct);
-        if (registered != null)
-            throw new LocalArchiveException(LocalArchiveFailure.AlreadyRegistered, entry.Path);
-        if (archive.Manifest.Files.Length + newFiles.Count > MaxFiles || index.Entries.Count >= MaxPackages ||
-            product == null && archive.Manifest.Products.Length >= MaxProducts)
-            throw new LocalArchiveException(LocalArchiveFailure.ArchiveTooLarge);
-
-        var package = new LocalArchivePackage(packageId ?? Guid.NewGuid(), request.Type, request.Name, request.Selection.Platform,
-            entry.Path, companions, DateTimeOffset.UtcNow, request.Version, request.Language, request.GameLink, request.OriginHint);
-        var products = archive.Manifest.Products;
-        var updated = product == null ? new LocalArchiveProduct(productId ?? Guid.NewGuid(), request.Title!, [package])
-            : product with { Packages = [.. product.Packages, package] };
-        archive.Save(archive.Manifest with
-        {
-            Products = product == null ? [.. products, updated] : products.Select(value => value.Id == updated.Id ? updated : value).ToArray(),
-            Files = [.. archive.Manifest.Files.Select(file => refreshedFiles.GetValueOrDefault(file.Path, file)), .. newFiles]
-        }, () =>
-        {
-            _beforeManifestPublish?.Invoke();
-            VerifyFiles(volume, selected, ct);
-        });
-        return new(updated.Id, package.Id, filesHashed, bytesHashed);
+        return (newFiles, refreshedFiles, filesHashed, bytesHashed);
     }
 
     private static void VerifyMarker(Volume volume)

@@ -31,7 +31,7 @@ public sealed partial class GogInstallService
     }
 
     internal sealed record ArchiveGroup(GogInstallPlatform Platform, string Language, string? Id, string Version,
-        ArchivePart[] Parts, bool HasConsistentFileList);
+        ArchivePart[] Parts, bool HasConsistentFileList, GogArchiveCheckProblem? FileListProblem = null);
 
     internal sealed record ArchiveProductMetadata(string Title, ArchiveGroup[] Groups, string[] DlcIds, bool HasInstallerList,
         bool HasCompleteVariantList, bool HasUnknownPlatform, string? BaseProductId, IReadOnlyDictionary<string, string> DlcTitles);
@@ -108,19 +108,12 @@ public sealed partial class GogInstallService
                 files.GetArrayLength() == 0)
                 throw new InvalidDataException("GOG returned an empty installer group.");
 
-            var parts = files.EnumerateArray().Select(file =>
-            {
-                if (file.ValueKind != JsonValueKind.Object)
-                    throw new InvalidDataException("GOG returned an invalid installer part.");
-                return new ArchivePart(GetString(file, "id"), GetLong(file, "size"), GetString(file, "downlink"));
-            }).ToArray();
-            var advertisedCount = GetLong(group, "count");
-            var consistent = (!group.TryGetProperty("count", out _) || advertisedCount == parts.Length) &&
-                parts.Select(part => part.Downlink).Distinct(StringComparer.Ordinal).Count() == parts.Length;
+            var parts = ReadArchiveParts(group, files, out var fileListProblem);
+            var consistent = fileListProblem == null;
             var language = GogInstallerFingerprint.NormalizeLanguage(GetString(group, "language"));
             completeVariantList &= language.Length > 0 && consistent;
             groups.Add(new ArchiveGroup(platform.Value, language,
-                GetString(group, "id"), GogInstallerFingerprint.NormalizeVersion(GetString(group, "version")), parts, consistent));
+                GetString(group, "id"), GogInstallerFingerprint.NormalizeVersion(GetString(group, "version")), parts, consistent, fileListProblem));
         }
 
         var dlcIds = new HashSet<string>(StringComparer.Ordinal);
@@ -148,6 +141,35 @@ public sealed partial class GogInstallService
                         dlcTitles.TryAdd(id, title);
                 }
         }
+    }
+
+    private static ArchivePart[] ReadArchiveParts(JsonElement group, JsonElement files, out GogArchiveCheckProblem? problem)
+    {
+        problem = null;
+        var result = new List<ArchivePart>(files.GetArrayLength());
+        var links = new Dictionary<string, (ArchivePart Part, JsonElement Element)>(StringComparer.Ordinal);
+        foreach (var file in files.EnumerateArray())
+        {
+            if (file.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("GOG returned an invalid installer part.");
+            var part = new ArchivePart(GetString(file, "id"), GetLong(file, "size"), GetString(file, "downlink"));
+            if (part.Downlink is not { Length: > 0 } link)
+                problem = new(GogArchiveCheckIssue.MissingInstallerLink, GogArchiveApiEndpoint.Product);
+            else if (!links.TryAdd(link, (part, file)))
+            {
+                var previous = links[link];
+                // GOG sometimes repeats the entire JSON object. A repeat with a
+                // different size, identifier or other metadata is still ambiguous.
+                if (part is { Id.Length: > 0, Size: > 0 } && part == previous.Part && JsonElement.DeepEquals(file, previous.Element))
+                    continue;
+                problem = new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Product, Field: GogArchiveCheckField.FileList);
+            }
+            result.Add(part);
+        }
+        var advertisedCount = GetLong(group, "count");
+        if (group.TryGetProperty("count", out _) && advertisedCount != files.GetArrayLength() && advertisedCount != result.Count)
+            problem = new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Product, Field: GogArchiveCheckField.FileList);
+        return result.ToArray();
     }
 
     internal async Task<GogArchiveFileMetadata> ReadArchivePartAsync(ArchivePart part, string accessToken,

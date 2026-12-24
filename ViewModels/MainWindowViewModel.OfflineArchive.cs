@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
+using Retromind.Services;
 using Retromind.Services.Downloads;
 using Retromind.Services.LocalArchive;
 using Retromind.Services.LocalInstall;
@@ -79,6 +80,22 @@ public partial class MainWindowViewModel
             setup.SetArchiveSource(source.Source, existing?.Title ?? source.Title,
                 string.Join(" · ", source.Title, source.Version ?? GameArchiveStrings.Get("Unknown", "Unknown"),
                     windows ? "Windows" : "Linux"));
+            var family = await store.PrepareFamilyAsync(key, CancellationToken.None);
+            if (family.Length != 0)
+            {
+                setup.LocalFamily = new(family);
+                setup.ConfirmArchiveInstall = async dialog =>
+                {
+                    var selected = setup.LocalFamily.Selected;
+                    if (selected.Length == 0) return true;
+                    return await DesktopDialogs.ShowConfirmAsync(dialog,
+                        string.Format(LocalArchiveStrings.Get("FamilyConfirm"), setup.Destination, platform) + "\n" +
+                        LocalArchiveStrings.Get("FamilyDependencies"), details: [
+                            "1. " + source.Title + " · " + (source.Version ?? GameArchiveStrings.Get("Unknown", "Unknown")),
+                            .. selected.Select((step, index) => $"{index + 2}. {step.Name} · {step.Version ?? GameArchiveStrings.Get("Unknown", "Unknown")} · {step.Language ?? GameArchiveStrings.Get("Unknown", "Unknown")}")],
+                        preferCancel: true);
+                };
+            }
             var view = new LocalMediaSetupView { DataContext = setup };
             if (!await view.OpenAsync(owner, StorageProvider, selectFileImmediately: false))
                 return;
@@ -107,11 +124,12 @@ public partial class MainWindowViewModel
                 StorePath(destination), StorePath(anchor.Path), ArchiveTargetIdentity(anchor), exists, boundItem,
                 request.Runner, request.Prefix, request.ExpectedWindowsTarget, ArchiveEnvironmentBinding(request.Environment),
                 string.IsNullOrWhiteSpace(request.Arguments) ? null : request.Arguments,
-                string.IsNullOrWhiteSpace(request.WorkingDirectory) ? null : StorePath(request.WorkingDirectory), prefix);
+                string.IsNullOrWhiteSpace(request.WorkingDirectory) ? null : StorePath(request.WorkingDirectory), prefix,
+                Family: setup.LocalFamily?.Selected is { Length: > 0 } selectedFamily ? selectedFamily : null);
             var id = Guid.NewGuid();
             var item = setup.Draft.Id;
             if (!CanStartLocalInstallation() || !await store.EnrollAsync(source,
-                    () => _downloads.EnqueueOfflinePackage(id, item, platform, plan), CancellationToken.None))
+                    () => _downloads.EnqueueOfflinePackage(id, item, platform, plan), CancellationToken.None, plan.Family))
                 await ShowInfoDialog(owner, LocalArchiveStrings.Get("QueueSaveFailed"));
         }
         catch (OperationCanceledException) { }
@@ -123,7 +141,7 @@ public partial class MainWindowViewModel
     {
         var job = execution.Job;
         var plan = job.LocalArchive!;
-        if (plan.Additional)
+        if (plan.Additional || plan is { Phase: LocalArchiveInstallPhase.Applied, NextFamilyStep: not null })
             return await ExecuteAdditionalSoftwareAsync(execution, ct);
         if (!CanStartLocalInstallation())
             return new(DownloadState.WaitingForGame, DownloadReason.GameActive, PayloadReady: true);
@@ -172,7 +190,7 @@ public partial class MainWindowViewModel
                     using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, ct);
                     var token = linked.Token;
                     var progress = new OfflineProgress(execution);
-                    using var sources = await store.OpenInstallerAsync(plan.Source!, progress, token);
+                    using var sources = await store.OpenInstallerAsync(plan.Source!, progress, token, operation: job.Id);
                     var working = Path.GetDirectoryName(sources.Source.Path);
                     if (plan.WorkingDirectory != null && !StoreInstallPathHelper.TryResolveStoredPath(plan.WorkingDirectory, out working))
                         throw ArchiveInstallConflict();
@@ -194,7 +212,7 @@ public partial class MainWindowViewModel
                     if (!_downloads.CheckpointOfflinePackage(job.Id, LocalArchiveInstallPhase.Started))
                         return Needs(DownloadReason.InstallInterrupted);
                     string? generated = null;
-                    await engine.RunAsync(request, log, token, sources, result => generated = ArchiveTargetIdentity(result));
+                    await engine.RunAsync(request, log, token, sources, result => generated = ArchiveTargetIdentity(result), new LaunchProcessOwnership(job.Id));
                     if (generated == null)
                         throw ArchiveInstallConflict();
                     var prefixIdentity = plan.Runner == null ? null :

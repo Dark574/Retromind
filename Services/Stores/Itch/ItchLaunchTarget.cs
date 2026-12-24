@@ -157,6 +157,16 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
             if (platform == "linux")
                 executableMode = (File.GetUnixFileMode(file.SafeFileHandle) &
                     (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
+            return InspectExecutable(file, file.Length, platform, name, requireExeExtension);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or ItchException)
+        {
+            return ItchExecutableKind.Unknown;
+        }
+    }
+
+    internal static ItchExecutableKind InspectExecutable(Stream file, long length, string platform, string name, bool requireExeExtension = true)
+    {
             Span<byte> header = stackalloc byte[64];
             var count = file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
             if (platform == "linux")
@@ -175,16 +185,26 @@ internal sealed record ItchLaunchTarget(string Path, string Directory, string[] 
                 count < 64 || !header[..2].SequenceEqual("MZ"u8))
                 return ItchExecutableKind.Unknown;
             var pe = BinaryPrimitives.ReadUInt32LittleEndian(header[60..]);
-            if (pe < 64 || pe > file.Length - 24)
+            if (pe < 64 || pe > length - 24)
                 return ItchExecutableKind.Unknown;
-            file.Position = pe;
+            if (file.CanSeek)
+                file.Position = pe;
+            else
+            {
+                // A compressed entry is forward-only. Bound header inspection to avoid
+                // expanding an installer merely to discover its executable type.
+                if (pe > 1024 * 1024) return ItchExecutableKind.Unknown;
+                var remaining = (int)pe - count;
+                Span<byte> skip = stackalloc byte[4096];
+                while (remaining > 0)
+                {
+                    var read = Math.Min(remaining, skip.Length);
+                    file.ReadExactly(skip[..read]);
+                    remaining -= read;
+                }
+            }
             file.ReadExactly(header[..24]);
             return header[..4].SequenceEqual("PE\0\0"u8) && BinaryPrimitives.ReadUInt16LittleEndian(header[4..]) is 0x14c or 0x8664 &&
                    (BinaryPrimitives.ReadUInt16LittleEndian(header[22..]) & 0x2000) == 0 ? ItchExecutableKind.Windows : ItchExecutableKind.Unknown;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or ItchException)
-        {
-            return ItchExecutableKind.Unknown;
-        }
     }
 }

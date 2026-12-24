@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using Retromind.Resources;
+using Retromind.Helpers;
 using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
@@ -53,6 +54,11 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
             LoadProduct(SelectedProduct?.Product.Id, null);
         }, () => !_disposed && !Busy);
         Queue = new AsyncRelayCommand(QueueAsync, () => !_disposed && !Busy && _offers != null && SelectedDownload != null);
+        OpenGogLibrary = new AsyncRelayCommand(async ct =>
+        {
+            if (!await SystemBrowserLauncher.TryOpenQuietlyAsync(new Uri("https://www.gog.com/account"), ct))
+                Status = GogArchiveStrings.Get("Picker.OpenWebsiteFailed", "Open https://www.gog.com/account in your browser.");
+        }, () => !_disposed && !Busy && SelectedProduct != null);
         Cancel = new RelayCommand(() =>
         {
             if (CancelLoad())
@@ -74,6 +80,7 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
 
     public IRelayCommand ReloadCatalog { get; }
     public IAsyncRelayCommand Queue { get; }
+    public IAsyncRelayCommand OpenGogLibrary { get; }
     public IRelayCommand Cancel { get; }
     public bool Busy => _loadCts != null || IsQueueing;
     public bool IsQueueing => Queue.IsRunning;
@@ -122,8 +129,17 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
     }
 
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
-    public string QueueLabel => SelectedDownload is { } plan && IsPresent(plan)
+    public string QueueLabel => SelectedDownload?.Kind == GogArchivePlanKind.RestrictedArchiveOffer
+        ? GogArchiveStrings.Get("Picker.RestrictedDownload", "Archive with local verification…") : SelectedDownload is { } plan && IsPresent(plan)
         ? GogArchiveStrings.Get("Family.ChooseDlc", "Choose DLCs…") : GogArchiveStrings.DownloadInstaller;
+    public string? DownloadRestriction => Busy || SelectedVariant == null ? null : SelectedDownload?.Kind == GogArchivePlanKind.RestrictedArchiveOffer
+        ? GogArchiveStrings.Get("Picker.RestrictedExplanation", "GOG has no usable checksum for this offer. Local integrity can be recorded after an explicitly confirmed download.")
+        : SelectedDownload != null ? null : SelectedVariant.IsObsolete
+            ? GogArchiveStrings.Get("Queue.DestinationUnavailable", "The installer offer needs review.")
+            : SelectedVariant.Plan != null ? GogArchiveStrings.Get("Family.Present", "Already present")
+            : SelectedVariant.Restriction + "\n" + GogArchiveStrings.Get("Picker.ManualImport", "Check the offer again or download it from the GOG library and use Add local installer to select the file.");
+    public bool ShowDownloadRestriction => DownloadRestriction != null;
+    public string OpenGogLibraryLabel => GogArchiveStrings.Get("Picker.OpenWebsite", "Open GOG library");
     public IReadOnlyList<ProductOption> Products { get => _products; private set => SetProperty(ref _products, value); }
     public string ProductCount => string.Format(GogArchiveStrings.Get("Picker.ProductCount", "{0:N0} of {1:N0} products"),
         Products.Count, _catalog?.Comparison.AccountProducts.Count ?? 0);
@@ -405,7 +421,10 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(Busy));
         OnPropertyChanged(nameof(IsQueueing));
         OnPropertyChanged(nameof(QueueLabel));
+        OnPropertyChanged(nameof(DownloadRestriction));
+        OnPropertyChanged(nameof(ShowDownloadRestriction));
         ReloadCatalog.NotifyCanExecuteChanged();
+        OpenGogLibrary.NotifyCanExecuteChanged();
         Queue.NotifyCanExecuteChanged();
         Cancel.NotifyCanExecuteChanged();
     }
@@ -442,12 +461,15 @@ public sealed class GogInstallerPickerViewModel : ViewModelBase, IDisposable
         {
             ProviderStatus = result.Status;
             Plan = result.Plan?.Offer.GroupId is { Length: > 0 } ? result.Plan : null;
+            Restriction = result.Plan != null && Plan == null ? GogArchiveStrings.Get("Picker.MissingGroup", "The installer group is missing a unique identifier.") :
+                result.Problem is { } problem ? GogArchiveStrings.DescribeCheckProblem(problem) : DisplayStatus(result.Status);
             Name = $"{result.Platform} · {result.Language} · {result.CurrentVersion}".Trim(' ', '·');
             _status = DisplayStatus(result.Status);
         }
         internal GogArchiveUpdateStatus ProviderStatus { get; }
         internal GogArchiveUpdatePlan? Plan { get; }
         public string Name { get; }
+        internal string Restriction { get; }
         private string _status;
         public string Status { get => _status; private set => SetProperty(ref _status, value); }
         internal bool IsObsolete { get; private set; }

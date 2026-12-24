@@ -367,7 +367,7 @@ public sealed partial class GogArchiveInventory
                     data.Groups.Any(candidate => candidate.Platform == group.Platform && candidate.Language.Length == 0))
                 {
                     _results.Add(new(id, key.Platform, key.Language, GogArchiveUpdateStatus.Unverifiable, group.Version)
-                    { Problem = new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Product) });
+                    { Problem = group.FileListProblem ?? new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Product) });
                     continue;
                 }
 
@@ -383,7 +383,8 @@ public sealed partial class GogArchiveInventory
                             parts.Add(await PartAsync(part).ConfigureAwait(false));
                     var historical = receipts.Where(receipt => receipt.Evidence == GogArchiveReceiptEvidence.Historical &&
                         receipt.Platform == group.Platform).Select(receipt => receipt.GenerationId);
-                    var result = CompareParts(id, assignment, parent, group, prior, parts, historical, includeCurrentDownload);
+                    var result = CompareParts(id, assignment, parent, group, prior, parts, historical, includeCurrentDownload,
+                        includeCurrentDownload && selectedFamily == null);
                     if (result.ObservedOffer is { } offer)
                     {
                         var at = cached?.CheckedAt ?? DateTimeOffset.UtcNow;
@@ -400,7 +401,7 @@ public sealed partial class GogArchiveInventory
 
         private GogArchiveVariantComparison CompareParts(string id, GogArchiveAssignment? assignment, string? parent,
             GogInstallService.ArchiveGroup group, GogArchivePackageReceipt[] prior, List<GogArchiveFileMetadata> parts,
-            IEnumerable<string> historical, bool includeCurrentDownload)
+            IEnumerable<string> historical, bool includeCurrentDownload, bool includeRestrictedDownload)
         {
             GogArchiveVariantComparison Result(GogArchiveUpdateStatus status, GogArchiveUpdatePlan? plan = null) =>
                 new(id, group.Platform, group.Language, status, group.Version, plan);
@@ -411,7 +412,19 @@ public sealed partial class GogArchiveInventory
             if (!complete)
             {
                 var changed = prior.Length > 0 && prior.All(receipt => NamesOrDigestDiffer(receipt, parts, namesComplete));
-                return Result(changed ? GogArchiveUpdateStatus.PossibleChange : GogArchiveUpdateStatus.Unverifiable) with
+                GogArchiveUpdatePlan? restricted = null;
+                if (includeRestrictedDownload && namesComplete && !string.IsNullOrEmpty(group.Id) &&
+                    parts.Zip(group.Parts).All(pair => pair.First is { Size: > 0 } && IsMd5(pair.First.Md5) ||
+                        pair.First.Md5 == null && pair.First.Problem?.AllowsRestrictedDownload == true && (pair.First.Size ?? pair.Second.Size) is > 0))
+                {
+                    var offer = new GogArchiveOffer(group.Platform, group.Language, group.Id, group.Version,
+                        parts.Zip(group.Parts).Select(pair => new GogArchiveOfferPart(pair.First.Name!,
+                            pair.First.Size ?? pair.Second.Size!.Value, pair.First.Md5?.ToUpperInvariant()))
+                            .OrderBy(part => part.Name, StringComparer.Ordinal).ToImmutableArray());
+                    restricted = new(overview.Manifest.ArchiveId!, id, parent, assignment?.RelativePath, offer, [],
+                        GogArchivePlanKind.RestrictedArchiveOffer);
+                }
+                return Result(changed ? GogArchiveUpdateStatus.PossibleChange : GogArchiveUpdateStatus.Unverifiable, restricted) with
                 { Problem = parts.Select(part => part.Problem).FirstOrDefault(problem => problem != null) ??
                     new(GogArchiveCheckIssue.IncompleteMetadata, GogArchiveApiEndpoint.Checksum) };
             }

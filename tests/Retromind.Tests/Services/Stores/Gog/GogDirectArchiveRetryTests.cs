@@ -155,6 +155,7 @@ public sealed partial class GogInstallerWorkflowServiceTests
     [InlineData(true, "missing")]
     [InlineData(false, "declined")]
     [InlineData(false, "published")]
+    [InlineData(false, "published-busy")]
     [InlineData(false, "busy")]
     [InlineData(false, "space")]
     [InlineData(false, "readonly")]
@@ -274,8 +275,9 @@ public sealed partial class GogInstallerWorkflowServiceTests
         using (var queue = new DownloadQueueStore(queuePath))
         {
             _ = queue.Load();
-            var jobs = scenario == "busy" ? new[] { new DownloadJob(Guid.NewGuid(), item.Id, DownloadStore.Gog,
-                DownloadKind.Update, revision, false, false, false, DownloadState.Paused, Platform: "linux", StoreGameId: "123") } : [];
+            var jobs = scenario is "busy" or "published-busy" ? new[] { new DownloadJob(Guid.NewGuid(), item.Id, DownloadStore.Gog,
+                DownloadKind.Update, revision, false, false, false, scenario == "busy" ? DownloadState.Paused : DownloadState.InstallationPending,
+                PayloadReady: scenario == "published-busy", Platform: "linux", StoreGameId: "123", PayloadRevision: scenario == "published-busy" ? releases[0].PayloadRevision : null) } : [];
             queue.Save(jobs, true, pendingGogStaging: releases);
         }
         result.StagingUse.TransferToQueue();
@@ -295,7 +297,7 @@ public sealed partial class GogInstallerWorkflowServiceTests
             ownership["MediaItemId"] = "different-item";
             File.WriteAllText(ownershipPath, ownership.ToJsonString());
         }
-        if (scenario == "published")
+        if (scenario is "published" or "published-busy")
         {
             var store = new GogArchiveManifestStore();
             var destination = await store.ResolveDestinationAsync(settings, GogArchiveVolume.Validate(settings),
@@ -335,6 +337,15 @@ public sealed partial class GogInstallerWorkflowServiceTests
         var overview = await new GogArchiveManifestStore().LoadOverviewAsync(settings);
         Assert.Equal(revisions.Order(), overview.Receipts.Select(archived => archived.PackageRevision).Order());
         Assert.All(overview.Receipts, archived => Assert.Equal("Game (2)", archived.Assignment.RelativePath));
+        if (scenario == "published-busy")
+        {
+            Assert.All(stages, path => Assert.True(Directory.Exists(path)));
+            using var queue = new DownloadQueueStore(queuePath);
+            var state = queue.Load();
+            Assert.Single(state.Jobs, job => job.State == DownloadState.InstallationPending);
+            Assert.All(state.PendingGogStaging!, release => { Assert.Null(release.AwaitingArchive); Assert.NotNull(release.Archive); });
+            queue.Save([], true, pendingGogStaging: state.PendingGogStaging);
+        }
         await RunProbe("cleanup");
         Assert.All(stages, path => Assert.False(Directory.Exists(path)));
         await RunProbe("cleanup");
@@ -399,6 +410,19 @@ public sealed partial class GogInstallerWorkflowServiceTests
                     await Task.Delay(50);
                 }
                 return 1;
+            }
+            if (mode == "published-busy")
+            {
+                for (var attempt = 0; attempt < 100; attempt++)
+                {
+                    if (manager.PendingDirectArchives(item.Id).Length == 0)
+                    {
+                        Assert.Equal(DownloadState.InstallationPending, Assert.Single(manager.Snapshot()).Job.State);
+                        return 0;
+                    }
+                    await Task.Delay(50);
+                }
+                throw new InvalidOperationException("The exact archive publication was not reconciled while the prepared job retained its source.");
             }
             var pendingArchives = manager.PendingDirectArchives(item.Id);
             if (mode == "partial-dlcs")

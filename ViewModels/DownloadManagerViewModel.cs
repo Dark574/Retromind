@@ -167,7 +167,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
     public bool ShowStoreInstallCommands => Selected?.Job.LocalArchive == null;
     public bool ShowLocalContinue => !QueueUnavailable && Selected is { } entry && DownloadManagerService.CanContinueLocalArchive(entry.Job);
     public bool ShowLocalEnd => !QueueUnavailable && Selected is { } entry && DownloadManagerService.CanEndLocalArchive(entry.Job);
-    public string LocalContinueLabel => LocalArchiveStrings.Get(Selected?.Job.LocalArchive?.Phase switch
+    public string LocalContinueLabel => LocalArchiveStrings.Get(Selected?.Job.LocalArchive?.ActionPhase switch
     {
         LocalArchiveInstallPhase.SavePending => "QueueSave",
         LocalArchiveInstallPhase.Failed => "QueueAdditionalRetry",
@@ -263,7 +263,7 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
         {
             DownloadAction.Repair or DownloadAction.Retry or DownloadAction.Install => false,
             DownloadAction.Remove => job.State is DownloadState.Completed or DownloadState.Cancelled,
-            DownloadAction.Cancel => job.LocalArchive.Phase == LocalArchiveInstallPhase.Ready,
+            DownloadAction.Cancel => job.LocalArchive.ActionPhase == LocalArchiveInstallPhase.Ready,
             _ => true
         }) &&
         (action != DownloadAction.Repair || job.GogPlan is not { Version: 2, HasStarted: true } && job.GogPlan?.Local == null) &&

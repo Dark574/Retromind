@@ -103,6 +103,7 @@ public sealed partial class GogInstallService
     internal async Task<GogInstallerPackage?> ResolveUpdatePackageAsync(string product, GogInstallPlatform platform,
         string? language, CancellationToken ct)
     {
+        language = GogInstallerFingerprint.NormalizeOptionalLanguage(language);
         await UpdateOfferGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
