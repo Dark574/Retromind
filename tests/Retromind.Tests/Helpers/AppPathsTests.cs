@@ -6,6 +6,20 @@ namespace Retromind.Tests.Helpers;
 
 public sealed class AppPathsTests
 {
+    [Theory]
+    [InlineData("bin")]
+    [InlineData("publish")]
+    public void DevelopmentArtifactsUseASeparateProfile(string outputKind)
+    {
+        using var fixture = new TemporaryDirectory();
+        File.WriteAllText(fixture.GetPath("Retromind.csproj"), "");
+        var application = fixture.CreateDirectory($".build-work/dotnet/{outputKind}/Retromind/debug_net10.0");
+
+        Assert.Equal(fixture.GetPath(".retromind-dev"), AppPaths.FindDevelopmentDataRoot(application));
+        Assert.Null(AppPaths.FindDevelopmentDataRoot(fixture.CreateDirectory("bin/Debug/net10.0")));
+        Assert.Null(AppPaths.FindDevelopmentDataRoot(fixture.CreateDirectory("portable-app")));
+    }
+
     [Fact]
     public void DataRoot_WithAppImage_UsesDirectoryContainingAppImage()
     {

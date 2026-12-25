@@ -1,0 +1,6 @@
+<Project>
+    <PropertyGroup>
+        <ArtifactsPath Condition="'$(ArtifactsPath)' == ''">$(MSBuildThisFileDirectory).build-work/dotnet</ArtifactsPath>
+        <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;**/Bin/**;**/Obj/**;**/TestResults/**;.build-work/**;.build-cache/**;.build-secrets/**;.retromind-dev/**</DefaultItemExcludes>
+    </PropertyGroup>
+</Project>

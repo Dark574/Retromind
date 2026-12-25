@@ -18,6 +18,7 @@ The [Wayland and X11 settings](../user/video-and-display.md#wayland-and-x11) sti
 - Docker with the Buildx plugin (for the locked BuildKit/Bookworm build pipeline)
 - `curl` (to download packaging tools when no verified cached copy exists)
 - `sha256sum` (normally provided by GNU coreutils)
+- `flock` (util-linux) to serialize AppImage publication from a checkout
 
 Updating the locked build environment additionally requires `jq` and a trusted host CA bundle
 (`/etc/ssl/certs/ca-certificates.crt`, or an absolute path supplied through `SSL_CERT_FILE`);
@@ -43,13 +44,15 @@ chmod +x build/AppRun build/build-appimage.sh
 ./build/build-appimage.sh
 ```
 
-Before starting Docker or clearing `.build-work`, the script prepares `appimagetool` and the Type-2 runtime.
+Before starting Docker or creating a scratch directory, the script prepares `appimagetool` and the Type-2 runtime.
 Their pinned SHA-256 values identify persistent copies under `.build-cache/appimage-tools/`. Every reuse
 checks both the checksum and ELF header. Downloads are published atomically only after verification.
 Once both tools are cached, this step needs no network connection. Other build steps can still need network
 access. If a tool cannot be downloaded or verified, the build stops before Docker work begins and preserves
-the preceding `.build-work` directory. The tool cache is excluded from Git and the Docker context and can be
+the preceding work. The tool cache is excluded from Git and the Docker context and can be
 deleted when no build is using it; the next build will download the pinned tools again.
+
+Each invocation uses its own `.build-work/appimage/run-*` directory. The script removes that directory at exit, so place reports and extractions in the current task's report directory. Package creation and verification of the three expected files precede publication into `dist/`. For private packaging trials use an isolated checkout. `RETROMIND_BUILDX_BUILDER` and `RETROMIND_APPIMAGE_BUILDER_IMAGE` can select separate Docker identities for that trial.
 
 Official builds provide Retromind's ScreenScraper application credentials through two environment variables.
 They are passed to BuildKit as secrets and embedded in the resulting assembly without being written to the
@@ -162,7 +165,7 @@ raise that automatic limit. The current 30 GiB limit is unchanged. Nested `bin`/
 local test outputs, are excluded from the Docker context to avoid filling it with generated files.
 
 The Dockerfile restores the Linux x64 self-contained .NET dependencies in a dedicated layer using
-`Retromind.csproj` and `global.json`. Changes to application sources or embedded build credentials reuse
+`Retromind.csproj`, `Directory.Build.props`, `Directory.Build.targets` and `global.json`. A source allowlist excludes local working data and benchmark projects from the Docker context. Changes to application sources or embedded build credentials reuse
 that layer, and publishing uses `--no-restore`. The native bundles, archive readers, Butler, and builder
 environment facts are prepared independently from the application build. The final image receives only
 the application publish output from its build stage. Its source tree, intermediate files, and NuGet

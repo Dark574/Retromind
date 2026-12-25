@@ -211,7 +211,7 @@ RUN curl --fail --location --retry 5 --retry-delay 2 --retry-connrefused \
 FROM appimage-toolchain AS application-builder
 
 WORKDIR /src
-COPY Retromind.csproj global.json ./
+COPY Retromind.csproj Directory.Build.props Directory.Build.targets global.json ./
 RUN dotnet restore Retromind.csproj -r linux-x64 \
       -p:Configuration=Release \
       -p:SelfContained=true \
@@ -469,7 +469,8 @@ RUN sh /tmp/itch-bundle/bundle-itch-butler.sh /tmp/itch-bundle/butler-version.en
     /tmp/itch-bundle/retromind-butler-launch.c /out
 RUN --network=none /out/tools/bin/butler fetch-7z-libs
 
-COPY build/inspect-appimage-elf.sh /usr/local/bin/inspect-appimage-elf
+# The bundle check runs under the host UID in the exported builder.
+COPY --chmod=0755 build/inspect-appimage-elf.sh /usr/local/bin/inspect-appimage-elf
 RUN set -eu; \
     mkdir -p /out/build-environment; \
     dpkg-query -W -f='${binary:Package}\t${Version}\t${Architecture}\n' \

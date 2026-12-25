@@ -39,7 +39,9 @@ config.yaml
 # Local build artifacts for AppImage packaging
 .build-cache/
 .build-work/
+.retromind-dev/
 dist/
+**/TestResults/
 build-appimage.log
 build-appimage.debug.log
 docker-build.log
@@ -48,10 +50,20 @@ docker-build.log
 __pycache__/
 
 # Local benchmarks, analysis, and measurement workspaces
-/benchmarks/
 /.release-audit/
 /docs/*-analysis-*.md
 /docs/*-performance-phase*.md
 /docs/release-audit-summary-0.2.5.md
 /docs/performance-baseline-0.2.5.md
 /docs/COMPONENTS.md
+
+# Reviewed source for the repeatable desktop scroll measurement
+!/benchmarks/
+/benchmarks/*
+!/benchmarks/desktop-cover-scroll/
+/benchmarks/desktop-cover-scroll/*
+!/benchmarks/desktop-cover-scroll/BenchmarkProbe.cs
+!/benchmarks/desktop-cover-scroll/synthetic-fixture.py
+!/benchmarks/desktop-cover-scroll/run-benchmark.sh
+!/benchmarks/desktop-cover-scroll/session-benchmark.sh
+!/benchmarks/desktop-cover-scroll/REPRODUCE.md

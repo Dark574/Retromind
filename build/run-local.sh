@@ -20,40 +20,71 @@ fi
 umask 077
 project_root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 work_root="${RETROMIND_LOCAL_WORK_DIR:-"$project_root/.build-work/retromind-local"}"
-mkdir -p -- "$work_root/runs" "$work_root/reports"
+report_root="${RETROMIND_LOCAL_REPORT_ROOT:-"$work_root/reports"}"
+if [[ -L "$work_root/runs" ]]; then
+    printf '%s\n' 'Refusing a symbolic link for the local runs directory.' >&2
+    exit 2
+fi
+mkdir -p -- "$work_root/runs" "$report_root"
 work_root=$(cd -- "$work_root" && pwd -P)
+report_root=$(cd -- "$report_root" && pwd -P)
 run_dir=$(mktemp -d "$work_root/runs/run-XXXXXXXX")
-report_dir="$work_root/reports/${run_dir##*/}"
+run_name=${run_dir##*/}
+report_dir="$report_root/$run_name"
 short_path=
-cleanup() {
-    rm -rf -- "$run_dir"
-    if [[ -n "$short_path" ]]; then
-        rmdir -- "$short_path"
-    fi
-    if [[ -d "$report_dir" ]]; then
-        rmdir -- "$report_dir" 2>/dev/null || true
-    fi
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+child=
+owns_report=false
 
-mkdir -- "$run_dir/tmp" "$report_dir"
+cleanup() {
+    local status=$? cleanup_status=0
+    trap - EXIT
+    if "$owns_report" && [[ -d "$report_dir" ]]; then
+        if "$log_output" && [[ -f "$report_dir/run.log" ]] &&
+            [[ -z $(find "$report_dir" -mindepth 1 -maxdepth 1 ! -name run.log -print -quit) ]]; then
+            # Keep lone logs together. When a command produces other evidence,
+            # keep its original report path and the accompanying log.
+            if [[ ! -L "$report_root/logs" ]] && mkdir -p -- "$report_root/logs" &&
+                ln -- "$report_dir/run.log" "$report_root/logs/$run_name.log"; then
+                rm -- "$report_dir/run.log"
+                printf 'Run log: %s\n' "$report_root/logs/$run_name.log"
+            fi
+        fi
+        rmdir -- "$report_dir" 2>/dev/null || true
+        if [[ -d "$report_dir" ]]; then printf 'Run reports: %s\n' "$report_dir"; fi
+    fi
+    rm -rf -- "$run_dir" || cleanup_status=$?
+    if [[ -n "$short_path" ]]; then
+        rmdir -- "$short_path" || cleanup_status=$?
+    fi
+    if (( status != 0 )); then exit "$status"; fi
+    exit "$cleanup_status"
+}
+
+interrupted() {
+    local signal=$1 status=$2
+    trap '' INT TERM HUP
+    if [[ -n "$child" ]]; then
+        kill -s "$signal" -- "-$child" 2>/dev/null || kill -s "$signal" "$child" 2>/dev/null || true
+        wait "$child" || true
+    fi
+    exit "$status"
+}
+
+trap cleanup EXIT
+trap 'interrupted INT 130' INT
+trap 'interrupted TERM 143' TERM
+trap 'interrupted HUP 129' HUP
+
+mkdir -- "$report_dir"
+owns_report=true
+mkdir -- "$run_dir/tmp"
 export RETROMIND_LOCAL_RUN_DIR="$run_dir" RETROMIND_LOCAL_REPORT_DIR="$report_dir"
 export TMPDIR="$run_dir/tmp" TMP="$run_dir/tmp" TEMP="$run_dir/tmp"
+
 if "$short_tmp"; then
     short_path=$(mktemp -d /tmp/retromind-run.XXXXXXXX)
-fi
-
-run_command() {
-    if ! "$short_tmp"; then
-        "$@"
-        return
-    fi
-
     # The short name is needed by Unix-domain sockets. Its contents reside on the work drive.
-    unshare --user --map-current-user --keep-caps --mount --propagation private /bin/sh -eu -c '
+    set -- unshare --user --map-current-user --keep-caps --mount --propagation private /bin/sh -eu -c '
         disk_tmp=$1
         short_tmp=$2
         shift 2
@@ -61,11 +92,17 @@ run_command() {
         export TMPDIR="$short_tmp" TMP="$short_tmp" TEMP="$short_tmp"
         exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs "$@"
     ' sh "$TMPDIR" "$short_path" "$@"
-}
+fi
 
 if "$log_output"; then
-    printf 'Run log: %s\n' "$report_dir/run.log"
-    run_command "$@" 2>&1 | tee "$report_dir/run.log"
-else
-    run_command "$@"
+    printf 'Run log (while running): %s\n' "$report_dir/run.log"
+    set -- bash -c 'set -o pipefail; log=$1; shift; "$@" 2>&1 | tee "$log"' bash "$report_dir/run.log" "$@"
 fi
+
+# Reset signals ignored by Bash when it starts a background job. Keep the
+# original stdin and give this invocation its own process group for cancellation.
+set +m
+exec {run_input}<&0
+setsid env --default-signal=INT,QUIT,TERM,HUP "$@" <&"$run_input" &
+child=$!
+wait "$child"

@@ -4,14 +4,14 @@ set -eu
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="$PROJECT_ROOT/build"
 OUT_DIR="$PROJECT_ROOT/dist"
-WORK_DIR="$PROJECT_ROOT/.build-work/appimage"
-APPDIR="$WORK_DIR/AppDir"
+WORK_ROOT="$PROJECT_ROOT/.build-work/appimage"
+WORK_DIR=""
 TOOL_CACHE_DIR="$PROJECT_ROOT/.build-cache/appimage-tools"
 LEGENDARY_VERSION_FILE="$BUILD_DIR/legendary-version.env"
 COMET_VERSION_FILE="$BUILD_DIR/comet-version.env"
 BUTLER_VERSION_FILE="$BUILD_DIR/butler-version.env"
 ENVIRONMENT_FILE="$BUILD_DIR/appimage-environment.env"
-BUILDER_IMAGE="retromind-appimage-builder:bookworm"
+BUILDER_IMAGE="${RETROMIND_APPIMAGE_BUILDER_IMAGE:-retromind-appimage-builder:bookworm}"
 BUILDX_BUILDER="${RETROMIND_BUILDX_BUILDER:-retromind-appimage-v2}"
 BUILDX_CACHE_LIMIT="${RETROMIND_BUILDX_CACHE_LIMIT:-30gb}"
 BUILDKIT_CONFIG_FILE="$BUILD_DIR/buildkitd.appimage.toml"
@@ -118,6 +118,9 @@ cleanup_on_exit() {
   trap - EXIT
 
   cleanup_container
+  if [ -n "$WORK_DIR" ]; then
+    rm -rf -- "$WORK_DIR" || echo "WARNING: Could not remove '$WORK_DIR'." >&2
+  fi
 
   if [ "$BUILDX_CLEANUP_ENABLED" -eq 1 ]; then
     echo "Limit Retromind Docker build cache to $BUILDX_CACHE_LIMIT..."
@@ -136,6 +139,9 @@ cleanup_on_exit() {
 }
 
 trap cleanup_on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 # Keep the packaging tool and embedded runtime reproducible. The type2-runtime
 # project currently publishes only a mutable "continuous" release, so its
@@ -200,8 +206,14 @@ if ! sh "$BUILD_DIR/cache-appimage-tool.sh" \
 fi
 
 echo "[2/8] Prepare folders..."
-rm -rf "$WORK_DIR"
-mkdir -p "$OUT_DIR" "$WORK_DIR"
+mkdir -p "$OUT_DIR" "$WORK_ROOT"
+exec 9>"$WORK_ROOT/build.lock"
+if ! flock -n 9; then
+  echo "ERROR: Another AppImage build is active in this checkout." >&2
+  exit 1
+fi
+WORK_DIR="$(mktemp -d "$WORK_ROOT/run-XXXXXXXX")"
+APPDIR="$WORK_DIR/AppDir"
 
 echo "[3/8] Build Debian Bookworm appimage builder image..."
 BUILDX_CLEANUP_ENABLED=1
@@ -544,29 +556,31 @@ echo "[8/8] Build AppImage..."
 cd "$WORK_DIR"
 # Extract-and-run keeps the packaging step independent of host FUSE support.
 # The generated Retromind AppImage still uses the explicitly pinned static runtime.
-rm -f "$APPIMAGE_PATH" "$ZSYNC_PATH" "$OBSOLETE_ZSYNC_PATH"
+STAGED_APPIMAGE="$WORK_DIR/$APPIMAGE_NAME"
 ARCH=x86_64 VERSION="$RETROMIND_VERSION" APPIMAGE_EXTRACT_AND_RUN=1 \
   "$APPIMAGETOOL" \
   --runtime-file "$APPIMAGE_RUNTIME" \
   --updateinformation "$APPIMAGE_UPDATE_INFORMATION" \
-  "$APPDIR" "$APPIMAGE_PATH"
+  "$APPDIR" "$STAGED_APPIMAGE"
 
 # appimagetool writes the zsync file to its current working directory even
 # when the AppImage destination is absolute. Move both release assets together.
 GENERATED_ZSYNC_PATH="$WORK_DIR/$APPIMAGE_NAME.zsync"
-if [ -f "$GENERATED_ZSYNC_PATH" ]; then
-  mv "$GENERATED_ZSYNC_PATH" "$ZSYNC_PATH"
-fi
-
-if [ ! -f "$ZSYNC_PATH" ]; then
+if [ ! -s "$GENERATED_ZSYNC_PATH" ]; then
   echo "ERROR: appimagetool did not create the expected zsync file at '$ZSYNC_PATH'."
   exit 1
 fi
 
-APPIMAGE_SHA256="$(sha256sum "$APPIMAGE_PATH" | awk '{print $1}')"
-cp "$MANIFEST_INTERNAL_PATH" "$MANIFEST_PATH"
+APPIMAGE_SHA256="$(sha256sum "$STAGED_APPIMAGE" | awk '{print $1}')"
+STAGED_MANIFEST="$WORK_DIR/$MANIFEST_NAME"
+cp "$MANIFEST_INTERNAL_PATH" "$STAGED_MANIFEST"
 printf 'artifact\t%s\t%s\tSHA-256 of the release AppImage\n' \
-  "$APPIMAGE_NAME" "$APPIMAGE_SHA256" >> "$MANIFEST_PATH"
+  "$APPIMAGE_NAME" "$APPIMAGE_SHA256" >> "$STAGED_MANIFEST"
+
+mv -fT -- "$STAGED_APPIMAGE" "$APPIMAGE_PATH"
+mv -fT -- "$GENERATED_ZSYNC_PATH" "$ZSYNC_PATH"
+mv -fT -- "$STAGED_MANIFEST" "$MANIFEST_PATH"
+rm -f -- "$OBSOLETE_ZSYNC_PATH"
 
 echo "Done: $APPIMAGE_PATH"
 echo "Build manifest: $MANIFEST_PATH"

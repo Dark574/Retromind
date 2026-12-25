@@ -247,7 +247,7 @@ public sealed class AppImageToolCacheTests : IDisposable
             Assert.Equal(data, File.ReadAllBytes(tool));
             AssertExecutable(tool);
         }
-        Assert.False(File.Exists(Path.Combine(project, ".build-work", "appimage", "previous-build")));
+        AssertPreviousWorkIntact(project);
         Assert.True(File.Exists(Path.Combine(project, ".build-work", "benchmark-data")));
         AssertNoTemporaryDownloads();
     }
@@ -265,7 +265,7 @@ public sealed class AppImageToolCacheTests : IDisposable
         Assert.Equal(78, result.ExitCode);
         Assert.Equal(2, Regex.Matches(result.StandardOutput, "Using verified cached").Count);
         Assert.All(tools, tool => Assert.True(File.Exists(tool)));
-        Assert.False(File.Exists(Path.Combine(project, ".build-work", "appimage", "previous-build")));
+        AssertPreviousWorkIntact(project);
         Assert.True(File.Exists(Path.Combine(project, ".build-work", "benchmark-data")));
         var commands = File.ReadAllText(_fixture.LogPath);
         Assert.DoesNotContain("curl ", commands);
@@ -333,7 +333,7 @@ public sealed class AppImageToolCacheTests : IDisposable
         var runtime = _fixture.Files.GetPath("runtime-download");
         File.WriteAllBytes(runtime, Runtime);
         _fixture.Environment["RETROMIND_TEST_RUNTIME_DOWNLOAD"] = runtime;
-        _fixture.Files.CreateFile("project with spaces/.build-work/appimage/previous-build", "preserve until tools are ready");
+        _fixture.Files.CreateFile("project with spaces/.build-work/appimage/previous-build", "prior run");
         _fixture.Files.CreateFile("project with spaces/.build-work/benchmark-data", "separate local work");
         _fixture.Executable("git", """
             case "$*" in
@@ -357,6 +357,13 @@ public sealed class AppImageToolCacheTests : IDisposable
 
     private static string BuildCachePath(string project, string name, byte[] data) =>
         Path.Combine(project, ".build-cache", "appimage-tools", Checksum(data), name);
+
+    private static void AssertPreviousWorkIntact(string project)
+    {
+        var root = Path.Combine(project, ".build-work", "appimage");
+        Assert.Equal("prior run", File.ReadAllText(Path.Combine(root, "previous-build")));
+        Assert.Empty(Directory.EnumerateDirectories(root, "run-*"));
+    }
 
     private static string WriteBuildCache(string project, string name, byte[] data)
     {

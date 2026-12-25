@@ -59,9 +59,11 @@ Important:
 
 ## Local test and build scratch space
 
-- Run large local checks with `build/run-local.sh -- <command>`. The helper creates each run on the project drive under `.build-work/retromind-local/` and removes its scratch directory when the command exits.
+- Run large local checks with `build/run-local.sh -- <command>`. The helper gives each invocation a disposable directory and its own process group. Use `RETROMIND_LOCAL_WORK_DIR` to choose another work root and `RETROMIND_LOCAL_REPORT_ROOT` to group evidence under `.build-work/releases/<version>/<task>/`.
 - Use `--short-tmp` for Linux tests that need short Unix-socket paths. A private mount exposes the SSD-backed directory through a short path.
-- Put reports and final test artifacts in `$RETROMIND_LOCAL_REPORT_DIR` or the prepared distribution directory. Use `$RETROMIND_LOCAL_RUN_DIR` for disposable checkouts, AppImage build products and extractions. Use `--no-log` for authenticated test launches that already keep their own diagnostics.
+- Put reports and final test artifacts in `$RETROMIND_LOCAL_REPORT_DIR`. The helper collects lone command logs in the report root's `logs/` directory. Use `$RETROMIND_LOCAL_RUN_DIR` for disposable checkouts, extractions and test profiles. Use `--no-log` for runs with their own diagnostics.
+- Normal .NET outputs and test results go to `.build-work/dotnet/`. Keep reviewed build and benchmark sources in `build/` and `benchmarks/`. Keep distribution files in `dist/`, verified reusable packaging tools in `.build-cache/` and durable development data in `.retromind-dev/`. Keep production data and recovery backups at their established locations.
+- Review versioned work only after publication and personal approval. Protect review references and retained test packages. The [release checklist](docs/release-checklist.md#local-work-after-publication) describes the read-only preview.
 
 ## Local test execution and process management
 

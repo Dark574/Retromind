@@ -45,8 +45,9 @@ public sealed class GogWindowsShortcutPolicyTests : IDisposable
     {
         var prefix = Path.Combine(_root, "prefix");
         var home = Path.Combine(_root, "home");
+        var dataHome = Path.Combine(home, ".local", "share");
         var desktopDirectory = Path.Combine(prefix, "drive_c", "users", "tester", "Desktop");
-        var menuDirectory = Path.Combine(home, ".local", "share", "applications", "wine");
+        var menuDirectory = Path.Combine(dataHome, "applications", "wine");
         Directory.CreateDirectory(desktopDirectory);
         Directory.CreateDirectory(menuDirectory);
         var install = Directory.CreateDirectory(Path.Combine(_root, "installed game")).FullName;
@@ -56,7 +57,7 @@ public sealed class GogWindowsShortcutPolicyTests : IDisposable
         File.WriteAllText(otherGame, "other game");
         var existing = WriteDesktopFile(menuDirectory, "Existing.desktop", prefix, otherGame);
         var existingDesktop = WriteDesktopFile(desktopDirectory, "Existing.desktop", prefix, game);
-        var environment = new Dictionary<string, string?> { ["HOME"] = home };
+        var environment = new Dictionary<string, string?> { ["HOME"] = home, ["XDG_DATA_HOME"] = dataHome };
         var before = GogWindowsShortcutPolicy.CaptureExports(prefix, desktop, menu, environment);
 
         WriteDesktopFile(menuDirectory, "Existing.desktop", prefix, game);
@@ -83,14 +84,15 @@ public sealed class GogWindowsShortcutPolicyTests : IDisposable
     {
         var prefix = Directory.CreateDirectory(Path.Combine(_root, "prefix")).FullName;
         var home = Path.Combine(_root, "home");
-        var applications = Directory.CreateDirectory(Path.Combine(home, ".local", "share", "applications")).FullName;
+        var dataHome = Path.Combine(home, ".local", "share");
+        var applications = Directory.CreateDirectory(Path.Combine(dataHome, "applications")).FullName;
         var outside = Directory.CreateDirectory(Path.Combine(_root, "outside")).FullName;
         Directory.CreateSymbolicLink(Path.Combine(applications, "wine"), outside);
         var install = Directory.CreateDirectory(Path.Combine(_root, "install")).FullName;
         var game = Path.Combine(install, "game.exe");
         File.WriteAllText(game, "game");
         var before = GogWindowsShortcutPolicy.CaptureExports(prefix, true, false,
-            new Dictionary<string, string?> { ["HOME"] = home });
+            new Dictionary<string, string?> { ["HOME"] = home, ["XDG_DATA_HOME"] = dataHome });
         var shortcut = WriteDesktopFile(outside, "Export.desktop", prefix, game);
         Assert.Equal(0, GogWindowsShortcutPolicy.RemoveUnwantedExports(before, prefix, install, "/usr/bin/wine"));
         Assert.True(File.Exists(shortcut));

@@ -49,7 +49,8 @@ public static class AppPaths
     /// <summary>
     /// Writable "portable" root for app data (Library, JSON files, etc.).
     /// - AppImage: directory containing the AppImage file (ENV: APPIMAGE)
-    /// - Fallback: AppContext.BaseDirectory (normal publish/run)
+    /// - Standard checkout outputs: a separate development profile
+    /// - Other builds: AppContext.BaseDirectory
     /// </summary>
     public static string DataRoot
     {
@@ -63,8 +64,25 @@ public static class AppPaths
                     return dir;
             }
 
-            return AppContext.BaseDirectory;
+            return DevelopmentDataRoot.Value ?? AppContext.BaseDirectory;
         }
+    }
+
+    private static readonly Lazy<string?> DevelopmentDataRoot = new(() => FindDevelopmentDataRoot(AppContext.BaseDirectory));
+
+    internal static string? FindDevelopmentDataRoot(string applicationDirectory)
+    {
+        var projectOutput = new DirectoryInfo(applicationDirectory).Parent;
+        var category = projectOutput?.Parent;
+        var artifacts = category?.Parent;
+        var work = artifacts?.Parent;
+        var checkout = work?.Parent;
+        if (projectOutput?.Name != "Retromind" || category?.Name is not ("bin" or "publish") ||
+            artifacts?.Name != "dotnet" || work?.Name != ".build-work" || checkout == null ||
+            !File.Exists(Path.Combine(checkout.FullName, "Retromind.csproj")))
+            return null;
+
+        return Path.Combine(checkout.FullName, ".retromind-dev");
     }
 
     public static string LibraryRoot => Path.Combine(DataRoot, "Library");

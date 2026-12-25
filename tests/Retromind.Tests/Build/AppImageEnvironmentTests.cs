@@ -21,7 +21,7 @@ public sealed class AppImageEnvironmentTests : IDisposable
         var source = appStage.IndexOf("COPY . /src", StringComparison.Ordinal);
         var secretRevision = appStage.IndexOf("ARG RETROMIND_SCREENSCRAPER_BUILD_REVISION", StringComparison.Ordinal);
         Assert.True(restore >= 0 && source > restore && secretRevision > source);
-        Assert.Contains("COPY Retromind.csproj global.json ./", appStage[..restore]);
+        Assert.Contains("COPY Retromind.csproj Directory.Build.props Directory.Build.targets global.json ./", appStage[..restore]);
         Assert.Contains("--no-restore", appStage[secretRevision..]);
 
         var runtimeStage = dockerfile[runtime..];
@@ -31,6 +31,7 @@ public sealed class AppImageEnvironmentTests : IDisposable
         Assert.DoesNotContain("dotnet publish", runtimeStage);
         Assert.Contains("apt-get install -y --no-install-recommends innoextract", runtimeStage[..publishCopy]);
         Assert.Contains("bundle-itch-butler.sh", runtimeStage[..publishCopy]);
+        Assert.Contains("COPY --chmod=0755 build/inspect-appimage-elf.sh /usr/local/bin/inspect-appimage-elf", runtimeStage[..publishCopy]);
         Assert.Contains("copy_vlc_deps", runtimeStage[..publishCopy]);
         Assert.DoesNotContain("RUN ", runtimeStage[publishCopy..]);
     }

@@ -16,8 +16,8 @@
         <FileVersion>0.2.0.6</FileVersion>
         <InformationalVersion>0.2.6-alpha</InformationalVersion>
 
-        <ItchArchiveReader Condition="$([MSBuild]::IsOSPlatform('Linux'))">$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/native/retromind-itch-archive</ItchArchiveReader>
-        <RcheevosNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Linux'))">$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/native/libretromind-rhash.so</RcheevosNativeLibrary>
+        <ArtifactsPivots>$(Configuration.ToLowerInvariant())_$(TargetFramework)</ArtifactsPivots>
+        <ArtifactsPivots Condition="'$(RuntimeIdentifier)' != ''">$(ArtifactsPivots)_$(RuntimeIdentifier)</ArtifactsPivots>
     </PropertyGroup>
 
     <ItemGroup Condition="'$(RETROMIND_SCREENSCRAPER_DEVELOPER_ID)' != '' and '$(RETROMIND_SCREENSCRAPER_DEVELOPER_PASSWORD)' != ''">
@@ -36,18 +36,7 @@
     </ItemGroup>
 
     <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
-        <None Include="$(ItchArchiveReader)"
-              Link="retromind-itch-archive"
-              CopyToOutputDirectory="PreserveNewest"
-              CopyToPublishDirectory="PreserveNewest"
-              ExcludeFromSingleFile="true"
-              Visible="false" />
         <RcheevosNativeSource Include="$(MSBuildProjectDirectory)/native/rcheevos/**/*.c;$(MSBuildProjectDirectory)/native/rcheevos/**/*.h;$(MSBuildProjectDirectory)/native/rcheevos/**/*.map;$(MSBuildProjectDirectory)/native/rcheevos/build.sh;$(MSBuildProjectDirectory)/native/libchdr/**/*.c;$(MSBuildProjectDirectory)/native/libchdr/**/*.h" />
-        <None Include="$(RcheevosNativeLibrary)"
-              Link="libretromind-rhash.so"
-              CopyToOutputDirectory="PreserveNewest"
-              CopyToPublishDirectory="PreserveNewest"
-              Visible="false" />
     </ItemGroup>
 
     <Target Name="BuildItchArchiveReader"
@@ -57,6 +46,7 @@
             Outputs="$(ItchArchiveReader)">
         <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(ItchArchiveReader)'))" />
         <Exec Command="cc -std=c11 -O2 -Wall -Wextra -Werror -s &quot;$(MSBuildProjectDirectory)/native/itch/retromind-itch-archive.c&quot; -larchive -o &quot;$(ItchArchiveReader)&quot;" />
+        <ItemGroup><FileWrites Include="$(ItchArchiveReader)" /></ItemGroup>
     </Target>
 
     <Target Name="BuildRcheevosNative"
@@ -65,6 +55,7 @@
             Inputs="@(RcheevosNativeSource)"
             Outputs="$(RcheevosNativeLibrary)">
         <Exec Command="&quot;$(MSBuildProjectDirectory)/native/rcheevos/build.sh&quot; &quot;$(RcheevosNativeLibrary)&quot;" />
+        <ItemGroup><FileWrites Include="$(RcheevosNativeLibrary)" /></ItemGroup>
     </Target>
 
     <Target Name="CopyRcheevosNativeToPublish"

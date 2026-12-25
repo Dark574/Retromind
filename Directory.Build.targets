@@ -1,0 +1,17 @@
+<Project>
+    <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Retromind' and $([MSBuild]::IsOSPlatform('Linux'))">
+        <ItchArchiveReader>$(IntermediateOutputPath)native/retromind-itch-archive</ItchArchiveReader>
+        <RcheevosNativeLibrary>$(IntermediateOutputPath)native/libretromind-rhash.so</RcheevosNativeLibrary>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(ItchArchiveReader)' != '' and '$(RcheevosNativeLibrary)' != ''">
+        <None Include="$(ItchArchiveReader)" Link="retromind-itch-archive"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true" Visible="false" />
+        <None Include="$(RcheevosNativeLibrary)" Link="libretromind-rhash.so"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+              ExcludeFromSingleFile="true" Visible="false" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(VSTestResultsDirectory)' == ''">
+        <VSTestResultsDirectory>$(ArtifactsPath)/test-results/$(MSBuildProjectName)/$(ArtifactsPivots)</VSTestResultsDirectory>
+    </PropertyGroup>
+</Project>

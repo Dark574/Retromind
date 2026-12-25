@@ -48,10 +48,13 @@ jobs:
       - name: Run tests
         run: dotnet test tests/Retromind.Tests/Retromind.Tests.csproj --configuration Release --no-build --no-restore
 
-      - name: Check AppImage shell syntax
+      - name: Check build shell syntax
         run: |
           sh -n build/build-appimage.sh
           sh -n build/cache-appimage-tool.sh
           sh -n build/configure-bookworm-snapshot.sh
           sh -n build/upgrade-bookworm-packages.sh
           sh -n build/update-appimage-environment.sh
+          bash -n build/run-local.sh
+          bash -n benchmarks/desktop-cover-scroll/run-benchmark.sh
+          bash -n benchmarks/desktop-cover-scroll/session-benchmark.sh

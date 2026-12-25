@@ -18,7 +18,7 @@ Open `Retromind.sln` in your preferred .NET-compatible IDE, select `Retromind` a
 
 ### CLI
 ```bash
-dotnet restore
+dotnet restore Retromind.sln
 dotnet run --project Retromind.csproj
 ```
 
@@ -51,6 +51,10 @@ than Avalonia view details.
 
 ## Source build configuration
 
-The portable data root is the application output directory. To preconfigure a source build, copy [`app_settings.sample.json`](https://github.com/Dark574/Retromind/blob/main/app_settings.sample.json) there as `app_settings.json` and adjust it before starting Retromind. See the [portable configuration guide](../user/portable-library.md) for the runtime layout.
+The standard checkout builds into `.build-work/dotnet/`. Compiler outputs are grouped under `bin/` and `obj/` by project and by configuration, target framework and any explicitly specified runtime identifier. The SDK keeps NuGet restore metadata in the project's `obj` directory. Publish output and test results have separate subdirectories. CI uses the same layout for restore, Release build and the subsequent test command.
 
-For large local checks, use `build/run-local.sh -- <command>` as described in [AGENTS.md](https://github.com/Dark574/Retromind/blob/main/AGENTS.md#local-test-and-build-scratch-space). See [AppImage packaging](appimage.md) for the portable release build.
+The app built or published into this standard layout uses the checkout's ignored `.retromind-dev/` as its persistent development profile. You can copy `app_settings.sample.json` there as `app_settings.json` before launch. Profiles from older `bin/` directories stay at their existing paths. A standalone publish outside the standard checkout output remains portable under its own application directory. An AppImage still uses the directory containing the AppImage file. See the [portable configuration guide](../user/portable-library.md).
+
+For long checks, run the command with `build/run-local.sh`. With `--short-tmp` the helper uses a private short path for Unix sockets. Use `RETROMIND_LOCAL_REPORT_ROOT` for the current task's evidence and `RETROMIND_LOCAL_WORK_DIR` for an alternative scratch root. Keep independent concurrent builds in separate checkouts or give them separate artifact roots. The helper deletes its own temporary directory when the command ends. A single command log goes into `logs/` under the report root.
+
+See [AppImage packaging](appimage.md) and the [synthetic desktop scroll benchmark](../../benchmarks/desktop-cover-scroll/REPRODUCE.md).

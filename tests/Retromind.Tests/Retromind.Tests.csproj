@@ -9,6 +9,8 @@
         <IsPackable>false</IsPackable>
         <IsTestProject>true</IsTestProject>
         <NoWarn>$(NoWarn);NU1900</NoWarn>
+        <ArtifactsPivots>$(Configuration.ToLowerInvariant())_$(TargetFramework)</ArtifactsPivots>
+        <ArtifactsPivots Condition="'$(RuntimeIdentifier)' != ''">$(ArtifactsPivots)_$(RuntimeIdentifier)</ArtifactsPivots>
     </PropertyGroup>
 
     <ItemGroup>

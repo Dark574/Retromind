@@ -130,4 +130,20 @@ binary that was tested. If you rebuild the package, repeat the affected checks o
   or codec review. Keep results and compact comparison data locally. Consolidate raw
   measurements, test profiles, hooks, and audit builds separately after analysis.
 
+## Local work after publication
+
+After publication and personal approval, review the temporary working data for the exact release under
+`.build-work/releases/<version>/`. Preserve the evidence needed to reproduce a retained comparison or test package.
+Exclude review material, active work, recovery copies and personal data. A `.keep` marker excludes a directory
+and any listed candidate that contains it. Older review or test paths outside the release directory remain separate.
+
+Record the exact version in that release directory's `.release-complete` file and list reviewed immediate
+subdirectories, one per line, in `.cleanup-candidates`. Preview the resulting list from the checkout in fish.
+
+```fish
+python3 build/preview-release-cleanup.py 0.2.6-alpha
+```
+
+The preview reports paths without modifying them. Publication and the completion marker do not authorize any deletion.
+
 [Build instructions](development/appimage.md#build) · [Architecture](architecture.md) · [Download manager](download-manager.md)
