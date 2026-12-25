@@ -4,6 +4,10 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using Retromind.Views.Shelf;
 using Retromind.ViewModels;
 
 namespace Retromind.Views;
@@ -20,7 +24,22 @@ public class CoverGridListBox : ListBox
         set => SetValue(TileTemplateProperty, value);
     }
 
+    public static readonly StyledProperty<bool> ShowShelfProperty =
+        AvaloniaProperty.Register<CoverGridListBox, bool>(nameof(ShowShelf));
+
+    public bool ShowShelf { get => GetValue(ShowShelfProperty); set => SetValue(ShowShelfProperty, value); }
+
     protected override Type StyleKeyOverride => typeof(ListBox);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != ShowShelfProperty)
+            return;
+        foreach (var visual in this.GetVisualDescendants())
+            if (visual is TileRowContainer row)
+                row.InvalidateVisual();
+    }
 
     protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey)
     {
@@ -64,6 +83,13 @@ public class CoverGridListBox : ListBox
         private readonly UniformGrid _tiles = new() { Rows = 1 };
 
         protected override Type StyleKeyOverride => typeof(ListBoxItem);
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            if (this.FindAncestorOfType<CoverGridListBox>()?.ShowShelf == true)
+                ShelfDrawing.DrawBoard(context, Bounds.Size, ActualThemeVariant == ThemeVariant.Dark);
+        }
 
         internal void Prepare(ICoverGridRow row, IDataTemplate template)
         {
@@ -114,11 +140,32 @@ public sealed class CoverGridTile : Border
         set => SetValue(IsCurrentProperty, value);
     }
 
+    public static readonly StyledProperty<bool> IsCoverlessProperty =
+        AvaloniaProperty.Register<CoverGridTile, bool>(nameof(IsCoverless));
+
+    public bool IsCoverless { get => GetValue(IsCoverlessProperty); set => SetValue(IsCoverlessProperty, value); }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == IsCurrentProperty)
             PseudoClasses.Set(":current", change.GetNewValue<bool>());
+        else if (change.Property == IsCoverlessProperty)
+            Classes.Set("coverless", change.GetNewValue<bool>());
+    }
+
+    protected override void OnPointerEntered(PointerEventArgs e)
+    {
+        base.OnPointerEntered(e);
+        if (Classes.Contains("shelf"))
+            this.FindDescendantOfType<ShelfBoxView>()?.SetHovered(true);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (Classes.Contains("shelf"))
+            this.FindDescendantOfType<ShelfBoxView>()?.SetHovered(false);
     }
 
     internal bool AllowsDoubleTap { get; private set; }

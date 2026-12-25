@@ -755,6 +755,7 @@ public partial class MainWindow : Window
     
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (Retromind.Views.Shelf.ShelfInspectorOverlay.Intercept(this, e)) return;
         if (DataContext is not MainWindowViewModel vm) return;
 
         // If a controller sends Guide + a synthetic Escape/Back, ignore the key for a short time window.

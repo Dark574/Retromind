@@ -133,6 +133,11 @@ public partial class AsyncImageHelper
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
+    internal static Task<BitmapLease?> AcquireShelfBitmapAsync(string source, int? width, bool transient,
+        CancellationToken cancellationToken) => transient
+        ? LoadUncachedAsync(source, width, serial: false, cancellationToken)
+        : AcquireBitmapAsync(source, width, useSerialDecode: false, cancellationToken);
+
     private static async Task<BitmapLease?> LoadUncachedAsync(
         string source, int? width, bool serial, CancellationToken cancellationToken)
     {

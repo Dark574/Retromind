@@ -73,6 +73,21 @@
         <Setter Property="BorderBrush" Value="{DynamicResource DesktopFocusBrush}" />
     </Style>
 
+    <Style Selector="ToggleButton.shelf-toggle:checked">
+        <Setter Property="Foreground" Value="{DynamicResource DesktopAccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DesktopAccentBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.shelf-inspect">
+        <Setter Property="Background" Value="{DynamicResource DesktopSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DesktopOutlineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="15" />
+    </Style>
+    <Style Selector="ListBox:focus-visible Border.desktop-cover-tile.shelf:current Button.shelf-inspect">
+        <Setter Property="BorderBrush" Value="{DynamicResource DesktopFocusBrush}" />
+    </Style>
+
     <Style Selector="TreeView.desktop-library ScrollBar /template/ Thumb,
                      ListBox.desktop-cover-list ScrollBar /template/ Thumb,
                      ScrollViewer.desktop-detail-scroll ScrollBar /template/ Thumb">

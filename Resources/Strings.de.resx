@@ -6163,4 +6163,31 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="GameArchive.InstallHint.GogText" xml:space="preserve"><value>Im Spielearchiv kannst du ihn sichern und das Spiel später ohne erneuten Download installieren.</value></data>
   <data name="GameArchive.InstallHint.ItchText" xml:space="preserve"><value>Im Spielearchiv kannst du das Paket sichern und das Spiel später ohne erneuten Download installieren.</value></data>
   <data name="GameArchive.InstallHint.Failed" xml:space="preserve"><value>Das Spielearchiv konnte nicht eingerichtet werden. Du kannst das Spiel trotzdem installieren.</value></data>
+  <data name="Shelf.Toggle" xml:space="preserve">
+    <value>3D-Regal</value>
+  </data>
+  <data name="Shelf.Inspect" xml:space="preserve">
+    <value>Cover unter der Lupe</value>
+  </data>
+  <data name="Shelf.Close" xml:space="preserve">
+    <value>Schließen</value>
+  </data>
+  <data name="Shelf.Flip" xml:space="preserve">
+    <value>Umdrehen</value>
+  </data>
+  <data name="Shelf.Original" xml:space="preserve">
+    <value>Originales Boxbild</value>
+  </data>
+  <data name="Shelf.Model" xml:space="preserve">
+    <value>Drehbare Box</value>
+  </data>
+  <data name="Shelf.ZoomIn" xml:space="preserve">
+    <value>Vergrößern</value>
+  </data>
+  <data name="Shelf.ZoomOut" xml:space="preserve">
+    <value>Verkleinern</value>
+  </data>
+  <data name="Shelf.Controls" xml:space="preserve">
+    <value>Ziehen oder Pfeiltasten zum Drehen. Mausrad oder + und − zum Zoomen.</value>
+  </data>
 </root>

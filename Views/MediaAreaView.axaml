@@ -4,6 +4,7 @@
              xmlns:vm="clr-namespace:Retromind.ViewModels"
              xmlns:views="clr-namespace:Retromind.Views"
              xmlns:helpers="clr-namespace:Retromind.Helpers"
+             xmlns:shelf="clr-namespace:Retromind.Views.Shelf"
              xmlns:p="clr-namespace:Retromind.Resources"
              x:Class="Retromind.Views.MediaAreaView"
              KeyDown="OnViewKeyDown"
@@ -11,10 +12,10 @@
 
     <Grid RowDefinitions="Auto, Auto, *">
         <!-- Header bar -->
-        <Grid Grid.Row="0" ColumnDefinitions="Auto, *" Margin="10">
+        <Grid Grid.Row="0" ColumnDefinitions="Auto, *" Margin="10" SizeChanged="OnHeaderSizeChanged">
                 
             <!-- Title / Logo -->
-            <Grid Grid.Column="0"
+            <Grid x:Name="CategoryHeading" Grid.Column="0"
                   VerticalAlignment="Center"
                   Margin="0,0,20,0">
                 <Image helpers:AsyncImageHelper.Url="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ResolvedDisplayNode.PrimaryLogoAbsolutePath}"
@@ -24,7 +25,8 @@
                        VerticalAlignment="Center"
                        IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ResolvedDisplayNode.PrimaryLogoAbsolutePath, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}"/>
 
-                <TextBlock Classes="desktop-media-title"
+                <TextBlock Classes="desktop-media-title" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ResolvedDisplayNode.Name}"
                            Text="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ResolvedDisplayNode.Name}"
                            IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ResolvedDisplayNode.PrimaryLogoAbsolutePath, Converter={x:Static helpers:StringConverters.IsNullOrEmpty}}"/>
             </Grid>
@@ -37,6 +39,15 @@
                     
                 <Border Classes="desktop-tools" Margin="0,0,10,8">
                     <StackPanel Orientation="Horizontal">
+                        <ToggleButton x:Name="ShelfToggle" Classes="compactToolbarIcon desktop-action shelf-toggle"
+                                      Width="34" Height="28" Padding="4" Margin="0,0,4,0"
+                                      IsChecked="{Binding ShowShelf, Mode=TwoWay}"
+                                      Click="OnShelfToggleClick"
+                                      ToolTip.Tip="{x:Static p:ShelfStrings.Toggle}"
+                                      AutomationProperties.Name="{x:Static p:ShelfStrings.Toggle}">
+                            <TextBlock Text="3D" FontWeight="Bold" FontSize="11" HorizontalAlignment="Center" />
+                        </ToggleButton>
+
                         <!-- Random Button -->
                         <Button Classes="compactToolbarIcon desktop-action"
                                 Command="{Binding PlayRandomCommand}"
@@ -230,6 +241,7 @@
         <views:CoverGridListBox x:Name="MediaList" Classes="desktop-cover-list"
                  Grid.Row="2"
                  ItemsSource="{Binding ItemRows}"
+                 ShowShelf="{Binding ShowShelf}"
                  Padding="0"
                  Background="Transparent"
                  Focusable="True">
@@ -324,7 +336,7 @@
                             Height="{Binding DataContext.EffectiveItemWidth, RelativeSource={RelativeSource AncestorType=ListBox}}"
                             HorizontalAlignment="Center"
                             Classes="desktop-cover-tile"
-                            Classes.coverless="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}"
+                            Classes.shelf="{Binding ShowShelf, RelativeSource={RelativeSource AncestorType=views:CoverGridListBox}}"
                             Classes.marked="{Binding #TileSelectionCheck.IsChecked}"
                             ClipToBounds="True"
                             PointerPressed="OnItemPointerPressed"
@@ -333,6 +345,12 @@
                             PointerReleased="OnItemPointerReleased"
                             DoubleTapped="OnItemDoubleTapped">
 
+                        <views:CoverGridTile.IsCoverless>
+                            <MultiBinding Converter="{x:Static shelf:ShelfGridBindings.ShowFlatFallback}">
+                                <Binding Path="PrimaryCoverPath" />
+                                <Binding Path="ShowShelf" RelativeSource="{RelativeSource AncestorType=views:CoverGridListBox}" />
+                            </MultiBinding>
+                        </views:CoverGridTile.IsCoverless>
                         <views:CoverGridTile.IsCurrent>
                             <MultiBinding Converter="{x:Static helpers:ObjectConverters.MediaTileIsCurrent}">
                                 <Binding />
@@ -342,6 +360,12 @@
                         </views:CoverGridTile.IsCurrent>
 
                         <Grid>
+                            <shelf:ShelfBoxView x:Name="ShelfArtwork" IsHitTestVisible="False"
+                                                Accent="{DynamicResource DesktopAccentBrush}"
+                                                Active="{Binding ShowShelf, RelativeSource={RelativeSource AncestorType=views:CoverGridListBox}}"
+                                                IsVisible="{Binding Active, RelativeSource={RelativeSource Self}}"
+                                                Selected="{Binding IsCurrent, RelativeSource={RelativeSource AncestorType=views:CoverGridTile}}" />
+
                             <!-- Title: Only visible if there is NO CoverPath -->
                             <TextBlock Text="{Binding Title}"
                                        HorizontalAlignment="Center"
@@ -349,12 +373,23 @@
                                        TextWrapping="Wrap"
                                        TextAlignment="Center"
                                        Margin="8,28,8,8"
-                                       FontWeight="SemiBold"
-                                       IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                                       FontWeight="SemiBold">
+                                <TextBlock.IsVisible>
+                                    <MultiBinding Converter="{x:Static shelf:ShelfGridBindings.ShowFlatFallback}">
+                                        <Binding Path="PrimaryCoverPath" />
+                                        <Binding Path="ShowShelf" RelativeSource="{RelativeSource AncestorType=views:CoverGridListBox}" />
+                                    </MultiBinding>
+                                </TextBlock.IsVisible>
+                            </TextBlock>
 
                             <!-- Store badge fallback when there is no cover to overlay. -->
-                            <Grid IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}"
-                                  IsHitTestVisible="False">
+                            <Grid IsHitTestVisible="False">
+                                <Grid.IsVisible>
+                                    <MultiBinding Converter="{x:Static shelf:ShelfGridBindings.ShowOwnBadges}">
+                                        <Binding Path="PrimaryCoverPath" />
+                                        <Binding Path="ShowShelf" RelativeSource="{RelativeSource AncestorType=views:CoverGridListBox}" />
+                                    </MultiBinding>
+                                </Grid.IsVisible>
                                 <Border Background="#D9111827"
                                         BorderBrush="White"
                                         BorderThickness="1"
@@ -380,13 +415,24 @@
 
                             <Border Classes="desktop-cover-edge desktop-cover-artwork"
                                     HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                    VerticalAlignment="Center">
+                                <Border.IsVisible>
+                                    <MultiBinding Converter="{x:Static shelf:ShelfGridBindings.ShowFlatArtwork}">
+                                        <Binding Path="PrimaryCoverPath" />
+                                        <Binding Path="ShowShelf" RelativeSource="{RelativeSource AncestorType=views:CoverGridListBox}" />
+                                    </MultiBinding>
+                                </Border.IsVisible>
                                 <Grid>
-                                    <Image helpers:AsyncImageHelper.Url="{Binding PrimaryCoverPath}"
-                                           helpers:AsyncImageHelper.DecodeWidth="300"
+                                    <Image helpers:AsyncImageHelper.DecodeWidth="300"
                                            helpers:AsyncImageHelper.DisableCache="{Binding HasTransientAssetPreviews}"
-                                           Stretch="Uniform" />
+                                           Stretch="Uniform">
+                                        <helpers:AsyncImageHelper.Url>
+                                            <MultiBinding Converter="{x:Static shelf:ShelfGridBindings.FlatArtwork}">
+                                                <Binding Path="PrimaryCoverPath" />
+                                                <Binding Path="ShowShelf" RelativeSource="{RelativeSource AncestorType=views:CoverGridListBox}" />
+                                            </MultiBinding>
+                                        </helpers:AsyncImageHelper.Url>
+                                    </Image>
 
                                     <Border Background="#D9111827"
                                             BorderBrush="White"
@@ -426,7 +472,13 @@
                                 </Grid>
                             </Border>
 
-                            <Grid IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}">
+                            <Grid IsHitTestVisible="False">
+                                <Grid.IsVisible>
+                                    <MultiBinding Converter="{x:Static shelf:ShelfGridBindings.ShowOwnBadges}">
+                                        <Binding Path="PrimaryCoverPath" />
+                                        <Binding Path="ShowShelf" RelativeSource="{RelativeSource AncestorType=views:CoverGridListBox}" />
+                                    </MultiBinding>
+                                </Grid.IsVisible>
                                 <ContentControl Theme="{StaticResource StoreUpdateBadge}"
                                                 ToolTip.Tip="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeTooltip}}"
                                                 IsVisible="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeVisible}}" />
@@ -441,6 +493,21 @@
                                     </ContentControl.IsVisible>
                                 </ContentControl>
                             </Grid>
+
+                            <Button Classes="compactToolbarIcon desktop-action shelf-inspect"
+                                    FontSize="20" Width="30" Height="30" Padding="0" Margin="8"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top"
+                                    Click="OnInspectCoverClick"
+                                    ToolTip.Tip="{x:Static p:ShelfStrings.Inspect}"
+                                    AutomationProperties.Name="{x:Static p:ShelfStrings.Inspect}">
+                                <PathIcon Width="15" Height="15" Data="M 7,1 A 6,6 0 1 0 10.7,11.8 L 15,16 L 16,15 L 11.8,10.7 A 6,6 0 0 0 7,1 Z M 7,2.4 A 4.6,4.6 0 1 1 7,11.6 A 4.6,4.6 0 1 1 7,2.4 Z" />
+                                <Button.IsVisible>
+                                    <MultiBinding Converter="{x:Static shelf:ShelfGridBindings.ShowInspector}">
+                                        <Binding Path="IsCurrent" RelativeSource="{RelativeSource AncestorType=views:CoverGridTile}" />
+                                        <Binding Path="DataContext.IsMultiSelectMode" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                    </MultiBinding>
+                                </Button.IsVisible>
+                            </Button>
 
                             <CheckBox x:Name="TileSelectionCheck" HorizontalAlignment="Left"
                                       VerticalAlignment="Top"

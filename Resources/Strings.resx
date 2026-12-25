@@ -6161,4 +6161,31 @@ Remaining download size: {4}</value>
   <data name="GameArchive.InstallHint.GogText" xml:space="preserve"><value>Save it in the game archive to install this game again without downloading it.</value></data>
   <data name="GameArchive.InstallHint.ItchText" xml:space="preserve"><value>Save the package in the game archive to install this game again without downloading it.</value></data>
   <data name="GameArchive.InstallHint.Failed" xml:space="preserve"><value>The archive could not be set up. You can still install the game.</value></data>
+  <data name="Shelf.Toggle" xml:space="preserve">
+    <value>3D shelf</value>
+  </data>
+  <data name="Shelf.Inspect" xml:space="preserve">
+    <value>Inspect cover</value>
+  </data>
+  <data name="Shelf.Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Shelf.Flip" xml:space="preserve">
+    <value>Turn over</value>
+  </data>
+  <data name="Shelf.Original" xml:space="preserve">
+    <value>Original box image</value>
+  </data>
+  <data name="Shelf.Model" xml:space="preserve">
+    <value>Rotatable box</value>
+  </data>
+  <data name="Shelf.ZoomIn" xml:space="preserve">
+    <value>Zoom in</value>
+  </data>
+  <data name="Shelf.ZoomOut" xml:space="preserve">
+    <value>Zoom out</value>
+  </data>
+  <data name="Shelf.Controls" xml:space="preserve">
+    <value>Drag or use the arrow keys to rotate. Scroll or use + and − to zoom.</value>
+  </data>
 </root>

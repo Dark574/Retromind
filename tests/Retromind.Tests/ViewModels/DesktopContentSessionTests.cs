@@ -10,6 +10,31 @@ public sealed class DesktopContentSessionTests
 {
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
+    [Fact]
+    public async Task ShelfModeFollowsTheStableCategoryOnlyWithinTheCurrentSession()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        var first = new MediaNode("First");
+        var second = new MediaNode("Second");
+        ObservableCollection<MediaNode> roots = [first, second];
+        var errors = new RecordingErrorService();
+        using var session = new DesktopContentSession(errors);
+        using var fresh = new DesktopContentSession(errors);
+
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            await session.LoadMediaAsync(first, roots, false, _ => (250, null));
+            Assert.False(session.MediaArea!.ShowShelf);
+            session.MediaArea.ShowShelf = true;
+            await session.LoadMediaAsync(second, roots, false, _ => (250, null));
+            Assert.False(session.MediaArea!.ShowShelf);
+            await session.LoadMediaAsync(first, roots, false, _ => (250, null));
+            Assert.True(session.MediaArea!.ShowShelf);
+            await fresh.LoadMediaAsync(first, roots, false, _ => (250, null));
+            Assert.False(fresh.MediaArea!.ShowShelf);
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

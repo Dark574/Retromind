@@ -1,0 +1,250 @@
+using System;
+using System.Threading.Tasks;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Retromind.Extensions;
+using Retromind.Models;
+using Retromind.Resources;
+
+namespace Retromind.Views.Shelf;
+
+internal sealed class ShelfInspectorOverlay : Border
+{
+    private static readonly ConditionalWeakTable<TopLevel, ShelfInspectorOverlay> OpenWindows = new();
+    private readonly TopLevel _owner;
+    private readonly OverlayLayer _layer;
+    private readonly Action _closed;
+    private readonly ShelfBoxView _box;
+    private readonly Button _flip;
+    private readonly Button _original;
+    private readonly Border _panel;
+    private readonly TranslateTransform _translation = new();
+    private readonly ScaleTransform _scale = new();
+    private readonly Point? _origin;
+    private IPointer? _pointer;
+    private Point _lastPosition;
+    private bool _closing;
+
+    internal ShelfInspectorOverlay(TopLevel owner, OverlayLayer layer, MediaItem item, Point? origin, SceneMotionMode mode, Action closed)
+    {
+        _owner = owner;
+        _layer = layer;
+        OpenWindows.AddOrUpdate(owner, this);
+        _closed = closed;
+        UpdateBounds();
+        layer.SizeChanged += OnLayerSizeChanged;
+        ClipToBounds = true;
+        _origin = origin;
+        SceneMotion.SetMode(this, mode);
+        Background = new SolidColorBrush(Color.FromArgb(200, 13, 15, 20));
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        VerticalAlignment = VerticalAlignment.Stretch;
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+        AutomationProperties.SetName(this, ShelfStrings.Inspect + " · " + item.Title);
+        _box = new ShelfBoxView { IsDetail = true, Active = true, Focusable = true, ClipToBounds = true, DataContext = item };
+        AutomationProperties.SetName(_box, item.Title);
+        _box.PointerPressed += StartDrag;
+        _box.PointerMoved += MoveDrag;
+        _box.PointerReleased += (_, _) => ReleasePointer();
+        _box.PointerCaptureLost += (_, _) => _pointer = null;
+        _box.PointerWheelChanged += (_, e) => { _box.Zoom(Math.Pow(1.13, e.Delta.Y)); e.Handled = true; };
+        PointerPressed += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, this) && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) Close();
+            e.Handled = true;
+        };
+        AddHandler(PointerWheelChangedEvent, (_, e) => e.Handled = true, RoutingStrategies.Bubble);
+        _flip = Button(ShelfStrings.Flip, _box.Flip);
+        _original = Button(ShelfStrings.Original, SwitchOriginal);
+        _original.IsVisible = false;
+        _box.OriginalAvailabilityChanged += UpdateOriginalControl;
+        var close = Button(ShelfStrings.Close, () => Close());
+        var tools = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, ItemSpacing = 7, LineSpacing = 5,
+            Children = { _flip, _original, Button("−", () => _box.Zoom(1 / 1.15), ShelfStrings.ZoomOut),
+                Button("+", () => _box.Zoom(1.15), ShelfStrings.ZoomIn), close } };
+        var title = new TextBlock { Text = item.Title, TextWrapping = TextWrapping.Wrap, FontSize = 21,
+            FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, MaxLines = 2 };
+        var hint = new TextBlock { Text = ShelfStrings.Controls, TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center, Opacity = .72, FontSize = 12 };
+        var footer = new StackPanel { Spacing = 6, Children = { tools, hint } };
+        var layout = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8, Children = { title, _box, footer } };
+        Grid.SetRow(_box, 1);
+        Grid.SetRow(footer, 2);
+        var dark = owner.ActualThemeVariant == ThemeVariant.Dark;
+        _panel = new Border
+        {
+            Background = new SolidColorBrush(dark ? Color.FromRgb(26, 29, 37) : Color.FromRgb(246, 245, 242)),
+            BorderBrush = new SolidColorBrush(dark ? Color.FromArgb(100, 170, 179, 197) : Color.FromRgb(146, 148, 153)),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(16),
+            Child = layout, RenderTransform = new TransformGroup { Children = { _scale, _translation } },
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        _panel.SetValue(TextBlock.ForegroundProperty, dark ? Brushes.WhiteSmoke : Brushes.Black);
+        Child = _panel;
+        Loaded += (_, _) =>
+        {
+            _box.Focus();
+            if (mode == SceneMotionMode.Off) return;
+            Opacity = .15;
+            ApplyOrigin(mode == SceneMotionMode.Full);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_closing || !_layer.Children.Contains(this)) return;
+                ChangeVisuals(mode == SceneMotionMode.Full ? 280 : 100);
+                Opacity = 1;
+                _translation.X = _translation.Y = 0;
+                _scale.ScaleX = _scale.ScaleY = 1;
+            }, DispatcherPriority.Render);
+        };
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (double.IsFinite(availableSize.Width) && double.IsFinite(availableSize.Height))
+        {
+            _panel.Width = Math.Max(0, Math.Min(960, availableSize.Width - Math.Min(72, availableSize.Width*.12)));
+            _panel.Height = Math.Max(0, Math.Min(850, availableSize.Height - Math.Min(64, availableSize.Height*.14)));
+        }
+        return base.MeasureOverride(availableSize);
+    }
+
+    internal static bool Intercept(TopLevel window, KeyEventArgs e)
+    {
+        if (!OpenWindows.TryGetValue(window, out var inspector)) return false;
+        inspector.HandleKey(e);
+        return true;
+    }
+
+    internal void HandleKey(KeyEventArgs e)
+    {
+        if (e.Key is Key.Tab or Key.Enter or Key.Space)
+            return; // Normal keyboard navigation and focused button activation.
+        e.Handled = true;
+        switch (e.Key)
+        {
+            case Key.Escape: Close(); break;
+            case Key.Left: _box.Rotate(-12, 0); break;
+            case Key.Right: _box.Rotate(12, 0); break;
+            case Key.Up: _box.Rotate(0, 9); break;
+            case Key.Down: _box.Rotate(0, -9); break;
+            case Key.Add or Key.OemPlus: _box.Zoom(1.15); break;
+            case Key.Subtract or Key.OemMinus: _box.Zoom(1 / 1.15); break;
+            case Key.Home: _box.ResetPose(); break;
+        }
+    }
+
+    internal void Close(bool immediately = false)
+    {
+        if (_closing && !immediately) return;
+        _closing = true;
+        ReleasePointer();
+        var mode = SceneMotion.GetMode(this);
+        if (immediately || mode == SceneMotionMode.Off) Remove();
+        else _ = FinishCloseAsync(mode);
+    }
+
+    private async Task FinishCloseAsync(SceneMotionMode mode)
+    {
+        var duration = mode == SceneMotionMode.Full ? 240 : 100;
+        ChangeVisuals(duration);
+        ApplyOrigin(mode == SceneMotionMode.Full);
+        Opacity = 0;
+        await Task.Delay(duration);
+        Remove();
+    }
+
+    private void Remove()
+    {
+        if (!_layer.Children.Remove(this)) return;
+        _layer.SizeChanged -= OnLayerSizeChanged;
+        if (OpenWindows.TryGetValue(_owner, out var current) && ReferenceEquals(current, this))
+            OpenWindows.Remove(_owner);
+        _box.OriginalAvailabilityChanged -= UpdateOriginalControl;
+        _box.Active = false;
+        _box.DataContext = null;
+        _closed();
+    }
+
+    private void OnLayerSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateBounds();
+
+    private void UpdateBounds()
+    {
+        Width = _layer.Bounds.Width;
+        Height = _layer.Bounds.Height;
+    }
+
+    private void ApplyOrigin(bool spatial)
+    {
+        if (!spatial || _origin is not { } from) return;
+        _translation.X = from.X - Bounds.Width / 2;
+        _translation.Y = from.Y - Bounds.Height / 2;
+        _scale.ScaleX = _scale.ScaleY = .28;
+    }
+
+    private void ChangeVisuals(int duration)
+    {
+        var time = TimeSpan.FromMilliseconds(duration);
+        Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = time }];
+        _translation.Transitions = [Transition(TranslateTransform.XProperty), Transition(TranslateTransform.YProperty)];
+        _scale.Transitions = [Transition(ScaleTransform.ScaleXProperty), Transition(ScaleTransform.ScaleYProperty)];
+        DoubleTransition Transition(AvaloniaProperty property) => new() { Property = property, Duration = time, Easing = new CubicEaseOut() };
+    }
+
+    private void StartDrag(object? sender, PointerPressedEventArgs e)
+    {
+        if (_closing || _box.ShowsOriginal || !e.GetCurrentPoint(_box).Properties.IsLeftButtonPressed) return;
+        _pointer = e.Pointer;
+        _lastPosition = e.GetPosition(_box);
+        e.Pointer.Capture(_box);
+        e.Handled = true;
+    }
+
+    private void MoveDrag(object? sender, PointerEventArgs e)
+    {
+        if (!ReferenceEquals(e.Pointer, _pointer)) return;
+        var position = e.GetPosition(_box);
+        var delta = position - _lastPosition;
+        _lastPosition = position;
+        _box.Rotate(delta.X * .52, delta.Y * .52);
+        e.Handled = true;
+    }
+
+    private void ReleasePointer()
+    {
+        var pointer = _pointer;
+        _pointer = null;
+        if (pointer?.Captured == _box) pointer.Capture(null);
+    }
+
+    private void SwitchOriginal()
+    {
+        _box.ShowOriginal(!_box.ShowsOriginal);
+        UpdateOriginalControl();
+    }
+
+    private void UpdateOriginalControl()
+    {
+        _original.IsVisible = _box.HasOriginal;
+        _original.Content = _box.ShowsOriginal ? ShelfStrings.Model : ShelfStrings.Original;
+        _flip.IsEnabled = !_box.ShowsOriginal;
+    }
+
+    private static Button Button(string text, Action action, string? name = null)
+    {
+        var button = new Button { Content = text, Padding = new Thickness(12, 6), MinHeight = 30 };
+        AutomationProperties.SetName(button, name ?? text);
+        button.Click += (_, _) => action();
+        return button;
+    }
+}

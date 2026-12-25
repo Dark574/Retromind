@@ -21,6 +21,7 @@ internal sealed class DesktopContentSession : IDisposable
     private readonly BuildProjection _buildProjection;
     private readonly IErrorService _errorService;
     private readonly Dictionary<string, string> _selectedItemsByNode = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _shelfNodes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _nodesWithClearedSelection = new(StringComparer.Ordinal);
     private CancellationTokenSource? _loadCancellation;
     private TaskCompletionSource<bool>? _loadCompletion;
@@ -108,7 +109,10 @@ internal sealed class DesktopContentSession : IDisposable
                         VideoFallbackEnabled = node.VideoFallbackEnabled,
                         MarqueeFallbackEnabled = node.MarqueeFallbackEnabled
                     };
-                    var media = new MediaAreaViewModel(displayNode, options.ItemWidth, searchText, onlyFavorites, status);
+                    var media = new MediaAreaViewModel(displayNode, options.ItemWidth, searchText, onlyFavorites, status)
+                    {
+                        ShowShelf = _shelfNodes.Contains(node.Id)
+                    };
                     MediaArea = media;
                     media.RequestPlay += OnPlayRequested;
                     media.PropertyChanged += OnMediaPropertyChanged;
@@ -346,6 +350,11 @@ internal sealed class DesktopContentSession : IDisposable
             _searchText = media.SearchText ?? string.Empty;
         else if (e.PropertyName == nameof(MediaAreaViewModel.OnlyFavorites))
             _onlyFavorites = media.OnlyFavorites;
+        else if (e.PropertyName == nameof(MediaAreaViewModel.ShowShelf))
+        {
+            if (media.ShowShelf) _shelfNodes.Add(media.Node.Id);
+            else _shelfNodes.Remove(media.Node.Id);
+        }
 
         MediaPropertyChanged?.Invoke(sender, e);
     }

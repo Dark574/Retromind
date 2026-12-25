@@ -38,6 +38,8 @@ public partial class MediaAreaViewModel : ViewModelBase, IDisposable
     [NotifyCanExecuteChangedFor(nameof(PlayRandomCommand))]
     private bool _isPlayRandomEnabled = true;
 
+    [ObservableProperty] private bool _showShelf;
+
     private double _itemWidth = MediaGridLayoutHelper.DefaultItemWidth;
 
     public double ItemWidth
@@ -460,6 +462,9 @@ public partial class MediaAreaViewModel : ViewModelBase, IDisposable
         PlayRandomCommand.NotifyCanExecuteChanged();
     }
 
+    internal event Action? GridLayoutChanging;
+    internal event Action? GridLayoutChanged;
+
     private void UpdateGridLayout(bool itemsChanged = false)
     {
         // Do not create a temporary one-column layout before the view has a real
@@ -480,6 +485,9 @@ public partial class MediaAreaViewModel : ViewModelBase, IDisposable
             ItemWidth,
             ItemSpacing);
         var columnsChanged = _columnCount != layout.ColumnCount;
+        var preserveAnchor = !itemsChanged && ItemRows.Count > 0 &&
+            (columnsChanged || EffectiveItemWidth != layout.EffectiveItemWidth);
+        if (preserveAnchor) GridLayoutChanging?.Invoke();
         _columnCount = layout.ColumnCount;
         EffectiveItemWidth = layout.EffectiveItemWidth;
 
@@ -487,6 +495,7 @@ public partial class MediaAreaViewModel : ViewModelBase, IDisposable
         // Empty rows also cover the first real viewport after a zero-width layout.
         if (itemsChanged || columnsChanged || (ItemRows.Count == 0 && FilteredItems.Count > 0))
             RebuildRows();
+        if (preserveAnchor) GridLayoutChanged?.Invoke();
     }
 
     private void RebuildRows()

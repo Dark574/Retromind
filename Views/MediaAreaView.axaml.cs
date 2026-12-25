@@ -31,7 +31,9 @@ public partial class MediaAreaView : UserControl
     public MediaAreaView()
     {
         InitializeComponent();
-        
+        Extensions.SceneMotion.SetMode(this, DesktopShelfMotion());
+        DetachedFromVisualTree += (_, _) => CloseShelfInspector(immediately: true);
+
         _mediaList = this.FindControl<ListBox>("MediaList");
         if (_mediaList != null)
         {
@@ -57,6 +59,8 @@ public partial class MediaAreaView : UserControl
     // transfers the double click to the view model
     private void OnItemDoubleTapped(object? sender, TappedEventArgs e)
     {
+        if (e.Source is Control source && (source is Button || source.FindAncestorOfType<Button>() != null))
+            return;
         if (sender is CoverGridTile { AllowsDoubleTap: true, DataContext: MediaItem item } &&
             DataContext is MediaAreaViewModel { IsMultiSelectMode: false } vm &&
             ReferenceEquals(vm.SelectedMediaItem, item) &&
@@ -217,13 +221,22 @@ public partial class MediaAreaView : UserControl
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
+        CloseShelfInspector(immediately: true);
+        ++_layoutToken;
+        _viewportAnchor = null;
         if (_currentViewModel != null)
+        {
             _currentViewModel.RequestScrollIntoView -= OnRequestScrollIntoView;
+            _currentViewModel.GridLayoutChanging -= OnShelfLayoutChanging;
+            _currentViewModel.GridLayoutChanged -= OnShelfLayoutChanged;
+        }
 
         _currentViewModel = DataContext as MediaAreaViewModel;
         if (_currentViewModel is { } vm)
         {
             vm.RequestScrollIntoView += OnRequestScrollIntoView;
+            vm.GridLayoutChanging += OnShelfLayoutChanging;
+            vm.GridLayoutChanged += OnShelfLayoutChanged;
             _mediaList ??= this.FindControl<ListBox>("MediaList");
             if (_mediaList is { Bounds.Width: > 0 })
             {
@@ -310,6 +323,13 @@ public partial class MediaAreaView : UserControl
             if (vm.SelectedMediaItem != null)
                 vm.MultiSelection.Toggle(vm.SelectedMediaItem);
 
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None && vm.SelectedMediaItem is { } selected &&
+            OpenInspector(selected))
+        {
             e.Handled = true;
             return;
         }
