@@ -59,7 +59,7 @@ internal sealed record ProviderArchiveCapture(MetadataArchiveBackupInfo Info, by
 
 
 
-internal enum ProviderRestoreState { Identical, Recoverable, MissingFile, Conflict, Protected }
+internal enum ProviderRestoreState { Identical, Recoverable, MissingFile, Conflict, Protected, AssignmentConflict }
 internal sealed record ProviderRestoreEntry(Guid Id, string Path, ProviderRestoreState State);
 internal sealed record ProviderArchiveReview(MetadataArchiveBackupStatus Target, FileStamp? ManifestStamp,
     IReadOnlyList<ProviderRestoreEntry> Entries, FileStamp? MarkerStamp = null, bool RebuildManifest = false)

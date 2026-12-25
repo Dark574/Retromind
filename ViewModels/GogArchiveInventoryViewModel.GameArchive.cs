@@ -608,7 +608,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var variants = filter.Variants;
         var packages = group.GroupBy(package => ItchArchiveVariant.From(package.Entry))
             .Where(variant => (variants.Cleanup != "Multiple" || variant.Count() > 1) &&
-                (variants.Platform == null || variant.First().Platform == variants.Platform) &&
+                (variants.Platform == null || string.Equals(variant.First().PlatformKey, variants.Platform, StringComparison.OrdinalIgnoreCase)) &&
                 (variants.Status == null || variant.First().Update.Status.ToString() == variants.Status ||
                     variants.Status == nameof(GogArchiveUpdateStatus.MetadataError) && variant.First().Update.Failure != null) &&
                 (filter.Local == null || ItchLocalState(variant, filter.Connected).ToString() == filter.Local))

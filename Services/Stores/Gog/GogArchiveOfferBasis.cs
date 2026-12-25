@@ -16,13 +16,13 @@ internal sealed class GogArchiveOfferBasis(GogArchiveOverview overview)
         foreach (var row in rows.Where(row => _assignments.ContainsKey(row.ProductId)))
         {
             var receipts = Relevant(row.ProductId, row.Platform, row.Language, row.MatchingGeneration).ToArray();
-            var offer = row.ObservedOffer ?? row.Plan?.Offer;
-            var successful = row.ObservedOffer != null || row.Plan != null;
+            // Restricted plans authorize a download, but carry no provider observation.
+            var offer = row.ObservedOffer;
             var checkedAt = row.CheckedAt ?? at;
-            yield return new(row.ProductId, row.Platform, row.Language, offer?.GroupId, row.CurrentVersion,
+            yield return new(row.ProductId, row.Platform, row.Language, offer?.GroupId ?? row.Plan?.Offer.GroupId, row.CurrentVersion,
                 offer == null ? null : Revision(row.ProductId, offer), Key(row.ProductId, receipts),
                 receipts.Select(receipt => receipt.GenerationId).ToArray(), row.MatchingGeneration,
-                row.Status, checkedAt, successful ? checkedAt : null, Offer: offer, Problem: row.Problem);
+                row.Status, checkedAt, offer != null ? checkedAt : null, Offer: offer, Problem: row.Problem);
         }
     }
 

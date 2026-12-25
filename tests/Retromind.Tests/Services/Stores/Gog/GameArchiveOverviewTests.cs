@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.LocalArchive;
 using Retromind.Services.Stores.Gog;
@@ -33,7 +34,8 @@ public sealed partial class GogArchiveCleanupTests
             () => Task.FromResult<string?>(null), _ => Task.FromResult(false), fixture.Store, itchArchiveStore: store,
             itchArchiveAction: (_, entry) => { if (entry != null) actions.Add(entry.Receipt.Generation); return Task.CompletedTask; });
         vm.ConfigureLocalArchive(() => local, (_, _) => Task.FromResult<LocalArchiveEditResult?>(null), null, _ => Task.CompletedTask);
-        await vm.ReloadGameArchive.ExecuteAsync(null);
+        AvaloniaTestDispatcher.EnsureStarted();
+        await UiThreadHelper.InvokeAsync(() => vm.ReloadGameArchive.ExecuteAsync(null));
         var original = vm.GameArchiveRows.ToDictionary(row => row.Key);
         Assert.Equal(4, original.Count);
         var selected = original[new(GameArchiveSource.Itch, "11")];

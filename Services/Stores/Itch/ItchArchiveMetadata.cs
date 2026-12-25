@@ -120,8 +120,7 @@ internal sealed record ItchArchiveReceipt(Guid Generation, long? GameId, string 
         ItchPlatform.IsSupported(Platform) && Title != null && ItchArchiveMetadata.Label(Title) == Title &&
         Format != ItchArchiveFormat.Unknown && Enum.IsDefined(Format) && Enum.IsDefined(Origin) &&
         (InPlace ? !ReadablePath && Origin == ItchArchiveOrigin.Manual && ItchArchiveMetadata.IsAdoptablePath(PackagePath) :
-            ReadablePath ? ItchArchiveMetadata.IsReadablePackagePath(PackagePath, Platform, Format) :
-            PackagePath == ItchArchiveMetadata.PackagePath(Title, ProductKey, Generation, Format)) &&
+            ReadablePath && ItchArchiveMetadata.IsReadablePackagePath(PackagePath, Platform, Format)) &&
         Length is > 0 and <= ItchPackageTransfer.MaxPackageBytes && ItchPackageTransfer.IsValidHash(Sha256) &&
         Evidence?.IsValid(Length) == true && ArchivedAt != default &&
         (Origin != ItchArchiveOrigin.Manual || Evidence.Validator == null) &&
@@ -194,30 +193,17 @@ internal static class ItchArchiveMetadata
             return false;
         var parts = path.Split('/');
         return parts.All(part => part.Length > 0 && !part.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase) &&
-            !part.StartsWith(".pending-", StringComparison.OrdinalIgnoreCase)) &&
-            !(parts.Length >= 3 && parts[0].Equals("Games", StringComparison.OrdinalIgnoreCase) &&
-              Guid.TryParseExact(parts[2], "N", out _));
+            !part.StartsWith(".pending-", StringComparison.OrdinalIgnoreCase));
     }
-
-    internal static string FolderName(string title, long gameId) => FolderName(title, gameId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-
-    internal static string FolderName(string title, string product) =>
-        ItchDownloadPlan.SanitizeInstallName(title, product) + $"-{product}";
-
-    internal static string PackagePath(string title, long gameId, Guid generation, ItchArchiveFormat format) =>
-        PackagePath(title, gameId.ToString(System.Globalization.CultureInfo.InvariantCulture), generation, format);
-
-    internal static string PackagePath(string title, string product, Guid generation, ItchArchiveFormat format) =>
-        $"Games/{FolderName(title, product)}/{generation:N}/{FileName(format)}";
 
     internal static bool IsReadablePackagePath(string? path, string platform, ItchArchiveFormat format)
     {
         if (!IsAdoptablePath(path)) return false;
         var parts = path!.Split('/');
-        return parts.Length == 5 && parts[0] == "Games" && parts[2] == ItchPlatform.Folder(platform) &&
-            parts.Skip(1).All(part => part == ItchDownloadPlan.SanitizeInstallName(part, "Package", 240)) &&
-            !parts[4].Equals("receipt.json", StringComparison.OrdinalIgnoreCase) &&
-            PackageSuffix(parts[4], format) != null;
+        return parts.Length == 4 && parts[1] == ItchPlatform.Folder(platform) &&
+            parts.All(part => part == ItchDownloadPlan.SanitizeInstallName(part, "Package", 240)) &&
+            !parts[3].Equals("receipt.json", StringComparison.OrdinalIgnoreCase) &&
+            PackageSuffix(parts[3], format) != null;
     }
 
     internal static string? PackageSuffix(string name, ItchArchiveFormat format)

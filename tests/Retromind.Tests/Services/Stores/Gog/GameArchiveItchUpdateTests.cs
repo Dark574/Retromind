@@ -13,6 +13,34 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveCleanupTests
 {
     [Fact]
+    public async Task F28K11_BrowserFilterUsesThePlatformKeyForMixedAndHtmlOnlyProducts()
+    {
+        using var fixture = new Fixture();
+        using var gog = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
+        var (store, settings, _) = SetUpItch(fixture);
+        var target = store.Current(settings);
+        await F24Publish(fixture.Root, store, settings, target, "mixed-linux", "Linux", 90, 5);
+        await F24Publish(fixture.Root, store, settings, target, "mixed-browser", "Browser", 90, 5, platform: "html", upload: 19);
+        await F24Publish(fixture.Root, store, settings, target, "browser", "Browser", 90, 5, platform: "html", product: "3");
+        using var model = new GogArchiveInventoryViewModel(gog.Inventory, () => settings,
+            () => Task.FromResult<string?>(null), _ => Task.FromResult(false), fixture.Store, itchArchiveStore: store);
+        await model.RefreshItchArchiveAsync();
+        model.PlatformFilter = model.OverviewPlatformOptions.Single(option => option.Key == "html");
+        Assert.Equal(2, model.GameArchiveRows.Count);
+        Assert.All(model.GameArchiveRows, row =>
+        {
+            var package = Assert.Single(row.Packages);
+            Assert.Equal("html", package.PlatformKey);
+            Assert.Equal(ItchPlatform.Label("html"), package.Platform);
+            Assert.Equal(package.Platform, row.Platform);
+        });
+        model.PlatformFilter = model.OverviewPlatformOptions.Single(option => option.Key == "Linux");
+        Assert.Equal("2", Assert.Single(model.GameArchiveRows).Key.Id);
+        model.PlatformFilter = model.OverviewPlatformOptions.Single(option => option.Key == "Windows");
+        Assert.Empty(model.GameArchiveRows);
+    }
+
+    [Fact]
     public async Task F24_ArchiveFiltersUseMatchingItchVariantsAndPublicationUpdatesSelectionAndCounters()
     {
         using var fixture = new Fixture();

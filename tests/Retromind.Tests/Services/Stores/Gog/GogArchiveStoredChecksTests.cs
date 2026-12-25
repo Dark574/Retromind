@@ -285,8 +285,8 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         {
             await offline.LoadAssignments.ExecuteAsync(null);
             var variants = Assert.Single(offline.OverviewProducts).Variants;
-            Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(variants, row => row.Platform == GogInstallPlatform.Linux).Status);
-            Assert.Equal(GogArchiveUpdateStatus.Unchecked, Assert.Single(variants, row => row.Platform == GogInstallPlatform.Windows).Status);
+            Assert.Equal(2, variants.Count);
+            Assert.All(variants, row => Assert.Equal(GogArchiveUpdateStatus.Unchecked, row.Status));
         }
         await api.SignInAsync("other");
         using var other = Inventory(root, api, setup);

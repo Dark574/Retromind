@@ -90,7 +90,6 @@ internal sealed partial class LocalArchiveStore
             throw new LocalArchiveException(LocalArchiveFailure.ChangedFile);
         var target = edit.Destination;
         var title = edit.Title;
-        var removeEmptySource = false;
         if (edit.MainChoice is { } choice)
         {
             var resolved = LocalArchiveMainChoice.Resolve(metadata.Manifest, edit.GameLink,
@@ -98,7 +97,6 @@ internal sealed partial class LocalArchiveStore
             if (edit.Type != LocalArchivePackageType.MainGame || resolved.Conflict || resolved != choice.Preview)
                 throw new LocalArchiveException(LocalArchiveFailure.AssignmentChanged);
             target = resolved.Group;
-            removeEmptySource = resolved.RemoveSource;
         }
         // The initial import and subsequent assignment use the same explicit local product identity.
         if (edit.Type != LocalArchivePackageType.MainGame && edit.GameLink?.Key.Kind == LocalArchiveGameKind.Local &&
@@ -118,13 +116,17 @@ internal sealed partial class LocalArchiveStore
             ? metadata.Index.Products.GetValueOrDefault(id) ?? throw new LocalArchiveException(LocalArchiveFailure.UnknownProduct)
             : new LocalArchiveProduct(Guid.NewGuid(), title, []);
         var updated = package with { Name = edit.Name, Type = edit.Type, Version = edit.Version, Language = edit.Language };
-        var changesRegistration = destination.Id != product.Id || updated != package;
+        var moving = destination.Id != product.Id;
+        var changesMainReference = moving || package.Type == LocalArchivePackageType.MainGame && updated.Type != package.Type;
+        var changesRegistration = moving || updated != package;
         updated = updated with { GameLink = edit.GameLink, OriginHint = edit.OriginHint };
         var changesMetadata = changesRegistration || updated != package || title != product.Title;
-        var assignmentChanged = edit.MainChoice != null && changesMetadata;
+        var assignmentChanged = changesMainReference || edit.MainChoice != null && changesMetadata;
+        if (changesMainReference && !LocalArchiveMainChoice.CanLeaveGroup(metadata.Manifest, product, package.Id))
+            throw new LocalArchiveException(LocalArchiveFailure.AssignmentReferenced);
         if ((changesRegistration || assignmentChanged) && packageInUse(edit.Key))
             throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
-        if (assignmentChanged && destination.Id != product.Id && edit.LibraryReference?.Invoke(edit.Key) == true)
+        if (changesMainReference && edit.LibraryReference?.Invoke(edit.Key) == true)
             throw new LocalArchiveException(LocalArchiveFailure.AssignmentReferenced);
         using var reservation = assignmentChanged ? edit.ReserveAssignment?.Invoke(edit.Key) : null;
         if (assignmentChanged && edit.ReserveAssignment != null && reservation == null)
@@ -146,7 +148,9 @@ internal sealed partial class LocalArchiveStore
             var request = new LocalArchiveImport(new(entry, package.Platform, [], false, ZipEntry: package.ZipEntry), chosen, product.Id, title,
                 updated.Type, updated.Name, updated.Version, updated.Language, edit.ConfirmedParts);
             ValidateImport(request);
-            if (package.ZipEntry != null) ValidateZip(request, Path.Combine(volume.Path, package.Entry), ct, validateContent: false);
+            if (package.ZipEntry != null)
+                ValidateZip(request, Path.Combine(volume.Path, package.Entry), ct, validateContent: false,
+                    previousCompanions: ZipCompanionPaths(package.Entry, package.Companions));
             var detected = package.ZipEntry != null ? (Array.Empty<LocalArchivePartCandidate>(), false) : FindCompanions(volume, entry, package.Platform, ct);
             verified = chosen.Prepend(entry).ToArray();
             var members = verified.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
@@ -176,10 +180,7 @@ internal sealed partial class LocalArchiveStore
                 };
             return current.Id == destination.Id ? current with { Packages = [..current.Packages, updated] } : current;
         }).ToArray();
-        // A standalone add-on merged through a local game link has no remaining active product.
-        // Keep the existing identity-retention contract for explicit product moves.
-        if (removeEmptySource || destination.Id != product.Id && package.Type != LocalArchivePackageType.MainGame &&
-            edit.GameLink?.Key.Kind == LocalArchiveGameKind.Local && product.Packages.Length == 1)
+        if (moving && product.Packages.Length == 1)
             products = products.Where(current => current.Id != product.Id).ToArray();
         if (target == null)
         {
@@ -195,7 +196,7 @@ internal sealed partial class LocalArchiveStore
             _beforeManifestPublish?.Invoke();
             if ((changesRegistration || assignmentChanged || verified != null) && packageInUse(edit.Key))
                 throw new LocalArchiveException(LocalArchiveFailure.ActiveInstallation);
-            if (assignmentChanged && destination.Id != product.Id && edit.LibraryReference?.Invoke(edit.Key) == true)
+            if (changesMainReference && edit.LibraryReference?.Invoke(edit.Key) == true)
                 throw new LocalArchiveException(LocalArchiveFailure.AssignmentReferenced);
             if (verified != null) VerifyFiles(volume, verified, ct);
         }, index);
@@ -367,7 +368,7 @@ internal sealed partial class LocalArchiveStore
             metadata.Verify();
             if (package.ZipEntry != null)
             {
-                var companions = ZipCompanionPaths(package.Entry, files.Skip(1));
+                var companions = ZipCompanionPaths(package.Entry, files.Skip(1).Select(part => part.Path));
                 zipWork = LocalArchiveZipWork.Extract(_profile, operation ?? Guid.NewGuid(), source, package.ZipEntry, ct,
                     files.Skip(1).Zip(companions, (file, relative) => (Path.Combine(volume.Path, file.Path), relative, file.Stamp)).ToArray());
                 source = zipWork.Source;

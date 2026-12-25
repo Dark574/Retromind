@@ -199,7 +199,10 @@ public sealed class ItchUninstallTests
             ["game.sh"] = "#!/bin/sh\necho reinstalled\n",
             ["settings.ini"] = original
         });
-        job = job with { Itch = job.Itch! with { Replacement = job.Itch.Replacement! with { RetainedFiles = true } } };
+        var retained = job.Itch! with { Replacement = job.Itch.Replacement! with { RetainedFiles = true } };
+        job = job with { Kind = retained.JobKind, Itch = retained };
+        Assert.Equal(DownloadKind.Update, job.Kind);
+        Assert.True(DownloadQueueStore.IsValid(job));
         var install = new ItchInstallation(root.RootPath, job);
         var parent = install.Target();
         var work = await install.OpenWorkAsync(parent, default);

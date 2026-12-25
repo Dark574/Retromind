@@ -152,8 +152,8 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         {
             if (_chooseGame == null || Busy) return;
             RefreshGameChoices();
-            var localGames = Products.Where(product => product.Id.HasValue)
-                .Select(product => product.Id!.Value.ToString("N")).ToHashSet(StringComparer.Ordinal);
+            var localGames = (_productManifest?.Products ?? []).Where(IsIndependentGroup)
+                .Select(product => product.Id.ToString("N")).ToHashSet(StringComparer.Ordinal);
             var choices = _games.Values.Where(choice => IsMainGame ? choice.Link.Key.Kind == LocalArchiveGameKind.Library :
                 choice.Link.Key.Kind != LocalArchiveGameKind.Local || localGames.Contains(choice.Link.Key.Id) ||
                 choice.Link.Key == GameLink?.Key).ToArray();
@@ -165,7 +165,8 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         {
             _mainChoiceChanged = _newIndependentGame = true;
             _mainGameLink = null;
-            Product = _newProduct;
+            _productChosen = false;
+            UpdateProductChoices(null);
             GameLinkChanged();
         }, () => !Busy && _canRead && IsMainGame);
         Import = new AsyncRelayCommand(ImportAsync, CanImport);
@@ -227,7 +228,7 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
             if (!IsMainGame || _mainChoice?.Preview is not { } target) return null;
             if (target.Conflict) return Get("AssignmentChanged");
             if (target.Group is not { } group) return Get("NewMainGamePreview");
-            var title = Products.FirstOrDefault(choice => choice.Id == group)?.Title ?? MainTitle;
+            var title = _productManifest?.Products.FirstOrDefault(entry => entry.Id == group)?.Title ?? MainTitle;
             var text = string.Format(Get("MainGameTarget"), title);
             return target.RemoveSource ? text + "\n" + Get("MainGameRemoveEmpty") : text;
         }
@@ -265,7 +266,7 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     public string ArchivePath => _store.ArchiveFolder;
     public string OpenLabel => Get("OpenFolder");
     public string RefreshLabel => Get("Refresh");
-    public string ProductLabel => Get("Product");
+    public string ProductLabel => Get(_mainGameLink == null ? "Product" : "ArchiveGroup");
     public string TitleLabel => Get("GameTitle");
     public string TypeLabel => Get("PackageType");
     public string NameLabel => Get("Name");
@@ -487,26 +488,45 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
     {
         _productManifest = manifest;
         RefreshGameChoices();
-        var ordered = (manifest?.Products ?? []).Where(product => product.Packages.Any(package => package.Type == LocalArchivePackageType.MainGame))
+        UpdateProductChoices(selected);
+    }
+
+    private static bool IsIndependentGroup(LocalArchiveProduct product) =>
+        product.Packages.Any(package => package.Type == LocalArchivePackageType.MainGame && package.GameLink?.IsValid != true);
+
+    private void UpdateProductChoices(Guid? selected)
+    {
+        var link = _mainGameLink is { IsValid: true } valid ? valid.Key : (LocalArchiveGameKey?)null;
+        var libraryGroup = link is { } key ? _games.GetValueOrDefault(key)?.LocalProduct : null;
+        var eligible = (_productManifest?.Products ?? []).Where(product => link is { } target
+            ? (LocalArchiveMainChoice.HasMainLink(product, target) || product.Id == libraryGroup) &&
+                LocalArchiveMainChoice.CanLinkMain(product, target, _edit?.Key.Package)
+            : IsIndependentGroup(product)).ToArray();
+        var ordered = eligible
             .OrderBy(product => product.Title, StringComparer.CurrentCultureIgnoreCase)
             .GroupBy(product => product.Title, StringComparer.CurrentCultureIgnoreCase)
             .SelectMany(group => group.Select((product, index) => new ProductChoice(product.Id,
                 group.Count() > 1 ? product.Title + " · " +
                     (product.Packages.FirstOrDefault(package => package.Type == LocalArchivePackageType.MainGame)?.Entry ?? Get("NoPackages") + " " + (index + 1)) : product.Title,
                 product.Title)));
-        Products = [_newProduct, .. ordered];
-        var choice = Products.FirstOrDefault(entry => entry.Id == selected) ?? _newProduct;
-        if (Product == choice)
+        var choices = link == null ? [_newProduct, .. ordered] : ordered.ToArray();
+        var choice = choices.FirstOrDefault(entry => entry.Id == selected);
+        if (choice == null && selected.HasValue && _edit?.Key.Product == selected &&
+            _productManifest?.Products.FirstOrDefault(entry => entry.Id == selected) is { } source)
+            choice = new ProductChoice(source.Id, source.Title, source.Title);
+        choice ??= link != null && choices.Length == 1 ? choices[0] : _newProduct;
+        _choosingProduct = true;
+        try
         {
-            OnPropertyChanged(nameof(Product));
-            RefreshMainChoice();
+            Products = choices;
+            if (Product == choice)
+                OnPropertyChanged(nameof(Product));
+            else
+                Product = choice;
         }
-        else
-        {
-            _choosingProduct = true;
-            Product = choice;
-            _choosingProduct = false;
-        }
+        finally { _choosingProduct = false; }
+        OnPropertyChanged(nameof(ProductLabel));
+        RefreshMainChoice();
     }
 
     private void RefreshGameChoices()
@@ -523,11 +543,8 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
             _mainGameLink = link;
             _mainChoiceChanged = true;
             _newIndependentGame = false;
-            if (link == null && _edit is { } edit && Products.FirstOrDefault(product => product.Id == edit.Key.Product) is { } current)
-            {
-                Product = current;
-                _productChosen = false;
-            }
+            _productChosen = false;
+            UpdateProductChoices(link == null ? _edit?.Key.Product : Product?.Id);
         }
         else
         {
@@ -711,6 +728,7 @@ public sealed partial class LocalArchiveImportViewModel : ViewModelBase
         ClearSelection();
         _mainGameLink = _gameLink = null;
         _mainChoiceChanged = _newIndependentGame = _productChosen = false;
+        UpdateProductChoices(null);
         _linkChosen = false;
         _suggestedTitle = _suggestedName = _suggestedVersion = _suggestedTarget = null;
         Title = PackageName = Version = Language = OriginHint = TargetFolder = null;

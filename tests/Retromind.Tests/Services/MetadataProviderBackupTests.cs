@@ -627,32 +627,83 @@ public sealed class MetadataProviderBackupTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(4)]
-    [InlineData(5)]
-    public async Task F27_HistoricalItchManifestKeepsOriginalPackagePathAndGeneration(int version)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F28K13_SelectiveLocalRestoreUsesTheLiveGroupAssignment(bool matching)
     {
         using var root = new TemporaryDirectory();
-        var (store,settings,target)=ItchArchiveStoreTests.Configure(root);
-        var published=await Publish(root,store,settings,target,10,1,"historical");
-        var receipt=published.Receipt with { ReadablePath=false,
-            PackagePath=ItchArchiveMetadata.PackagePath(published.Receipt.Title,published.Receipt.ProductKey,published.Receipt.Generation,published.Receipt.Format) };
-        var path=root.GetPath("archive",receipt.PackagePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.Move(root.GetPath("archive",published.Receipt.PackagePath),path);
-        File.Delete(Path.Combine(published.Directory.Path,"receipt.json"));
-        File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!,"receipt.json"),JsonSerializer.Serialize(receipt));
-        var manifest=root.GetPath("archive",ItchArchiveStore.ManifestName);
-        File.WriteAllText(manifest,JsonSerializer.Serialize(new ItchArchiveManifest(version,target.Id,[receipt])));
-        var service=new MetadataBackupService(root.RootPath);
-        var backup=await service.CreateBackupAsync(Content(settings),MetadataBackupReason.Manual);
-        Assert.Equal(MetadataArchiveBackupStatus.Complete,backup.ItchArchive.Status);
-        File.Delete(manifest);
-        var reviewed=Assert.IsType<PreparedProviderRestore>(await service.PreviewProviderRestoreAsync(backup.FilePath,settings,true));
+        var (store, first) = await AddLocal(root);
+        var x = LocalArchiveGameLink.TryCreate(LocalArchiveGameKind.Library, null, "library-x")!;
+        var y = LocalArchiveGameLink.TryCreate(LocalArchiveGameKind.Library, null, "library-y")!;
+        var secondFile = root.CreateFile("Spielearchiv/Lokal/Close Combat I/second.run", "#!/bin/sh\nexit 0\n");
+        var second = await store.ImportAsync(new(await store.InspectAsync(secondFile), [], first.Product, "Two versions",
+            LocalArchivePackageType.MainGame, "Second", "2.0", "en", true, x));
+        var (_, independent) = await AddLocal(root, "Independent", "Spielearchiv/Lokal/Independent/setup.run");
+        var current = (await store.CatalogAsync())!;
+        var group = current.Index.Products[first.Product];
+        var package = group.Packages.Single(entry => entry.Id == first.Package);
+        await store.EditAsync(new(new(current.Manifest.Archive, group.Id, package.Id), group, package,
+            group.Id, group.Title, package.Name, package.Type, package.Version, package.Language) { GameLink = x }, _ => false);
+        var service = new MetadataBackupService(root.RootPath);
+        var backup = await service.CreateBackupAsync(Content(new()), MetadataBackupReason.Manual);
+        var manifest = (await store.BrowseAsync())!;
+        var live = manifest with { Products = manifest.Products.Where(product => product.Id != independent.Product).Select(product =>
+            product.Id != group.Id ? product : product with { Packages = product.Packages.Where(entry => entry.Id != second.Package)
+                .Select(entry => entry with { GameLink = matching ? x : y }).ToArray() }).ToArray() };
+        var referenced = live.Products.SelectMany(product => product.Packages.Select(entry => entry.Entry)).ToHashSet();
+        live = live with { Files = live.Files.Where(file => referenced.Contains(file.Path)).ToArray() };
+        var path = Path.Combine(store.ArchiveFolder, LocalArchiveManifest.MetadataDirectory, LocalArchiveStore.ManifestName);
+        File.WriteAllText(path, JsonSerializer.Serialize(live, LocalArchiveManifest.Json));
+        var preview = Assert.IsType<PreparedProviderRestore>(await service.PreviewProviderRestoreAsync(backup.FilePath, new(), false));
+        Assert.Equal(matching ? ProviderRestoreState.Recoverable : ProviderRestoreState.AssignmentConflict,
+            preview.Review.Entries.Single(entry => entry.Id == second.Package).State);
+        Assert.Equal(matching ? 2 : 1, await service.RestoreProviderMetadataAsync(preview, new(), false));
+        var reopened = (await new LocalArchiveStore(root.RootPath).CatalogAsync())!;
+        Assert.Equal(matching ? x : y, reopened.Index.Products[first.Product].Packages.Single(entry => entry.Id == first.Package).GameLink);
+        Assert.Equal(matching, reopened.Index.Products[first.Product].Packages.Any(entry => entry.Id == second.Package));
+        Assert.True(File.Exists(secondFile));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F28K14_OldItchLayoutDoesNotDisableIndependentBackupSections(bool readable)
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = ItchArchiveStoreTests.Configure(root);
+        var published = await Publish(root, store, settings, target, 10, 1, "historical");
+        var (local, added) = await AddLocal(root);
+        var service = new MetadataBackupService(root.RootPath);
+        var backup = await service.CreateBackupAsync(Content(settings), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.ItchArchive.Status);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.LocalArchive.Status);
+        using (var zip = ZipFile.Open(backup.FilePath, ZipArchiveMode.Update))
+        {
+            var section = JsonNode.Parse(Read(zip, MetadataBackupService.ItchSectionName))!.AsObject();
+            var receipt = section["Manifest"]!["Packages"]![0]!.AsObject();
+            receipt["PackagePath"] = readable ? "Games/" + published.Receipt.PackagePath :
+                $"Games/Historical-10/{published.Receipt.Generation:N}/package.zip";
+            receipt["ReadablePath"] = readable;
+            var payload = section.ToJsonString();
+            Replace(zip, MetadataBackupService.ItchSectionName, payload);
+            var outer = JsonNode.Parse(Read(zip, "backup-manifest.json"))!.AsObject();
+            outer["itchSha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(payload)));
+            Replace(zip, "backup-manifest.json", outer.ToJsonString());
+        }
+
+        var listed = Assert.Single(await service.GetBackupsAsync());
+        Assert.True(listed.IsValid);
+        Assert.Equal(MetadataArchiveBackupStatus.Legacy, listed.ItchArchive.Status);
+        Assert.Equal(MetadataArchiveBackupStatus.Complete, listed.LocalArchive.Status);
+        Assert.Null(await service.PreviewProviderRestoreAsync(backup.FilePath, settings, true));
+        Assert.NotNull(await service.ReadBackupAsync(backup.FilePath));
+        var localManifest = Path.Combine(local.ArchiveFolder, LocalArchiveManifest.MetadataDirectory, LocalArchiveStore.ManifestName);
+        File.Delete(localManifest);
+        var reviewed = Assert.IsType<PreparedProviderRestore>(await service.PreviewProviderRestoreAsync(backup.FilePath, settings, false));
         Assert.True(reviewed.Review.CanApply);
-        Assert.Equal(1,await service.RestoreProviderMetadataAsync(reviewed,settings,true));
-        Assert.Equal(receipt,Assert.Single(store.Browse(settings).Packages));Assert.True(File.Exists(path));
+        Assert.Equal(1, await service.RestoreProviderMetadataAsync(reviewed, settings, false));
+        Assert.Equal(added.Package, Assert.Single(Assert.Single((await local.BrowseAsync())!.Products).Packages).Id);
+        Assert.Single(store.Browse(settings).Packages);
     }
 
     [Fact]

@@ -153,7 +153,7 @@ GOG downloads a separate installer. When Install becomes available, the package 
 
 To turn it off, clear Enable Download Manager under Settings → Download Manager and save. You can still open Download Manager from the title bar while jobs are outstanding.
 
-Use Open on itch.io for browser projects without a package. For a downloadable browser game, select HTML5 (Browser). If you download the game manually, select the downloaded file. Retromind installs the whole package. If several launch files fit, choose the page by its relative path. Select Play to open the installed page in your default browser. Games that need a web server cannot start this way. Some games save in the browser. Use the same browser and installation folder when possible. Retromind does not transfer those saves.</value></data>
+Use Open on itch.io for browser projects without a package. For a downloadable browser game, select HTML5 (Browser). If you download the game manually, select the downloaded file. Retromind installs the whole package. If several launch files fit, choose the page by its relative path. Select Play to open the installed page in your default browser. Games that need a web server cannot start this way. Some games save in the browser. Use the same browser and installation folder when possible. Retromind does not transfer those saves. To use a new local file, choose Update or reinstall, then Install local package. You can do this with the archive disabled or disconnected.</value></data>
     <data name="Help.Workflow.Archive.Title" xml:space="preserve"><value>Game archive</value></data>
     <data name="Help.Workflow.Archive.Description" xml:space="preserve"><value>Keep installers and use them again offline.</value></data>
     <data name="Help.Workflow.Archive.Details" xml:space="preserve"><value>In Settings → Download Manager, turn on Enable game archive. Open the Game archive tab, choose a folder, select Confirm archive target, and save. Open Game archive from the title bar.
@@ -168,11 +168,11 @@ A relative archive path stays based on the Retromind data folder in a portable s
     <data name="Help.Workflow.Archive.Import.Title" xml:space="preserve"><value>How do I add games I already have?</value></data>
     <data name="Help.Workflow.Archive.Import.Details" xml:space="preserve"><value>Copy GOG installers into GOG. Choose Add… → Import existing GOG installers, match the folders to games, and review the verification option. It checks the files against GOG. After a successful import they stay where you put them in the archive.
 
-For packages you download manually, put them in itch.io, choose Import existing itch.io packages, and confirm the suggested or manual details. Packages already in the archive can stay in place. If you copy an external package into the archive, the original stays where it was.
+For packages you download manually, put them in itch.io, choose Import existing itch.io packages, and confirm the suggested or manual details. Packages already in the archive can stay in place. If you copy an external package into the archive, the original stays where it was. Retromind stores managed packages under itch.io/game/platform/version.
 
 Downloaded a game as a ZIP? Copy it to Lokal and choose Add… → Add local installer… Select the ZIP itself. If it has several possible launch files, choose the one that starts the installer. For a multipart setup, include the matching BIN files. Use Edit… to add or remove companion files later. Removing a companion from the package keeps the file on disk. A transfer you explicitly approve from another archive can move files. Review the selection before saving.
 
-For a main game, choose Link to an existing game… to link it to a library entry, or Create a new local game for a separate archive entry. Choose an archive group to add another version to it. Use Edit… to change or remove the link. Linking leaves your library entry as it is and does not install the game.</value></data>
+For a main game, choose Link to an existing game… to link it to a library entry, or Create a new local game for a separate archive entry. An installer linked to a library game stays in the archive. Choose an installer group only when several groups fit. Use Edit… to change or remove the link. Linking leaves your library entry as it is and does not install the game.</value></data>
     <data name="Help.Workflow.Archive.Addons.Title" xml:space="preserve"><value>How do I organize add-ons and patches?</value></data>
     <data name="Help.Workflow.Archive.Addons.Details" xml:space="preserve"><value>DLC means downloadable add-on content. You can register a local DLC or patch as its own package before you have the main game. Later, use Edit… to link it to the main game. When you install the main package, choose any available add-ons and set their order. The main game goes first. If an add-on fails, check the job before trying it again.
 
@@ -4169,6 +4169,8 @@ Existing original installer deletion approvals in this archive will be revoked. 
     <data name="Itch.Install.ChoosePackage" xml:space="preserve"><value>Select an itch.io package</value></data>
     <data name="Itch.Install.Enqueue" xml:space="preserve"><value>Queue installation</value></data>
     <data name="Itch.Install.QueueUnavailable" xml:space="preserve"><value>The installation could not be queued. Check the Download Manager for an existing order.</value></data>
+    <data name="Itch.Replace.SourceInvalid" xml:space="preserve"><value>Choose a package that matches this installation.</value></data>
+    <data name="Itch.Archive.UseLocal" xml:space="preserve"><value>Choose a local package file instead?</value></data>
     <data name="Itch.Install.Demo" xml:space="preserve"><value>Demo</value></data>
     <data name="Itch.Install.Extra" xml:space="preserve"><value>Extra file</value></data>
     <data name="Itch.Install.ExternalHost" xml:space="preserve"><value>External download via {0}</value></data>
@@ -5197,6 +5199,8 @@ Destination
   <data name="LocalArchive.LinkUnavailable" xml:space="preserve"><value>Game currently unavailable or removed</value></data>
   <data name="LocalArchive.LinkNone" xml:space="preserve"><value>No associated game</value></data>
   <data name="LocalArchive.LinkExistingGame" xml:space="preserve"><value>Link to an existing game…</value></data>
+  <data name="LocalArchive.ArchiveGroup" xml:space="preserve"><value>Archive installer group</value></data>
+  <data name="MetadataBackup.ProviderRestore.AssignmentConflict" xml:space="preserve"><value>The installer group is linked to a different library game.</value></data>
   <data name="LocalArchive.NewMainGame" xml:space="preserve"><value>Create a new local game</value></data>
   <data name="LocalArchive.NewMainGamePreview" xml:space="preserve"><value>This package gets its own group in the game archive.</value></data>
   <data name="LocalArchive.MainGameTarget" xml:space="preserve"><value>Archive group for this package · {0}</value></data>
@@ -6006,6 +6010,9 @@ The files and existing assignments remain in place.</value>
   </data>
   <data name="Itch.Install.ManualDownloadInstructions" xml:space="preserve">
     <value>No direct download is available for this game. Download it on itch.io and select the downloaded package.</value>
+  </data>
+  <data name="Itch.Install.ManualLocalInstructions" xml:space="preserve">
+    <value>Select a local game package and check its platform and installation folder.</value>
   </data>
   <data name="Itch.Install.SelectDownloadedPackage" xml:space="preserve">
     <value>Select downloaded package…</value>

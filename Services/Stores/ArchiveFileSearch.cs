@@ -100,7 +100,7 @@ internal sealed class ArchiveFileSearch(string dataRoot, GogArchiveManifestStore
             Scan(path, area, label, directory => area switch
             {
                 ArchiveFileSearchArea.Gog => GogInventory(selection, directory, ct),
-                ArchiveFileSearchArea.Itch => ItchInventory(selection, directory),
+                ArchiveFileSearchArea.Itch => ItchInventory(selection, directory, ct),
                 _ => LocalInventory(selection, directory, ct)
             }, () =>
             {
@@ -304,19 +304,20 @@ internal sealed class ArchiveFileSearch(string dataRoot, GogArchiveManifestStore
         return index;
     }
 
-    private Inventory ItchInventory(DownloadSettings settings, DirectoryHandle root)
+    private Inventory ItchInventory(DownloadSettings settings, DirectoryHandle root, CancellationToken ct)
     {
         if (!ArchiveTransferGuard.Allows(root)) throw new ArchiveSearchMetadataException();
         var store = new ItchArchiveStore(dataRoot);
         var before = root.ObserveFile(ItchArchiveStore.ManifestName);
         var marker = root.ObserveFile(ItchArchiveStore.MarkerName);
+        var directoryStamp = root.ObserveDirectory();
         var manifest = store.Browse(settings);
         if (before == null || marker == null || manifest.Removal != null ||
             root.ObserveFile(ItchArchiveStore.ManifestName) != before || root.ObserveFile(ItchArchiveStore.MarkerName) != marker)
             throw new ArchiveSearchMetadataException();
         var index = new Inventory { MetadataCurrent = () => root.ObserveFile(ItchArchiveStore.ManifestName) == before &&
             root.ObserveFile(ItchArchiveStore.MarkerName) == marker && ArchiveTransferGuard.Allows(root) &&
-            root.ReadEntry(ArchiveManifestJournal.Name, out _) == null };
+            root.ReadEntry(ArchiveManifestJournal.Name, out _) == null && root.ObserveDirectory() == directoryStamp };
         index.Metadata.UnionWith([ItchArchiveStore.ManifestName, ItchArchiveStore.MarkerName, ItchArchiveStore.UpdateFileName,
             ".retromind-itch-archive.lock", ".retromind-itch-updates.lock", ArchiveManifestJournal.Name]);
         foreach (var receipt in manifest.Packages)
@@ -324,6 +325,17 @@ internal sealed class ArchiveFileSearch(string dataRoot, GogArchiveManifestStore
             var binding = manifest.FileBindings?.GetValueOrDefault(receipt.Generation);
             index.Claim(receipt.PackagePath, new(receipt.Length, binding?.Parent, binding?.Stamp));
             if (!receipt.InPlace) index.Metadata.Add(Join(Parent(receipt.PackagePath), "receipt.json"));
+        }
+        foreach (var pending in store.ReadSearchReservations(settings, root.Identity, ct))
+        {
+            index.Metadata.Add(pending.Name);
+            if (!pending.Bound)
+                index.Blocked.Add(pending.Folder);
+            else if (pending.Parent != null)
+            {
+                index.Metadata.Add(Join(pending.Folder, "receipt.json"));
+                index.Claim(pending.Package, new(pending.Length, pending.Parent));
+            }
         }
         return index;
     }

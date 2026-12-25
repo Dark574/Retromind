@@ -70,26 +70,35 @@ internal sealed partial class GogArchiveManifestStore
             receipt.Pending == null && !receipt.HasRemoval).ToArray();
         if (candidates.Length == 0) return new HashSet<string>();
         var previous = overview.Receipts.ToLookup(receipt => receipt.GenerationId, StringComparer.Ordinal);
-        var observations = checks.ReadOffers(GogArchiveTarget.Capture(settings),
+        var target = GogArchiveTarget.Capture(settings);
+        var observations = checks.ReadOffers(target,
             candidates.Select(receipt => receipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal))
             .ToLookup(observation => observation.ProductId, StringComparer.Ordinal);
         return candidates.Where(replacement => previous[replacement.Replacement!.Previous.GenerationId].Take(2).ToArray() is [var predecessor] &&
-            observations[predecessor.Assignment.ProductId].Any(observation => Contradicts(observation, predecessor, replacement, overview.CheckBinding)))
+            (checks.CleanupOfferProtection(target, overview.CheckBinding, predecessor, replacement) ??
+                observations[predecessor.Assignment.ProductId].Any(observation => Contradicts(observation, predecessor, replacement, overview.CheckBinding))))
             .Select(replacement => replacement.Replacement!.Previous.GenerationId).ToHashSet(StringComparer.Ordinal);
     }
 
     private bool CurrentRollback(DownloadSettings settings, GogArchiveCheckBinding? binding,
-        GogArchivePackageReceipt predecessor, GogArchivePackageReceipt replacement) =>
-        checks != null && binding != null && checks.ReadOffers(GogArchiveTarget.Capture(settings),
-            new HashSet<string>(StringComparer.Ordinal) { predecessor.Assignment.ProductId })
-            .Any(observation => Contradicts(observation, predecessor, replacement, binding));
+        GogArchivePackageReceipt predecessor, GogArchivePackageReceipt replacement)
+    {
+        if (checks == null || binding == null) return false;
+        var target = GogArchiveTarget.Capture(settings);
+        return checks.CleanupOfferProtection(target, binding, predecessor, replacement) ??
+            checks.ReadOffers(target, new HashSet<string>(StringComparer.Ordinal) { predecessor.Assignment.ProductId })
+                .Any(observation => Contradicts(observation, predecessor, replacement, binding));
+    }
 
     private static bool Contradicts(GogArchiveOfferObservation observation, GogArchivePackageReceipt predecessor,
         GogArchivePackageReceipt replacement, GogArchiveCheckBinding binding) =>
-        binding.Continues(observation.Binding) && observation.SucceededAt >= replacement.VerifiedUtc &&
+        binding.Continues(observation.Binding) &&
         observation.ProductId == predecessor.Assignment.ProductId && observation.Platform == predecessor.Platform &&
-        observation.Language == predecessor.Language && GogArchiveOfferBasis.MatchesOffer(predecessor, observation) &&
-        !GogArchiveOfferBasis.MatchesOffer(replacement, observation);
+        observation.Language == predecessor.Language &&
+        (observation.SucceededAt >= replacement.VerifiedUtc && GogArchiveOfferBasis.MatchesOffer(predecessor, observation) &&
+            !GogArchiveOfferBasis.MatchesOffer(replacement, observation) ||
+         observation.SucceededAt == null && observation.AttemptedAt >= replacement.VerifiedUtc &&
+            observation.CheckProblem is { IsFailure: true, Endpoint: GogArchiveApiEndpoint.Checksum });
 
     private GogArchiveCleanupPreview BuildCleanupPreview(DownloadSettings selection, GogArchiveOverview overview,
         Stopwatch clock, CancellationToken ct, CleanupSuppressions? suppressions, IReadOnlySet<string>? rollbacks = null)

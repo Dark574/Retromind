@@ -1949,7 +1949,8 @@ public sealed partial class DownloadManagerService
             // A completed transfer still publishes its result when pausing races with completion.
             var installationDeferred = active.InstallationDeferredForGameplay && outcome.State == DownloadState.InstallationPending;
             var current = _jobs.First(entry => entry.Id == job.Id);
-            var finished = active.InterruptedJob ?? ((job.LocalArchive != null || job.Store == DownloadStore.Gog &&
+            var finished = active.InterruptedJob ?? ((job.LocalArchive != null || current.Itch?.RunnerSelected == true ||
+                job.Store == DownloadStore.Gog &&
                 (active.Installing || current.GogPlan is { IsCheckpointed: true }) ? current : job) with
             {
                 State = installationDeferred ? DownloadState.Queued : outcome.State,
@@ -2132,6 +2133,8 @@ public sealed partial class DownloadManagerService
                 if (!plan.IsValidFor(job))
                     return false;
             }
+            if (job.Itch != null && _jobs.Find(current => current.Id == active.Id)?.Itch is { RunnerSelected: true } selected)
+                job = job with { Itch = selected };
             active.Installing = true;
             if (!Update(job with { State = DownloadState.Installing, Reason = DownloadReason.None,
                     ItchCommitStarted = job.Itch?.Replacement != null }))
@@ -2141,6 +2144,19 @@ public sealed partial class DownloadManagerService
             }
             Notify();
             return true;
+        }
+    }
+
+    internal bool RecordItchRunner(Guid id, string? runner)
+    {
+        lock (_gate)
+        {
+            if (_active is not { InterruptedJob: null } active || active.Id != id || _persistenceFailed ||
+                _jobs.Find(job => job.Id == id) is not { State: DownloadState.Installing or DownloadState.Downloading,
+                    Platform: "windows", Itch: { Replacement: null } plan } job)
+                return false;
+            var updated = job with { Itch = plan with { RunnerId = runner, RunnerSelected = true } };
+            return DownloadQueueStore.IsValid(updated) && Update(updated);
         }
     }
 

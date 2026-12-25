@@ -13,7 +13,7 @@ internal enum GogFamilyRemovalProtection { None, NoReplacement, Incompatible, Cu
 
 internal sealed record GogFamilyRemovalChoice(GogArchiveAssignment Assignment, GogArchiveInstallerPresence Installer,
     GogArchivePackageReceipt? Replacement, GogFamilyRemovalProtection Protection, ArchiveRemovalPlan? Plan = null,
-    bool UnclearOrder = false)
+    bool UnclearOrder = false, string? Account = null)
 {
     internal bool CanSelect => Protection == GogFamilyRemovalProtection.None && Plan is { CanPlan: true } && Replacement != null;
     internal bool CanSelectAll => CanSelect && !UnclearOrder && Installer.Receipt is { } receipt &&
@@ -29,7 +29,8 @@ internal sealed partial class GogArchiveManifestStore
     internal sealed partial class RemovalIndex
     {
         internal Task<GogFamilyRemovalChoice[]> PrepareFamilyAsync(GogArchiveManifestStore store, DownloadSettings settings,
-            GogArchiveCleanupPreview preview, ArchiveRemovalPlan main, DownloadManagerService queue, CancellationToken ct) =>
+            GogArchiveCleanupPreview preview, ArchiveRemovalPlan main, DownloadManagerService queue, CancellationToken ct,
+            string? account = null) =>
             Task.Run<GogFamilyRemovalChoice[]>(() =>
         {
             if (main.Operation != null || _packages.GetValueOrDefault(main.Key.Package) is not { Assignment.BaseProductId: null } baseReceipt)
@@ -38,7 +39,7 @@ internal sealed partial class GogArchiveManifestStore
             if (children.Length == 0) return [];
 
             var products = children.Select(child => child.ProductId).Append(baseReceipt.Assignment.ProductId).ToHashSet(StringComparer.Ordinal);
-            var offers = store.FamilyRemovalChecks?.ReadOffers(GogArchiveTarget.Capture(settings), products)
+            var offers = account == null ? null : store.FamilyRemovalChecks?.ReadOffers(GogArchiveTarget.Capture(settings), products, account)
                 .ToLookup(offer => offer.ProductId, StringComparer.Ordinal);
             var complete = products.SelectMany(product => preview.InstallerPresence[product])
                 .Where(set => set is { State: GogArchivePresenceState.Complete, Receipt: not null } && set.ReceiptProtection.Count == 0)
@@ -47,8 +48,7 @@ internal sealed partial class GogArchiveManifestStore
                 offer.SucceededAt != null && _overview.CheckBinding?.Continues(offer.Binding) == true &&
                 offer.Platform == receipt.Platform && offer.Language == receipt.Language && GogArchiveOfferBasis.MatchesOffer(receipt, offer)) == true;
             bool Contradicted(GogArchivePackageReceipt predecessor, GogArchivePackageReceipt successor) =>
-                _overview.CheckBinding is { } binding && offers?[predecessor.Assignment.ProductId]
-                    .Any(offer => Contradicts(offer, predecessor, successor, binding)) == true;
+                store.CurrentRollback(settings, _overview.CheckBinding, predecessor, successor);
             bool Compatible(GogArchivePackageReceipt receipt) =>
                 receipt.Platform == baseReceipt.Platform && receipt.Language == baseReceipt.Language;
             GogArchivePackageReceipt[] Replacements(GogArchivePackageReceipt old) => complete[old.Assignment.ProductId]
@@ -100,7 +100,7 @@ internal sealed partial class GogArchiveManifestStore
                 if (!plan.CanPlan || plan.Operation != null || queue.GetRemovalUse(plan) != ArchiveUse.None)
                     return Block(GogFamilyRemovalProtection.Blocked, replacement, plan);
                 return new(child, installer, replacement, GogFamilyRemovalProtection.None, plan,
-                    ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) == null);
+                    ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) == null, account);
             }
         }, ct);
 
@@ -164,8 +164,9 @@ internal sealed partial class GogArchiveManifestStore
             if (ByteEvidence(current).SequenceEqual(ByteEvidence(previous)) ||
                 selection.Bulk && (order is not > 0 || !replacement.Replaces.Contains(GogArchivePredecessor.From(previous))) ||
                 order is <= 0 ||
-                order == null && (store.FamilyRemovalChecks == null || !store.FamilyRemovalChecks.ReadOffers(GogArchiveTarget.Capture(settings),
-                    new HashSet<string>(StringComparer.Ordinal) { previous.Assignment.ProductId }).Any(offer => offer.SucceededAt != null &&
+                order == null && (selection.Choice.Account == null || store.FamilyRemovalChecks == null ||
+                    !store.FamilyRemovalChecks.ReadOffers(GogArchiveTarget.Capture(settings),
+                    new HashSet<string>(StringComparer.Ordinal) { previous.Assignment.ProductId }, selection.Choice.Account).Any(offer => offer.SucceededAt != null &&
                     _overview.CheckBinding?.Continues(offer.Binding) == true && offer.Platform == previous.Platform && offer.Language == previous.Language &&
                     GogArchiveOfferBasis.MatchesOffer(current, offer) && !GogArchiveOfferBasis.MatchesOffer(previous, offer))))
                 return false;

@@ -1,6 +1,7 @@
 using Retromind.Services.LocalArchive;
 using Retromind.Resources;
 using System;
+using Retromind.Services.Stores.Itch;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -425,10 +426,10 @@ public sealed partial class DownloadManagerViewModel : ViewModelBase, IDisposabl
             : Job.Itch?.Archive is { } archive
             ? (archive.Import ? T("Itch.Archive.ImportOrder", "Import archive package")
                 : archive.Only ? T("Itch.Archive.Order", "Archive package") : T("Itch.Archive.InstallOrder", "Install and archive")) +
-                (Job.Platform == "windows" ? " · Windows" : " · Linux") +
+                " · " + ItchPlatform.Label(Job.Platform!) +
                 (archive.Update != null ? " · " + GameArchiveStrings.FormatItchOfferVersion(archive.Offer.Version, Job.Itch.BuildId) : "")
-            : Job.Itch?.ArchivedSource != null ? T("Itch.Archive.InstallSource", "Install from archive")
-            : Job.Itch?.LocalSource != null ? T("Itch.Install.ManualSource", "Manually supplied package")
+            : Job.Itch?.ArchivedSource != null ? T("Itch.Archive.InstallSource", "Install from archive") + " · " + ItchPlatform.Label(Job.Platform!)
+            : Job.Itch?.LocalSource != null ? T("Itch.Install.ManualSource", "Manually supplied package") + " · " + ItchPlatform.Label(Job.Platform!)
             : Job.Itch?.ExternalDownload == true ? T("Itch.Install.External", "External download")
             : Job.Kind == DownloadKind.OfflineInstaller
             ? T("Downloads.OfflineInstaller", "Offline installer") + (Job.Platform == "windows" ? " · Windows" : " · Linux")

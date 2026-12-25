@@ -54,17 +54,22 @@ public sealed partial class GogArchiveInventory
                 var basis = new GogArchiveOfferBasis(overview);
                 var comparison = new ComparisonRun(auth, library, installer, overview, account, progress, ct);
                 var recorded = new HashSet<string>(StringComparer.Ordinal);
+                void RecordOffers(GogArchiveCheckBinding binding, string id, IEnumerable<GogArchiveVariantComparison> rows)
+                {
+                    var target = GogArchiveTarget.Capture(settings);
+                    var observations = basis.Create(rows, DateTimeOffset.UtcNow).ToArray();
+                    CheckStore!.RecordCleanupOffers(target, binding, observations, overview.Receipts);
+                    CheckStore.RecordOffers(target, binding, id, observations);
+                }
                 void SaveUnrecorded(GogArchiveComparison partial, IEnumerable<GogArchiveVariantComparison> rows)
                 {
                     if (CheckStore != null && overview.CheckBinding is { } binding && ArchiveAccount(partial.AccountGeneration) is { } id)
-                        CheckStore.RecordOffers(GogArchiveTarget.Capture(settings), binding, id,
-                            basis.Create(rows.Where(row => !recorded.Contains(row.ProductId)), DateTimeOffset.UtcNow));
+                        RecordOffers(binding, id, rows.Where(row => !recorded.Contains(row.ProductId)));
                 }
                 async Task ProductCompared(GogArchiveComparison product)
                 {
                     if (CheckStore != null && overview.CheckBinding is { } binding && ArchiveAccount(product.AccountGeneration) is { } id)
-                        CheckStore.RecordOffers(GogArchiveTarget.Capture(settings), binding, id,
-                            basis.Create(product.Variants, DateTimeOffset.UtcNow));
+                        RecordOffers(binding, id, product.Variants);
                     recorded.UnionWith(product.Variants.Select(row => row.ProductId));
                     if (productCompared != null) await productCompared(product).ConfigureAwait(false);
                 }
@@ -111,9 +116,7 @@ public sealed partial class GogArchiveInventory
                 if (productCompared == null && CheckStore != null && overview.CheckBinding is { } binding &&
                     ArchiveAccount(result.AccountGeneration) is { } accountId)
                 {
-                    var observations = new GogArchiveOfferBasis(overview).Create(
-                        result.ObservedVariants ?? result.Variants, DateTimeOffset.UtcNow);
-                    CheckStore.RecordOffers(GogArchiveTarget.Capture(settings), binding, accountId, observations);
+                    RecordOffers(binding, accountId, result.ObservedVariants ?? result.Variants);
                     OffersRecorded?.Invoke();
                 }
                 return ReferenceEquals(result.AccountGeneration, auth.CatalogAccountGeneration)
@@ -374,7 +377,10 @@ public sealed partial class GogArchiveInventory
                 await installer.UpdateOfferGate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    var cached = installer.FindUpdateOffer(id, key.Platform, key.Language, group.Id, group.Version, recent: true, fromArchive: false);
+                    var fileList = GogInstallService.UpdateFileListKey(group.Parts);
+                    var cached = fileList != null && !string.IsNullOrEmpty(group.Id) &&
+                        installer.FindUpdateOffer(id, key.Platform, key.Language, group.Id, group.Version, recent: true, fromArchive: false)
+                            is { } known && known.FileList == fileList ? known : null;
                     var parts = new List<GogArchiveFileMetadata>(group.Parts.Length);
                     if (cached != null)
                         parts.AddRange(cached.Offer.Files.Select(part => new GogArchiveFileMetadata(null, part.Name, part.Size, part.Md5)));
@@ -392,7 +398,8 @@ public sealed partial class GogArchiveInventory
                         if (cached == null)
                             installer.PublishUpdateOffer(new(_generation, new(id, data.Title, parent), offer, at, FromArchive: true,
                                 UnambiguousLanguageOffer: data.HasCompleteVariantList,
-                                OnlyPlatformOffer: data.HasCompleteVariantList && data.Groups.Count(candidate => candidate.Platform == group.Platform) == 1));
+                                OnlyPlatformOffer: data.HasCompleteVariantList && data.Groups.Count(candidate => candidate.Platform == group.Platform) == 1,
+                                FileList: fileList));
                     }
                     _results.Add(result);
                 }

@@ -18,16 +18,15 @@ internal sealed record LocalArchiveMainChoice(Guid? PreferredGroup, bool NewGrou
             group = null;
         else if (key is { Kind: LocalArchiveGameKind.Library })
         {
-            var matches = manifest.Products.Where(product => product.Packages.Any(member =>
-                member.Id != package && member.Type == LocalArchivePackageType.MainGame && member.GameLink?.Key == key)).Take(2).ToArray();
-            if (selected != null && !HasOtherAssociation(selected) &&
-                (matches.Length == 0 || selected.Packages.Any(member => member.GameLink?.Key == key)))
+            var matches = manifest.Products.Where(product => HasMainLink(product, key.Value, package)).Take(2).ToArray();
+            if (selected != null && CanLinkMain(selected, key.Value, package) &&
+                (matches.Length == 0 || HasMainLink(selected, key.Value)))
                 group = selected.Id;
-            else if (preferred.HasValue || matches.Length > 1 || matches.Length == 1 && HasOtherAssociation(matches[0]))
+            else if (preferred.HasValue || matches.Length > 1 || matches.Length == 1 && !CanLinkMain(matches[0], key.Value, package))
                 return Conflict();
             else if (matches.Length == 1)
                 group = matches[0].Id;
-            else if (source != null && HasOtherAssociation(source))
+            else if (source != null && !CanLinkMain(source, key.Value, package))
                 group = null;
         }
         else if (preferred.HasValue)
@@ -38,20 +37,31 @@ internal sealed record LocalArchiveMainChoice(Guid? PreferredGroup, bool NewGrou
 
         if (source == null || group == sourceId)
             return new(manifest.Archive, group, false);
-        var remaining = source.Packages.Where(member => member.Id != package).ToArray();
-        if (!remaining.Any(member => member.Type == LocalArchivePackageType.MainGame))
-        {
-            var previousKey = new LocalArchiveGameKey(LocalArchiveGameKind.Local, manifest.Archive, source.Id.ToString("N"));
-            if (remaining.Any(member => member.GameLink == null) ||
-                manifest.Products.SelectMany(product => product.Packages)
-                    .Any(member => member.Id != package && member.GameLink?.Key == previousKey))
-                return Conflict();
-        }
-        return new(manifest.Archive, group, remaining.Length == 0);
+        if (package is not { } moved || !CanLeaveGroup(manifest, source, moved))
+            return Conflict();
+        return new(manifest.Archive, group, source.Packages.Length == 1);
 
-        bool HasOtherAssociation(LocalArchiveProduct product) => product.Packages.Any(member =>
-            member.Id != package && member.Type == LocalArchivePackageType.MainGame &&
-            member.GameLink is { } link && link.Key != key);
         LocalArchiveMainTarget Conflict() => new(manifest.Archive, null, false, Conflict: true);
+    }
+
+    internal static bool HasMainLink(LocalArchiveProduct product, LocalArchiveGameKey key, Guid? except = null) =>
+        product.Packages.Any(package => package.Id != except && package.Type == LocalArchivePackageType.MainGame && package.GameLink?.Key == key);
+
+    internal static bool CanLinkMain(LocalArchiveProduct product, LocalArchiveGameKey key, Guid? except = null) =>
+        product.Packages.All(package => package.Id == except || package.Type != LocalArchivePackageType.MainGame ||
+            package.GameLink == null || package.GameLink.Key == key);
+
+    internal static bool CanLeaveGroup(LocalArchiveManifest manifest, LocalArchiveProduct source, Guid moved)
+    {
+        var remaining = source.Packages.Where(member => member.Id != moved).ToArray();
+        if (remaining.Any(member => member.Type == LocalArchivePackageType.MainGame)) return true;
+        if (source.Packages.Any(member => member.Type == LocalArchivePackageType.MainGame) &&
+            remaining.Any(member => member.GameLink == null))
+            return false;
+        if (remaining.Length != 0 && source.Packages.All(member => member.Type != LocalArchivePackageType.MainGame))
+            return true;
+        var key = new LocalArchiveGameKey(LocalArchiveGameKind.Local, manifest.Archive, source.Id.ToString("N"));
+        return !manifest.Products.SelectMany(product => product.Packages)
+            .Any(member => member.Id != moved && member.GameLink?.Key == key);
     }
 }

@@ -51,7 +51,9 @@ public sealed class GogArchiveF1Tests
         Assert.Equal(saved.SucceededAt, restored.SucceededAt);
         Assert.Equal(saved.Revision, restored.Revision);
         await reopened.RefreshArchiveOffersAsync();
-        Assert.Equal(GogArchiveUpdateStatus.Current, Assert.Single(Assert.Single(reopened.OverviewProducts).Variants).Status);
+        var variant = Assert.Single(Assert.Single(reopened.OverviewProducts).Variants);
+        Assert.Equal(GogArchiveUpdateStatus.Current, variant.Status);
+        Assert.True(variant.HasProviderError);
     }
 
     [Fact]
@@ -69,7 +71,7 @@ public sealed class GogArchiveF1Tests
         Assert.Equal(GogArchiveUpdateStatus.UpdateAvailable, Assert.Single(comparison.Variants).Status);
         var requests = api.MetadataRequests;
         var remote = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveUpdatePackageAsync("11", GogInstallPlatform.Linux, "en", default));
-        Assert.Equal(requests, api.MetadataRequests);
+        Assert.Equal(requests + 1, api.MetadataRequests);
         var installed = new GogInstalledSnapshot("item", "11", GogInstallPlatform.Linux, receipt.VersionLabel, null, [], null,
             VerifiedInstallerLanguage: "en");
         Assert.Equal(GogUpdateResult.UpdateAvailable, GogUpdateCheckService.EvaluateOffer(installed, remote, remote.OfferCheckedAt!.Value).Result);
@@ -107,7 +109,7 @@ public sealed class GogArchiveF1Tests
         Assert.True(archiveObservation.FromArchive);
         var requests = api.MetadataRequests;
         var observed = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveUpdatePackageAsync(product, GogInstallPlatform.Windows, " ", default));
-        Assert.Equal(requests, api.MetadataRequests);
+        Assert.Equal(requests + 1, api.MetadataRequests);
         Assert.Equal(Assert.Single(receipt.Files).ProviderSize, Assert.Single(observed.Files).Size);
         var directPackage = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveInstallerPackageAsync(product, GogInstallPlatform.Windows, default));
         var legacy = GogInstallerFingerprint.BuildLegacySignature(directPackage);
@@ -179,12 +181,14 @@ public sealed class GogArchiveF1Tests
         await api.SignInAsync();
         var offer = new GogArchiveOffer(GogInstallPlatform.Windows, "en", "en", "1.0",
             [new("setup.exe", 4, Convert.ToHexString(System.Security.Cryptography.MD5.HashData("game"u8)))]);
+        var catalog = await api.Installer.ReadArchiveProductAsync("11", (await api.Auth.GetValidAccessTokenAsync())!, default);
         api.Installer.PublishUpdateOffer(new(api.Auth.CatalogAccountGeneration, new("11", "Fixture", null), offer,
             DateTimeOffset.UtcNow - (fresh ? TimeSpan.Zero : TimeSpan.FromMinutes(1)),
-            FromArchive: true, UnambiguousLanguageOffer: true, OnlyPlatformOffer: true));
+            FromArchive: true, UnambiguousLanguageOffer: true, OnlyPlatformOffer: true,
+            FileList: GogInstallService.UpdateFileListKey(Assert.Single(catalog.Groups).Parts)));
         var requests = api.MetadataRequests;
         var package = Assert.IsType<GogInstallerPackage>(await api.Installer.ResolveUpdatePackageAsync("11", GogInstallPlatform.Windows, null, default));
-        Assert.Equal(fresh, requests == api.MetadataRequests);
+        Assert.Equal(fresh, requests + 1 == api.MetadataRequests);
         var snapshot = new GogInstalledSnapshot("item", "11", GogInstallPlatform.Windows, "1.0", new string('A', 64), [], null);
         var evaluated = GogUpdateCheckService.EvaluateOffer(snapshot, package, DateTimeOffset.UtcNow);
         Assert.Equal(GogUpdateResult.Unverified, evaluated.Result);

@@ -50,6 +50,9 @@ internal sealed partial class DesktopItchWorkflow
         try { entries = await Task.Run(() => new ItchArchiveStore(AppPaths.DataRoot).ListProduct(settings, product, includeAssociated: true)); }
         catch (ItchException exception) when (ArchiveOutcome(exception.Failure) is { } problem)
         {
+            if (allowLocalReplacement && (!allowOnline || provider == null || !ItchButler.IsAvailable))
+                return (await ShowConfirmDialog(owner, ArchiveError(problem.Reason) + "\n\n" +
+                    T("Itch.Archive.UseLocal", "Choose a local package instead?")), null);
             if (allowOnline && provider != null && ItchButler.IsAvailable)
                 return (await ShowConfirmDialog(owner, ArchiveError(problem.Reason) + "\n\n" +
                     T("Itch.Archive.UseOnline", "Look up packages on itch.io")), null);

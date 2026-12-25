@@ -18,17 +18,20 @@ internal sealed record ItchDownloadPlan(long AccountId, Guid Session, long? Uplo
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchReplacement? Replacement = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveOrder? Archive = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchivedSource? ArchivedSource = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveOffer? SelectedOffer = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItchArchiveOffer? SelectedOffer = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RunnerSelected = false)
 {
     internal const string RelativeRoot = "Library/itchio";
     private const string TargetMarkerName = ".retromind-target.json";
     private sealed record TargetMarker(Guid Id);
+    internal DownloadKind JobKind => Archive?.Only == true ? DownloadKind.OfflineInstaller :
+        Replacement == null ? DownloadKind.Installation : DownloadKind.Update;
     internal bool IsValid => (SelectedOffer == null || SelectedOffer.IsValid) && (AccountId > 0 && Session != Guid.Empty ||
                              AccountId == 0 && Session == Guid.Empty &&
                              (ArchivedSource != null || LocalSource != null && (Replacement != null || Archive?.Only == true || UploadId == null && BuildId == null))) && (UploadId > 0 || UploadId == null && OfflineManual) &&
                              (BuildId == null || BuildId > 0 && UploadId > 0) &&
                              (Archive?.Only == true ? SharedStagingOnly && TargetId == Guid.Empty && TargetInode == 0 &&
-                                InstallPath == null && Replacement == null && RunnerId == null : TargetId != Guid.Empty && TargetInode != 0) &&
+                                InstallPath == null && Replacement == null && RunnerId == null && !RunnerSelected : TargetId != Guid.Empty && TargetInode != 0) &&
                              (Archive == null || Archive.IsValid && SharedStagingOnly && (Replacement == null || Replacement.RetainedFiles) &&
                                 (!Archive.Import || Archive.Only && LocalSource != null) &&
                                 (Archive.Validator == null || BuildId == null && LocalSource == null && !ExternalDownload) &&
@@ -372,6 +375,7 @@ internal sealed partial record ItchUpload(long? Id, long? BuildId, string Filena
         var (versionOrder, prerelease) = ParseVersion(userVersion, filename);
         var status = storage switch
         {
+            "external" when ItchJson.Field(item, "demo").ValueKind == JsonValueKind.True => ItchUploadStatus.Demo,
             "external" when ItchJson.Field(item, "preorder").ValueKind == JsonValueKind.True => ItchUploadStatus.Preorder,
             "external" when uploadType is not (null or "" or "default" or "html") => ItchUploadStatus.Extra,
             "external" => ItchUploadStatus.External,

@@ -81,12 +81,13 @@ internal sealed record GogArchiveCheckSnapshot(GogArchiveLocalHistory? Local, Go
 
 // Separate from both the archive and the queue. A scan writes one local snapshot. On-demand results
 // touch only the product buckets involved in that run. Each document is independently replaceable.
-internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublish = null, IErrorService? errors = null)
+internal sealed partial class GogArchiveCheckStore(string dataRoot, Action? beforePublish = null, IErrorService? errors = null)
 {
     private const int BucketCount = 16;
     private const int MaximumBytes = 16 * 1024 * 1024;
     private readonly object _gate = new();
     private readonly string _root = Path.Combine(dataRoot, "State", "GogArchiveChecks");
+    private readonly string _cleanupRoot = Path.Combine(dataRoot, "State", "GogArchiveProtection");
 
     private sealed record Document<T>(int Version, T Data);
     private static readonly JsonSerializerOptions Json = new()
@@ -345,6 +346,7 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
         return shard with
         {
             Offers = shard.Offers.Where(row => row is { ProductId: not null, Generations: not null } && Enum.IsDefined(row.Status))
+                .Select(RejectRestrictedObservation)
                 .DistinctBy(row => (row.ProductId, row.Platform, row.Language)).ToArray(),
             Content = shard.Content.Where(row => row is { ProductId: not null, Generation: not null, Parts: not null } &&
                     Enum.IsDefined(row.Status) && row.Parts.All(part => part?.Name != null && Enum.IsDefined(part.Finding)))
@@ -352,7 +354,19 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
         };
     }
 
-    private T? Read<T>(string path, string name) where T : class
+    private static GogArchiveOfferObservation RejectRestrictedObservation(GogArchiveOfferObservation row)
+    {
+        if (row.Offer is not { } offer || IsCompleteProviderOffer(offer))
+            return row;
+        // Earlier builds persisted the restricted download as a successful comparison.
+        // Once it replaced an earlier observation, that earlier result cannot be inferred.
+        return row with { SucceededAt = null, LastSuccessfulStatus = null, LastSuccessfulVersion = null,
+            MatchingGeneration = null, Revision = null, Offer = null,
+            Problem = row.Problem is { IsFailure: true, Endpoint: GogArchiveApiEndpoint.Checksum } problem
+                ? problem : new(GogArchiveCheckIssue.IncompleteChecksum, GogArchiveApiEndpoint.Checksum) };
+    }
+
+    private T? Read<T>(string path, string name, bool strict = false) where T : class
     {
         try
         {
@@ -370,14 +384,14 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
                 ? doc.Data : throw new InvalidDataException("Unsupported or incomplete result document.");
         }
         catch (DirectoryNotFoundException) { return null; }
-        catch (Exception ex) when (IsCacheError(ex))
+        catch (Exception ex) when (!strict && IsCacheError(ex))
         {
             Report("Read", name, ex);
             return null;
         }
     }
 
-    private void Write<T>(string path, string name, T data)
+    private void Write<T>(string path, string name, T data, bool presentation = true)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new Document<T>(1, data), Json);
         if (bytes.Length > MaximumBytes)
@@ -389,7 +403,7 @@ internal sealed class GogArchiveCheckStore(string dataRoot, Action? beforePublis
             var file = (FileStream)stream;
             file.Flush();
             Synchronize(file.SafeFileHandle, "stored GOG archive check");
-            beforePublish?.Invoke();
+            if (presentation) beforePublish?.Invoke();
         }, singleLink: true);
         using var handle = new DirectoryHandle(directory.Path, directory.Entry);
         handle.Flush();

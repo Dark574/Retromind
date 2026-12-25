@@ -121,6 +121,8 @@ public sealed class ItchUploadTests
     [InlineData("hosted", """ "buildId":46 """, "InconsistentBuild")]
     [InlineData("hosted", """ "preorder":true """, "Preorder")]
     [InlineData("hosted", """ "demo":true """, "Demo")]
+    [InlineData("build", """ "demo":true,"buildId":46,"build":{"id":46} """, "Demo")]
+    [InlineData("external", """ "demo":true """, "Demo")]
     [InlineData("mirror", """ "displayName":"Awesome ZIP" """, "UnknownStorage")]
     [InlineData("external", """ "preorder":true """, "Preorder")]
     public void UnusableMetadataHasSpecificReasons(string storage, string extraFields, string status)
@@ -130,6 +132,7 @@ public sealed class ItchUploadTests
             """);
         Assert.Equal(status, upload.Status.ToString());
         Assert.False(upload.CanTransfer);
+        Assert.False(upload.CanProbeExternal);
     }
 
     [Theory]

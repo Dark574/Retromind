@@ -153,7 +153,7 @@ GOG bereitet einen Installer vor. Wenn „Installieren“ erscheint, liegt das P
 
 Zum Ausschalten entferne unter „Einstellungen“ → „Download-Manager“ das Häkchen bei „Download-Manager aktivieren“ und speichere. Solange Aufträge offen sind, erreichst du sie weiter über „Download-Manager“ in der Titelleiste.
 
-Reine Browserprojekte ohne Paket öffnest du über „Auf itch.io öffnen“. Für ein herunterladbares Browserspiel wählst du „HTML5 (Browser)“. Bei einem manuellen Download wähle anschließend die heruntergeladene Datei aus. Retromind installiert das ganze Paket. Wenn mehrere Startdateien passen, wähle die Seite mit dem relativen Pfad aus. Erst mit „Spielen“ öffnest du die installierte Seite im Standardbrowser. Spiele, die einen Webserver brauchen, kannst du so nicht starten. Manche Spiele speichern im Browser. Nutze möglichst denselben Browser und Ablageort. Retromind übernimmt diese Spielstände nicht.</value></data>
+Reine Browserprojekte ohne Paket öffnest du über „Auf itch.io öffnen“. Für ein herunterladbares Browserspiel wählst du „HTML5 (Browser)“. Bei einem manuellen Download wähle anschließend die heruntergeladene Datei aus. Retromind installiert das ganze Paket. Wenn mehrere Startdateien passen, wähle die Seite mit dem relativen Pfad aus. Erst mit „Spielen“ öffnest du die installierte Seite im Standardbrowser. Spiele, die einen Webserver brauchen, kannst du so nicht starten. Manche Spiele speichern im Browser. Nutze möglichst denselben Browser und Ablageort. Retromind übernimmt diese Spielstände nicht. Wähle für eine neue lokale Datei „Aktualisieren oder neu installieren“ und dann „Lokales Paket installieren …“. Das geht auch bei ausgeschaltetem oder getrenntem Archiv.</value></data>
     <data name="Help.Workflow.Archive.Title" xml:space="preserve"><value>Spielearchiv</value></data>
     <data name="Help.Workflow.Archive.Description" xml:space="preserve"><value>Registriere Installer und installiere Spiele später offline.</value></data>
     <data name="Help.Workflow.Archive.Details" xml:space="preserve"><value>Für den ersten Start aktiviere unter „Einstellungen“ → „Download-Manager“ die Option „Spielearchiv aktivieren“. Öffne den Reiter „Spielearchiv“, wähle den Ordner, klicke auf „Archivziel bestätigen“ und speichere. Öffne danach „Spielearchiv“ in der Titelleiste.
@@ -168,11 +168,11 @@ Ein relativer Archivpfad bleibt bei einer tragbaren Einrichtung am Retromind-Dat
     <data name="Help.Workflow.Archive.Import.Title" xml:space="preserve"><value>Wie bekomme ich vorhandene Spiele ins Archiv?</value></data>
     <data name="Help.Workflow.Archive.Import.Details" xml:space="preserve"><value>Kopiere vorhandene GOG-Installer nach „GOG“. Öffne „Hinzufügen …“ → „Vorhandene GOG-Installer importieren“. Ordne die Ordner den Spielen zu und prüfe die angebotene Verifizierung. Sie gleicht die vorhandenen Dateien mit GOG ab. Bei einem bestätigten Import bleiben sie am Archivort.
 
-Lege manuell geladene itch.io-Pakete unter „itch.io“ ab. Wähle „Vorhandene itch.io-Pakete importieren“ und bestätige die vorgeschlagenen oder manuellen Angaben. Ein im Archiv registriertes Paket kann an seinem Ort bleiben. Wenn du eine externe Datei hineinkopierst, bleibt das Original an seinem bisherigen Ort.
+Lege manuell geladene itch.io-Pakete unter „itch.io“ ab. Wähle „Vorhandene itch.io-Pakete importieren“ und bestätige die vorgeschlagenen oder manuellen Angaben. Ein im Archiv registriertes Paket kann an seinem Ort bleiben. Wenn du eine externe Datei hineinkopierst, bleibt das Original an seinem bisherigen Ort. Retromind speichert verwaltete Pakete unter „itch.io/Spiel/Plattform/Version“.
 
 Du hast ein Spiel als ZIP-Datei heruntergeladen? Öffne „Hinzufügen …“ → „Lokalen Installer hinzufügen …“, nachdem du die ZIP nach „Lokal“ kopiert hast. Wähle die ZIP direkt aus. Du musst sie vorher nicht entpacken. Falls es mehrere Startdateien im ZIP gibt, wähle diejenige, die den Installer startet. Bei mehrteiligen Installern müssen die passenden BIN-Dateien dabei sein. Über „Bearbeiten …“ kannst du später Begleitdateien hinzufügen oder abwählen. Beim Abwählen bleiben die Dateien auf dem Datenträger. Ein ausdrücklich bestätigter Transfer aus einem anderen Archiv kann Dateien verschieben. Lies vor dem Speichern die angezeigte Auswahl.
 
-Wähle für ein Hauptspiel „Bestehendem Spiel zuordnen …“, um es mit einem Bibliothekseintrag zu verbinden, oder „Neues lokales Spiel anlegen“ für einen eigenen Archiveintrag. Wähle eine Archivgruppe, wenn du dort eine weitere Version ablegen willst. Unter „Bearbeiten …“ kannst du die Zuordnung ändern oder lösen. Eine Zuordnung installiert kein Spiel und ändert den Bibliothekseintrag nicht.</value></data>
+Wähle für ein Hauptspiel „Bestehendem Spiel zuordnen …“, um es mit einem Bibliothekseintrag zu verbinden, oder „Neues lokales Spiel anlegen“ für einen eigenen Archiveintrag. Ein zugeordneter Installer bleibt im Archiv. Wenn mehrere Installergruppen passen, wähle die Gruppe für deine Version. Unter „Bearbeiten …“ kannst du die Zuordnung ändern oder aufheben. Eine Zuordnung installiert kein Spiel und ändert den Bibliothekseintrag nicht.</value></data>
     <data name="Help.Workflow.Archive.Addons.Title" xml:space="preserve"><value>Wie ordne ich DLCs und Patches zu?</value></data>
     <data name="Help.Workflow.Archive.Addons.Details" xml:space="preserve"><value>DLCs sind Zusatzinhalte für ein Spiel. Einen lokalen DLC oder Patch kannst du vor dem Hauptspiel als eigenes Paket registrieren. Öffne später „Bearbeiten …“ und ordne ihn dem Hauptspiel zu. Beim Installieren des Hauptpakets kannst du die angebotenen Zusatzpakete auswählen und ihre Reihenfolge festlegen. Das Hauptspiel kommt zuerst. Prüfe bei einem fehlgeschlagenen Zusatzpaket den Auftrag, bevor du es erneut ausführst.
 
@@ -4171,6 +4171,8 @@ Vorhandene Löschfreigaben für Originalinstaller in diesem Archiv werden widerr
     <data name="Itch.Install.ChoosePackage" xml:space="preserve"><value>itch.io-Paket auswählen</value></data>
     <data name="Itch.Install.Enqueue" xml:space="preserve"><value>Installation einreihen</value></data>
     <data name="Itch.Install.QueueUnavailable" xml:space="preserve"><value>Die Installation konnte nicht eingereiht werden. Prüfe im Download-Manager, ob bereits ein Auftrag besteht.</value></data>
+    <data name="Itch.Replace.SourceInvalid" xml:space="preserve"><value>Wähle ein Paket, das zu dieser Installation passt.</value></data>
+    <data name="Itch.Archive.UseLocal" xml:space="preserve"><value>Möchtest du eine lokale Paketdatei auswählen?</value></data>
     <data name="Itch.Install.Demo" xml:space="preserve"><value>Demo</value></data>
     <data name="Itch.Install.Extra" xml:space="preserve"><value>Zusatzdatei</value></data>
     <data name="Itch.Install.ExternalHost" xml:space="preserve"><value>Externer Download über {0}</value></data>
@@ -5199,6 +5201,8 @@ Zielordner
   <data name="LocalArchive.LinkUnavailable" xml:space="preserve"><value>Spiel derzeit nicht verfügbar oder entfernt</value></data>
   <data name="LocalArchive.LinkNone" xml:space="preserve"><value>Kein zugeordnetes Spiel</value></data>
   <data name="LocalArchive.LinkExistingGame" xml:space="preserve"><value>Bestehendem Spiel zuordnen …</value></data>
+  <data name="LocalArchive.ArchiveGroup" xml:space="preserve"><value>Installergruppe im Archiv</value></data>
+  <data name="MetadataBackup.ProviderRestore.AssignmentConflict" xml:space="preserve"><value>Die Installergruppe ist einem anderen Bibliotheksspiel zugeordnet.</value></data>
   <data name="LocalArchive.NewMainGame" xml:space="preserve"><value>Neues lokales Spiel anlegen</value></data>
   <data name="LocalArchive.NewMainGamePreview" xml:space="preserve"><value>Das Paket erhält eine eigene Gruppe im Spielearchiv.</value></data>
   <data name="LocalArchive.MainGameTarget" xml:space="preserve"><value>Archivgruppe für dieses Paket · {0}</value></data>
@@ -6008,6 +6012,9 @@ Die Dateien und vorhandenen Zuordnungen bleiben erhalten.</value>
   </data>
   <data name="Itch.Install.ManualDownloadInstructions" xml:space="preserve">
     <value>Für dieses Spiel ist kein direkter Download verfügbar. Lade das Spiel auf itch.io herunter und wähle anschließend das heruntergeladene Paket aus.</value>
+  </data>
+  <data name="Itch.Install.ManualLocalInstructions" xml:space="preserve">
+    <value>Wähle ein lokales Spielpaket aus. Prüfe die Plattform und den Installationsordner.</value>
   </data>
   <data name="Itch.Install.SelectDownloadedPackage" xml:space="preserve">
     <value>Heruntergeladenes Paket auswählen …</value>

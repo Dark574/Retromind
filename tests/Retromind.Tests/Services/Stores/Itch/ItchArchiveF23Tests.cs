@@ -11,6 +11,55 @@ namespace Retromind.Tests.Services.Stores.Itch;
 public sealed partial class ItchArchiveStoreTests
 {
     [Fact]
+    public async Task F28K14_GamesIsAValidTitleAndEqualTitlesKeepIndependentProducts()
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        var first = await Import("2", root.CreateDirectory("external-first"), "first");
+        var second = await Import("3", root.CreateDirectory("external-second"), "second");
+        var kept = await Import("4", root.GetPath("archive/Games"), "independent file");
+        Assert.StartsWith("Games/Linux/", first.Receipt.PackagePath);
+        Assert.StartsWith("Games (2)/Linux/", second.Receipt.PackagePath);
+        Assert.True(kept.Receipt.InPlace);
+        Assert.Equal("Games/game.zip", kept.Receipt.PackagePath);
+        var entries = new ItchArchiveStore(root.RootPath).List(settings);
+        Assert.Equal(new[] { "2", "3", "4" }, entries.Select(entry => entry.ProductKey).Order());
+
+        async Task<ItchArchiveStore.Published> Import(string product, string folder, string contents)
+        {
+            var file = CreateZip(folder, contents, "game.zip");
+            var plan = ImportPlan(root, target, file);
+            return await ImportAsync(store, root, Order(plan with { Archive = plan.Archive! with { Title = "Games" } })
+                with { StoreGameId = product }, settings);
+        }
+    }
+
+    [Fact]
+    public async Task F28K14_ResumesPublishingWithTheVersionEnteredForTheManualSource()
+    {
+        using var root = new TemporaryDirectory();
+        var (store, settings, target) = Configure(root);
+        var source = CreateZip(root.CreateDirectory("external"), "resume version", "game.zip");
+        var plan = ImportPlan(root, target, source);
+        plan = plan with { LocalSource = plan.LocalSource! with { DisplayVersion = "Manual 2.1" } };
+        var job = Order(plan);
+        using (var input = plan.LocalSource!.Open(root.RootPath))
+        {
+            var package = await input.HashAsync(null, null, default);
+            await Assert.ThrowsAsync<IOException>(() => store.PublishAsync(job, input, package, settings, default,
+                afterPublish: () => throw new IOException("Interrupted before manifest commit")));
+        }
+        var reopened = new ItchArchiveStore(root.RootPath);
+        Assert.Empty(reopened.Browse(settings).Packages);
+        var recovered = await reopened.RecoverAsync(job, settings, default);
+        Assert.NotNull(recovered);
+        Assert.Equal("Manual 2.1", recovered.Receipt.ManualVersion);
+        Assert.StartsWith("Readable Game/Linux/Manual 2.1/", recovered.Receipt.PackagePath);
+        Assert.Single(reopened.Browse(settings).Packages);
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
     public async Task F23_ArchiveVersionEditingRetainsOriginalEvidenceAndIndependentGeneration()
     {
         using var root = new TemporaryDirectory();
@@ -25,7 +74,7 @@ public sealed partial class ItchArchiveStoreTests
         await ImportAsync(store, root, second, settings);
         var selected = store.List(settings).Single(entry => entry.Receipt.Generation == first.Id);
         var path = root.GetPath("archive", selected.Receipt.PackagePath);
-        Assert.Equal("Games/Dwarf Fortress/Linux/53.18/dwarf_fortress_53_18_linux.zip", selected.Receipt.PackagePath);
+        Assert.Equal("Dwarf Fortress/Linux/53.18/dwarf_fortress_53_18_linux.zip", selected.Receipt.PackagePath);
         var stamp = LinuxFileSystemHelper.ReadEntryIdentity(path);
         var source = selected.Source;
         store.SetVersion(settings, selected, " Weihnachten 🎄 ");
@@ -137,7 +186,7 @@ public sealed partial class ItchArchiveStoreTests
     {
         using var root = new TemporaryDirectory();
         var (store, settings, target) = Configure(root);
-        var foreign = root.CreateDirectory("archive/Games/Readable Game");
+        var foreign = root.CreateDirectory("archive/Readable Game");
         File.WriteAllText(Path.Combine(foreign, "keep.txt"), "foreign");
         var first = Order(Plan(target));
         var work = Work(root, "first");
@@ -155,48 +204,26 @@ public sealed partial class ItchArchiveStoreTests
             await store.PublishAsync(second, input, await input.HashAsync(null, null, default), settings, default);
         var recovered = await new ItchArchiveStore(root.RootPath).RecoverAsync(first, settings, default);
         Assert.NotNull(recovered);
-        Assert.Equal("Games/Readable Game (2)/Linux/1.3/game.zip", recovered.Receipt.PackagePath);
+        Assert.Equal("Readable Game (2)/Linux/1.3/game.zip", recovered.Receipt.PackagePath);
         Assert.Equal(2, store.Browse(settings).Packages.Length);
         Assert.Equal("foreign", File.ReadAllText(Path.Combine(foreign, "keep.txt")));
     }
 
     [Fact]
-    public async Task F23_LongUnicodeNamesAndLegacyPathsCanCoexistWithNewGenerations()
+    public async Task F28K14_LongUnicodeNamesKeepTheirSuffixInTheNewLayout()
     {
         using var root = new TemporaryDirectory();
         var (store, settings, target) = Configure(root);
-        var firstFile = CreateZip(root.CreateDirectory("first"), "first", "old.zip");
-        var first = await ImportAsync(store, root, Order(ImportPlan(root, target, firstFile)), settings);
-        var originalManifest = store.Browse(settings);
-        var legacy = first.Receipt with { ReadablePath = false,
-            PackagePath = ItchArchiveMetadata.PackagePath(first.Receipt.Title, first.Receipt.ProductKey, first.Receipt.Generation, first.Receipt.Format) };
-        var oldPath = root.GetPath("archive", legacy.PackagePath);
-        var oldParent = Path.GetDirectoryName(oldPath)!;
-        Directory.CreateDirectory(oldParent);
-        File.Move(root.GetPath("archive", first.Receipt.PackagePath), oldPath);
-        Directory.Delete(root.GetPath("archive", "Games", "Readable Game"), recursive: true);
-        File.WriteAllText(Path.Combine(oldParent, "receipt.json"), JsonSerializer.Serialize(legacy));
-        using (var handle = new LinuxFileSystemHelper.DirectoryHandle(oldParent, LinuxFileSystemHelper.ReadEntryIdentity(oldParent)!.Value))
-        {
-            var bindings = new Dictionary<Guid, ItchArchiveFileBinding>
-            {
-                [legacy.Generation] = new(handle.ObserveFile(Path.GetFileName(oldPath))!.Value, handle.Identity)
-            };
-            File.WriteAllText(root.GetPath("archive", ItchArchiveStore.ManifestName), JsonSerializer.Serialize(originalManifest with
-                { Version = 5, Packages = [legacy], FileBindings = bindings }));
-        }
         var longName = new string('界', 78) + ".ZIP";
-        var newSource = CreateZip(root.CreateDirectory("next"), "new", longName);
-        var package = await ImportAsync(store, root, Order(ImportPlan(root, target, newSource)), settings);
+        var source = CreateZip(root.CreateDirectory("source"), "new", longName);
+        var package = await ImportAsync(store, root, Order(ImportPlan(root, target, source)), settings);
         Assert.True(package.Receipt.ReadablePath);
-        Assert.StartsWith("Games/Readable Game/Linux/1.3/", package.Receipt.PackagePath);
+        Assert.StartsWith("Readable Game/Linux/1.3/", package.Receipt.PackagePath);
         var name = Path.GetFileName(package.Receipt.PackagePath);
         Assert.EndsWith(".ZIP", name);
         Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(name), 180, 240);
         Assert.Contains("界", name);
-        Assert.True(File.Exists(oldPath));
-        Assert.Contains(legacy, store.Browse(settings).Packages);
-        Assert.Equal(2, store.List(settings).Length);
+        Assert.Single(store.List(settings));
     }
 
     [Fact]
@@ -205,12 +232,12 @@ public sealed partial class ItchArchiveStoreTests
         using var root = new TemporaryDirectory();
         var (store, settings, target) = Configure(root);
         var external = root.CreateDirectory("foreign");
-        var games = root.CreateDirectory("archive/Games");
+        var games = root.GetPath("archive");
         Directory.CreateSymbolicLink(Path.Combine(games, "Readable Game"), external);
         var job = Order(Plan(target));
         var work = Work(root, "source");
         CreateZip(work.Path, "payload");
-        var parent = root.GetPath("archive/Games/Readable Game (2)/Linux");
+        var parent = root.GetPath("archive/Readable Game (2)/Linux");
         using (var input = ItchPackageFile.Open(work, "package"))
         {
             var digest = await input.HashAsync(null, null, default);
@@ -240,8 +267,8 @@ public sealed partial class ItchArchiveStoreTests
             var generation = Guid.NewGuid();
             var title = "Synthetic " + i;
             return new ItchArchiveReceipt(generation, i, title, 17, null, "linux",
-                ItchArchiveMetadata.PackagePath(title, i, generation, ItchArchiveFormat.Zip), ItchArchiveFormat.Zip,
-                100, new string('A', 64), ItchArchiveOrigin.Classic, new(new("game.zip", null, null, "1.0", null), null), DateTimeOffset.UtcNow);
+                $"Synthetic {i}/Linux/1.0/game.zip", ItchArchiveFormat.Zip,
+                100, new string('A', 64), ItchArchiveOrigin.Classic, new(new("game.zip", null, null, "1.0", null), null), DateTimeOffset.UtcNow, ReadablePath: true);
         }).ToArray();
         var manifest = new ItchArchiveManifest(ItchArchiveStore.ManifestVersion, target.Id, packages);
         var path = root.GetPath("archive", ItchArchiveStore.ManifestName);
@@ -260,7 +287,7 @@ public sealed partial class ItchArchiveStoreTests
         Assert.True(File.Exists(Path.Combine(work.Path, "package")));
         var extra = Guid.NewGuid();
         var extraReceipt = packages[0] with { Generation = extra,
-            PackagePath = ItchArchiveMetadata.PackagePath(packages[0].Title, packages[0].ProductKey, extra, ItchArchiveFormat.Zip) };
+            PackagePath = "Synthetic 1/Linux/1.1/game.zip" };
         File.WriteAllText(path, JsonSerializer.Serialize(manifest with { Packages = [.. packages, extraReceipt] }));
         Assert.Throws<ItchException>(() => store.Browse(settings));
     }
@@ -278,8 +305,8 @@ public sealed partial class ItchArchiveStoreTests
             var generation = Guid.NewGuid();
             var title = longLabel;
             var next = new ItchArchiveReceipt(generation, i, title, 17, null, "linux",
-                ItchArchiveMetadata.PackagePath(title, i, generation, ItchArchiveFormat.Zip), ItchArchiveFormat.Zip, 100,
-                new string('A', 64), ItchArchiveOrigin.Classic, new(new(longLabel, longLabel, longLabel, longLabel, null), null), DateTimeOffset.UtcNow);
+                $"Synthetic {i}/Linux/1.0/game.zip", ItchArchiveFormat.Zip, 100,
+                new string('A', 64), ItchArchiveOrigin.Classic, new(new(longLabel, longLabel, longLabel, longLabel, null), null), DateTimeOffset.UtcNow, ReadablePath: true);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(next).Length + (i == 1 ? 0 : 1);
             if (length + bytes > ItchArchiveStore.MaxManifestBytes - 80) break;
             packages.Add(next);

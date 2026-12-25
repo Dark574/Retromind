@@ -9,6 +9,76 @@ namespace Retromind.Tests.Services.LocalArchive;
 public sealed partial class LocalArchiveStoreTests
 {
     [Fact]
+    public async Task F28K16_LinkedMainGroupsStayVisibleAsPackagesButLeaveTheIndependentDropdown()
+    {
+        using var root = new TemporaryDirectory();
+        var store = Existing(root);
+        var firstPath = Native(root, "Archive/first/gtb.sh");
+        var secondPath = Native(root, "Archive/second/sc2.sh");
+        var first = await AddAsync(store, firstPath, "Gratuitous Tank Battles");
+        var second = await AddAsync(store, secondPath, "Star Control II");
+        var one = new MediaItem("Gratuitous Tank Battles") { Id = "installed-gtb" };
+        var two = new MediaItem("Star Control II") { Id = "installed-sc2" };
+        var games = LocalArchiveGameChoices.Library([new MediaNode("Test") { Items = [one, two] }], new());
+        var initial = (await store.CatalogAsync())!;
+        var form = Open(initial, first);
+        Assert.Equal(3, form.Products.Count);
+        var linkedFirst = await store.EditAsync(Link(initial, first, games.Single(choice => choice.Link.Key.Id == one.Id).Link), _ => false);
+        await store.EditAsync(Link(linkedFirst.Catalog, second, games.Single(choice => choice.Link.Key.Id == two.Id).Link), _ => false);
+        var restarted = (await Existing(root).CatalogAsync())!;
+        Assert.Equal(2, restarted.Index.Products.Count);
+        foreach (var registration in new[] { first, second })
+        {
+            var linked = Open(restarted, registration);
+            Assert.True(linked.HasGameLink);
+            Assert.False(linked.ShowProductChoice);
+            Assert.Single(linked.Products);
+            Assert.Equal(registration.Product, Assert.Single(linked.Products).Id);
+        }
+        await store.EditAsync(Link(restarted, first, null), _ => false);
+        var unlinked = (await Existing(root).CatalogAsync())!;
+        Assert.False(Open(unlinked, first).HasGameLink);
+        Assert.Equal(2, Open(unlinked, first).Products.Count);
+        Assert.False(Open(unlinked, second).ShowProductChoice);
+        Assert.Equal(2, unlinked.Manifest.Products.SelectMany(group => group.Packages).Count());
+        Assert.True(File.Exists(firstPath));
+        Assert.True(File.Exists(secondPath));
+
+        LocalArchiveImportViewModel Open(LocalArchiveCatalog catalog, LocalArchiveImportResult registration) =>
+            new(store, _ => Task.FromResult(Array.Empty<string>()), (_, _) => Task.FromResult(false),
+                Edit(catalog, registration.Product, registration.Package), catalog, _ => false, _ => games,
+                (_, _) => Task.FromResult<LocalArchiveGameChoice?>(null));
+    }
+
+    [Theory]
+    [InlineData(LocalArchivePackageType.Patch)]
+    [InlineData(LocalArchivePackageType.Expansion)]
+    public async Task F28K08_TypeChangeCannotMoveAPackageReferencedByTheLibrary(LocalArchivePackageType type)
+    {
+        using var root = new TemporaryDirectory();
+        var store = Existing(root);
+        var source = await AddAsync(store, Native(root, "Archive/source/setup.sh"), "Source");
+        var destination = await AddAsync(store, Native(root, "Archive/target/setup.sh"), "Target");
+        var catalog = (await store.CatalogAsync())!;
+        var edit = Edit(catalog, source.Product, source.Package) with
+        {
+            Type = type,
+            GameLink = LocalArchiveGameLink.TryCreate(LocalArchiveGameKind.Local, catalog.Manifest.Archive, destination.Product.ToString("N")),
+            LibraryReference = key => key.Archive == catalog.Manifest.Archive && key.Product == source.Product && key.Package == source.Package
+        };
+        var exception = await Assert.ThrowsAsync<LocalArchiveException>(() => store.EditAsync(edit, _ => false));
+        Assert.Equal(LocalArchiveFailure.AssignmentReferenced, exception.Failure);
+        var sameGroup = edit with { GameLink = null, Destination = source.Product };
+        var reclassified = await Assert.ThrowsAsync<LocalArchiveException>(() => store.EditAsync(sameGroup, _ => false));
+        Assert.Equal(LocalArchiveFailure.AssignmentReferenced, reclassified.Failure);
+        Assert.Equal(catalog.Stamp, (await store.CatalogAsync())!.Stamp);
+        var moved = await store.EditAsync(edit with { LibraryReference = _ => false }, _ => false);
+        Assert.Equal(destination.Product, moved.Product);
+        Assert.DoesNotContain(source.Product, moved.Catalog.Index.Products.Keys);
+        Assert.Equal(type, Assert.Single(moved.Catalog.Index.Products[moved.Product].Packages, p => p.Id == source.Package).Type);
+    }
+
+    [Fact]
     public async Task F28J03_ImportsAndReassignsOnlyTheChosenMainPackageAcrossReopen()
     {
         using var root = new TemporaryDirectory();

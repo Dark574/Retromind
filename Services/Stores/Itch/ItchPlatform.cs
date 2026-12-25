@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Retromind.Resources;
 
 namespace Retromind.Services.Stores.Itch;
@@ -9,6 +10,7 @@ internal static class ItchPlatform
 
     private static readonly string[] Platforms = ["linux", "windows", Browser];
 
+    internal static IReadOnlyList<string> Values { get; } = Array.AsReadOnly(Platforms);
     internal static string[] Labels() => Array.ConvertAll(Platforms, Label);
     internal static int Index(string? platform) => Array.IndexOf(Platforms, platform);
     internal static string At(int index) => Platforms[index];

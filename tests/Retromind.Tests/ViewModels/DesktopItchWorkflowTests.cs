@@ -20,6 +20,37 @@ public sealed class DesktopItchWorkflowTests
     [InlineData("linux", true)]
     [InlineData("windows", false)]
     [InlineData("windows", true)]
+    [InlineData("html", false)]
+    [InlineData("html", true)]
+    public void F28K04_F28K05_ManualReplacementHasTheSamePlatformAndIdentityAsInitialInstall(string platform, bool account)
+    {
+        var first = DesktopItchWorkflow.ManualPackageChoices().Single(choice => choice.Value.Platform == platform).Value;
+        var installed = new ItchInstallReceipt(Guid.NewGuid(), "game", "207", null, null, platform,
+            new string('A', 64), null!, ItchPackageOrigin.ManualFile);
+        var session = Guid.NewGuid();
+        var current = account ? new ItchPackageList(207, session, false, [], null) : null;
+        var replacement = DesktopItchWorkflow.ManualReplacementSelection(installed, current);
+        Assert.Equal(first.Platform, replacement.Platform);
+        Assert.Equal(first.Upload.Html, replacement.Upload.Html);
+        Assert.Equal(first.Upload.Linux, replacement.Upload.Linux);
+        Assert.Equal(first.Upload.Windows, replacement.Upload.Windows);
+        Assert.True(replacement.Upload.CanUseLocalPackage);
+        Assert.Equal(0, replacement.AccountId);
+        Assert.Equal(Guid.Empty, replacement.Session);
+        Assert.Null(replacement.Upload.Id);
+        Assert.Null(replacement.Upload.BuildId);
+        var bound = DesktopItchWorkflow.ManualReplacementSelection(installed with { Upload = 301, Build = 77 }, current);
+        Assert.Equal(account ? 207 : 0, bound.AccountId);
+        Assert.Equal(account ? session : Guid.Empty, bound.Session);
+        Assert.Equal(301, bound.Upload.Id);
+        Assert.Equal(77, bound.Upload.BuildId);
+    }
+
+    [Theory]
+    [InlineData("linux", false)]
+    [InlineData("linux", true)]
+    [InlineData("windows", false)]
+    [InlineData("windows", true)]
     public async Task F28F_ManualDownloadUsesExistingProviderItemAndOptionalArchive(string platform, bool archive)
     {
         using var root = new TemporaryDirectory();

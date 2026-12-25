@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Models.Stores;
@@ -37,6 +39,44 @@ public sealed class ItchManualInstallationTests
         Assert.Equal("selected/Game", result.Item.CustomFields[CustomFieldKeyHelper.StoreInstallPath]);
         Assert.True(File.Exists(temp.GetPath("selected/Game", platform == "linux" ? "run.sh" : "Game.exe")));
         Assert.Equal(platform == "linux" ? MediaType.Native : MediaType.Emulator, result.Item.MediaType);
+    }
+
+    [Theory]
+    [InlineData("linux", false, false)]
+    [InlineData("linux", true, false)]
+    [InlineData("linux", false, true)]
+    [InlineData("linux", true, true)]
+    [InlineData("windows", false, false)]
+    [InlineData("windows", true, false)]
+    [InlineData("windows", false, true)]
+    [InlineData("windows", true, true)]
+    public async Task F28K06_F28K07_ManualPackageInstallsInEachNativeMode(string platform, bool direct, bool archive)
+    {
+        using var temp = new TemporaryDirectory();
+        var zip = CreateArchive(temp, platform, "local.zip");
+        var result = await ExecuteReloadedAsync(temp, zip, platform, direct: direct, archivePackage: archive);
+        Assert.Equal(DownloadState.Completed, result.Job.State);
+        Assert.Equal(direct, result.Settings.DownloadManagerDisabled);
+        Assert.Equal(!archive, result.Settings.GameArchiveDisabled);
+        var install = new ItchInstallation(temp.RootPath, result.Job);
+        var receipt = Assert.IsType<ItchInstallReceipt>(install.Recover(install.Target()));
+        Assert.Equal(platform, receipt.Platform);
+        Assert.Equal(archive, receipt.ArchiveGeneration.HasValue);
+        var reopened = JsonSerializer.Deserialize<MediaItem>(JsonSerializer.Serialize(result.Item))!;
+        Assert.Equal(platform == "windows" ? "test-runner" : null, reopened.RunnerVersionId);
+        if (platform == "windows")
+        {
+            using var portable = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
+            Assert.Equal(temp.GetPath("wine"), LaunchExecutablePathHelper.ResolveConfiguredPath(reopened.LauncherPath));
+        }
+        if (platform == "linux")
+        {
+            using var started = Process.Start(new ProcessStartInfo(temp.GetPath("selected/Game/run.sh")) { UseShellExecute = false });
+            Assert.NotNull(started);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await started.WaitForExitAsync(timeout.Token);
+            Assert.Equal(0, started.ExitCode);
+        }
     }
 
     [Theory]

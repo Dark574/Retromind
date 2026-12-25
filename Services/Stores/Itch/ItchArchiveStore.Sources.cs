@@ -158,10 +158,12 @@ internal sealed partial class ItchArchiveStore
 
         if (!inside) return null;
         if (!ItchArchiveMetadata.IsAdoptablePath(relative) || manifest.Packages.Any(entry => !entry.InPlace &&
-            StoreMutationSafety.Contains(Path.GetDirectoryName(Path.Combine(root.Path, entry.PackagePath))!, input.FilePath)))
+            StoreMutationSafety.Contains(Path.GetDirectoryName(Path.Combine(root.Path, entry.PackagePath))!, input.FilePath)) ||
+            ReadSearchReservations(settings, root.Entry, ct).Any(reservation =>
+                StoreMutationSafety.Contains(Path.Combine(root.Path, reservation.Folder), input.FilePath)))
             throw new ItchException(ItchFailure.ArchiveChanged);
 
-        var adopted = receipt with { PackagePath = relative!, InPlace = true };
+        var adopted = receipt with { PackagePath = relative!, InPlace = true, ReadablePath = false };
         var located = Locate(root, adopted);
         input.Verify();
         ct.ThrowIfCancellationRequested();

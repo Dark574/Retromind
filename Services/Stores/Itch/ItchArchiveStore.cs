@@ -166,27 +166,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
             var stamp = await VerifyPackageAsync(staged, reservedReceipt, ct).ConfigureAwait(false);
             return PublishDirectory(root, parent, staged, job, manifest, reservedReceipt, settings, ct, afterPublish, stamp);
         }
-        var gamePath = GameDirectory(root, order.Title, product, create: false);
-        if (gamePath is not { } game)
-            return null;
-        if (OpenGeneration(game, job.Id.ToString("N")) is { } final)
-        {
-            var entry = ReadReceipt(final, job, product);
-            var verified = await VerifyPackageAsync(final, entry, ct).ConfigureAwait(false);
-            var registeredManifest = Register(root, order, manifest, entry, settings, new(verified, final.Entry));
-            return new(final, entry) { CleanupPending = registeredManifest.Cleanup != null };
-        }
-        if (manifest.Packages.Any(entry => entry.Generation == job.Id))
-            throw new ItchException(ItchFailure.ArchiveChanged);
-        if (OpenGeneration(game, Pending(job.Id)) is not { } pending ||
-            Read<ItchArchiveReceipt>(pending, ReceiptName) == null)
-            return null;
-        var receipt = ReadReceipt(pending, job, product);
-        using var handle = new DirectoryHandle(pending.Path, pending.Entry);
-        if (handle.ReadRegularFile(Path.GetFileName(receipt.PackagePath)) == null)
-            return null; // A copy may have stopped before its no-replace rename.
-        var checkedStamp = await VerifyPackageAsync(pending, receipt, ct).ConfigureAwait(false);
-        return PublishDirectory(root, game, pending, job, manifest, receipt, settings, ct, afterPublish, checkedStamp);
+        return null;
     }
 
     internal async Task<Published> PublishAsync(DownloadJob job, ItchPackageFile input, ItchLocalPackage package,
@@ -232,9 +212,11 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         var evidence = package.ArchiveEvidence ?? new(order.Association?.Offer ?? order.Offer, null);
         var providerGame = order.Association == null ? ItchArchiveMetadata.ProviderId(product) : order.Association.GameId;
         var receipt = new ItchArchiveReceipt(job.Id, providerGame, order.Title, plan.UploadId, plan.BuildId,
-            job.Platform!, ItchArchiveMetadata.PackagePath(order.Title, product, job.Id, format), format, package.Length,
+            job.Platform!, $"{SafeName(order.Title, "Game")}/{ItchPlatform.Folder(job.Platform!)}/Package/{ItchArchiveMetadata.FileName(format)}",
+            format, package.Length,
             package.Sha256, origin, evidence, DateTimeOffset.UtcNow,
-            Product: ItchArchiveMetadata.ProviderId(product) != providerGame || ItchArchiveMetadata.IsLocalProduct(product) ? product : null, ManualVersion: order.ManualVersion ?? plan.LocalSource?.DisplayVersion, ProviderTitle: order.Association?.Title);
+            Product: ItchArchiveMetadata.ProviderId(product) != providerGame || ItchArchiveMetadata.IsLocalProduct(product) ? product : null,
+            ManualVersion: order.ManualVersion ?? plan.LocalSource?.DisplayVersion, ProviderTitle: order.Association?.Title, ReadablePath: true);
         if (!receipt.IsValid)
             throw new ItchException(ItchFailure.InvalidPackage);
         var reservation = ReadReservation(root, job, product);
@@ -245,32 +227,19 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
                 return imported;
         }
         EnsureManifestCapacity(manifest, receipt);
-        var legacyGame = reservation == null ? GameDirectory(root, order.Title, product, create: false) : null;
-        var legacyPending = legacyGame is { } existing ? OpenGeneration(existing, Pending(job.Id)) : null;
-        StoreDirectoryDeletionHelper.DirectoryIdentity game, pending;
-        if (legacyPending != null)
-        {
-            game = legacyGame!.Value;
-            pending = legacyPending.Value;
-        }
-        else
-        {
-            // Old pending jobs retain their historical path; all new jobs reserve a readable one.
-            reservation ??= ReservePath(root, manifest, receipt, input, job, settings);
-            game = OpenReservedParent(root, reservation);
-            receipt = reservation.Receipt;
-            if (receipt.Sha256 != package.Sha256 || receipt.Length != package.Length)
-                throw new ItchException(ItchFailure.ArchiveChanged);
-            pending = OpenGeneration(root, Pending(job.Id)) ?? CreateChild(root, Pending(job.Id));
-        }
+        reservation ??= ReservePath(root, manifest, receipt, input, job, settings);
+        var game = OpenReservedParent(root, reservation);
+        receipt = reservation.Receipt;
+        if (receipt.Sha256 != package.Sha256 || receipt.Length != package.Length)
+            throw new ItchException(ItchFailure.ArchiveChanged);
+        var pending = OpenGeneration(root, Pending(job.Id)) ?? CreateChild(root, Pending(job.Id));
         if (OpenGeneration(game, GenerationName(receipt)) != null)
             throw new ItchException(ItchFailure.TargetOccupied);
         using var pendingHandle = new DirectoryHandle(pending.Path, pending.Entry);
         if (Read<ItchArchiveReceipt>(pending, ReceiptName) is { } prepared)
         {
-            if (!MatchesJob(prepared, job, product) || prepared.Sha256 != receipt.Sha256)
+            if (prepared != receipt)
                 throw new ItchException(ItchFailure.ArchiveChanged);
-            receipt = prepared;
         }
         else
         {
@@ -306,18 +275,16 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
         var binding = new ItchArchiveFileBinding(verified, pending.Entry);
         var updated = WithCleanupPublication(manifest, RegisteredManifest(manifest, receipt, binding), order, receipt, settings, null);
         var serialized = SerializeManifest(updated);
-        if (receipt.ReadablePath)
+        using (var staging = new DirectoryHandle(root.Path, root.Entry))
         {
-            using var staging = new DirectoryHandle(root.Path, root.Entry);
             game.Verify();
             staging.PublishNewDirectory(Pending(job.Id), pending.Entry, name, parent);
             staging.Flush();
         }
-        else parent.PublishNewDirectory(Pending(job.Id), pending.Entry, name);
         parent.Flush();
         afterPublish?.Invoke();
         Register(root, order, manifest, receipt, settings, binding, prepared: updated, serialized: serialized);
-        if (receipt.ReadablePath) ClearReservation(root, job.Id, receipt);
+        ClearReservation(root, job.Id, receipt);
         return new(new(Path.Combine(game.Path, name), pending.Entry), receipt) { CleanupPending = updated.Cleanup != null };
     }
 
@@ -466,7 +433,7 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     private static bool MatchesJob(ItchArchiveReceipt receipt, DownloadJob job, string product) =>
         receipt.IsValid && receipt.Generation == job.Id && receipt.ProductKey == product &&
         receipt.GameId == (job.Itch!.Archive!.Association == null ? ItchArchiveMetadata.ProviderId(product) : job.Itch.Archive.Association.GameId) &&
-        receipt.ManualVersion == job.Itch.Archive.ManualVersion &&
+        receipt.ManualVersion == (job.Itch.Archive.ManualVersion ?? job.Itch.LocalSource?.DisplayVersion) &&
         receipt.ProviderTitle == job.Itch.Archive.Association?.Title && receipt.Title == job.Itch!.Archive!.Title &&
         receipt.UploadId == job.Itch.UploadId && receipt.BuildId == job.Itch.BuildId && receipt.Platform == job.Platform && receipt.Origin == Origin(job.Itch);
 
@@ -599,16 +566,6 @@ internal sealed partial class ItchArchiveStore(string dataRoot, Func<string, lon
     }
 
     private static string Pending(Guid job) => $".pending-{job:N}";
-
-    private static StoreDirectoryDeletionHelper.DirectoryIdentity? GameDirectory(StoreDirectoryDeletionHelper.DirectoryIdentity root,
-        string title, string product, bool create)
-    {
-        var games = OpenGeneration(root, "Games") ?? (create ? CreateChild(root, "Games") : null);
-        if (games is not { } parent)
-            return null;
-        var name = ItchArchiveMetadata.FolderName(title, product);
-        return OpenGeneration(parent, name) ?? (create ? CreateChild(parent, name) : null);
-    }
 
     private static StoreDirectoryDeletionHelper.DirectoryIdentity? OpenGeneration(StoreDirectoryDeletionHelper.DirectoryIdentity parent, string name)
     {

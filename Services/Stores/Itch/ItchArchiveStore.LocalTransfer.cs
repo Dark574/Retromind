@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using Retromind.Models;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.LocalArchive;
@@ -24,8 +25,16 @@ internal sealed partial class ItchArchiveStore
             writer = Lock(directory, operation);
             readers = Lease(root, MarkerName, exclusive: true, transfer: operation);
             var manifest = ReadManifest(directory, target.Id, out var stamp, out _, initialize: false);
-            if (files.Any(file => file.Path.Split('/')[0].Equals("Games", StringComparison.OrdinalIgnoreCase) ||
-                manifest.Packages.Any(package => Helpers.FileSystemPathIdentity.Equals(file.Path, package.PackagePath)) ||
+            var managed = manifest.Packages.Where(package => !package.InPlace).Select(package => Path.GetDirectoryName(package.PackagePath)!)
+                .Concat(root.EnumerateNames().Where(IsReservationName).SelectMany(name => new[]
+                {
+                    Path.GetDirectoryName(ReadPathReservation(directory, name).Receipt.PackagePath)!,
+                    name[..^5]
+                })).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var registered = manifest.Packages.Select(package => package.PackagePath).ToHashSet(Helpers.FileSystemPathIdentity.Comparer);
+            if (files.Any(file => file.Path.Split('/').Any(part => part.StartsWith(".pending-", StringComparison.OrdinalIgnoreCase) ||
+                    part.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase)) || UnderManagedFolder(file.Path, managed) ||
+                registered.Contains(file.Path) ||
                 manifest.FileBindings?.Values.Any(binding => ArchiveFileEvidence.SameEntry(file.Stamp.Identity,
                     binding.Stamp.Identity, ArchiveBinding.Remounted)) == true))
                 throw new LocalArchiveException(LocalArchiveFailure.AlreadyRegistered);
@@ -49,5 +58,12 @@ internal sealed partial class ItchArchiveStore
             root.Dispose();
             throw;
         }
+    }
+
+    private static bool UnderManagedFolder(string path, IReadOnlySet<string> managed)
+    {
+        for (var parent = Path.GetDirectoryName(path); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+            if (managed.Contains(parent)) return true;
+        return false;
     }
 }

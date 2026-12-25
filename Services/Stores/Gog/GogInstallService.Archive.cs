@@ -25,7 +25,7 @@ internal sealed record GogArchiveVariant(GogInstallPlatform Platform, string Lan
 
 public sealed partial class GogInstallService
 {
-    internal sealed record ArchivePart(string? Id, long? Size, string? Downlink)
+    internal sealed record ArchivePart(string? Id, long? Size, string? Downlink, string? Metadata = null)
     {
         public override string ToString() => nameof(ArchivePart);
     }
@@ -152,7 +152,9 @@ public sealed partial class GogInstallService
         {
             if (file.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("GOG returned an invalid installer part.");
-            var part = new ArchivePart(GetString(file, "id"), GetLong(file, "size"), GetString(file, "downlink"));
+            var part = new ArchivePart(GetString(file, "id"), GetLong(file, "size"), GetString(file, "downlink"),
+                GogArchiveManifestStore.CheckKey(file.EnumerateObject().OrderBy(property => property.Name, StringComparer.Ordinal)
+                    .Select(property => new { property.Name, property.Value }).ToArray()));
             if (part.Downlink is not { Length: > 0 } link)
                 problem = new(GogArchiveCheckIssue.MissingInstallerLink, GogArchiveApiEndpoint.Product);
             else if (!links.TryAdd(link, (part, file)))

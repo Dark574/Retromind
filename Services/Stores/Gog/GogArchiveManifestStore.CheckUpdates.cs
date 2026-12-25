@@ -27,8 +27,14 @@ internal sealed partial class GogArchiveManifestStore
                     return new GogArchiveOfferObservation(item.Product.Id, offer.Platform, offer.Language, offer.GroupId,
                         offer.VersionLabel, GogArchiveOfferBasis.Revision(item.Product.Id, offer), "", [], null,
                         GogArchiveUpdateStatus.Unchecked, item.CheckedAt, item.CheckedAt, Offer: offer);
-                });
-                checks.RecordOffers(GogArchiveTarget.Capture(selection), ObserveCheckBinding(archive), account, observations);
+                }).ToArray();
+                if (observations.Length == 0) return;
+                var target = GogArchiveTarget.Capture(selection);
+                var binding = ObserveCheckBinding(archive);
+                var products = observations.Select(row => row.ProductId).ToHashSet(StringComparer.Ordinal);
+                var overview = ReadOverview(archive, CancellationToken.None, checkMissingReceipts: false, integrityProducts: products);
+                checks.RecordCleanupOffers(target, binding, observations, overview.Receipts);
+                checks.RecordOffers(target, binding, account, observations);
             }
             catch (Exception ex) when (IsFileError(ex)) { checks.ReportObservationFailure(ex); }
         });

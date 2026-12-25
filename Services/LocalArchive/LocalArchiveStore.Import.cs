@@ -165,20 +165,22 @@ internal sealed partial class LocalArchiveStore
 
     }
 
-    private static void ValidateZip(LocalArchiveImport request, string path, CancellationToken ct, bool validateContent = true)
+    private static void ValidateZip(LocalArchiveImport request, string path, CancellationToken ct, bool validateContent = true,
+        IReadOnlyList<string>? previousCompanions = null)
     {
-        var companions = ZipCompanionPaths(request.Selection.Entry.Path, request.Companions);
-        if (!LocalArchiveZip.Inspect(path, request.Selection.Entry.Stamp, ct, validateContent, companions).Any(entry =>
+        var companions = ZipCompanionPaths(request.Selection.Entry.Path, request.Companions.Select(part => part.Path));
+        if (!LocalArchiveZip.Inspect(path, request.Selection.Entry.Stamp, ct, validateContent, request.Selection.ZipEntry,
+                companions, previousCompanions).Any(entry =>
             entry.Path == request.Selection.ZipEntry && entry.Platform == request.Selection.Platform))
             throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller, path);
     }
 
-    private static string[] ZipCompanionPaths(string zip, IEnumerable<LocalArchiveSelectionFile> parts)
+    private static string[] ZipCompanionPaths(string zip, IEnumerable<string> parts)
     {
         var paths = parts.Select(part =>
         {
-            var relative = Path.GetRelativePath(Path.GetDirectoryName(zip) is { Length: > 0 } directory ? directory : ".", part.Path);
-            if (!TransferPath(relative)) throw new LocalArchiveException(LocalArchiveFailure.OutsideArchive, part.Path);
+            var relative = Path.GetRelativePath(Path.GetDirectoryName(zip) is { Length: > 0 } directory ? directory : ".", part);
+            if (!TransferPath(relative)) throw new LocalArchiveException(LocalArchiveFailure.OutsideArchive, part);
             return relative;
         }).ToArray();
         if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length)

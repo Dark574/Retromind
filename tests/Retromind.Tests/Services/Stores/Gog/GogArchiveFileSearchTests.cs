@@ -16,6 +16,57 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F28K12_ReservedItchArchiveNeverAppearsAsAFreeFile(bool published)
+    {
+        using var root = new TemporaryDirectory();
+        var settings = GameArchiveConfiguration.Confirm(new(), root.GetPath("Archive"), root.RootPath, false);
+        var itch = new ItchArchiveStore(root.RootPath);
+        var target = itch.Current(settings);
+        var plan = ItchArchiveStoreTests.F26Plan(target, 90, 5);
+        var job = ItchArchiveStoreTests.Order(plan);
+        var work = StoreDirectoryDeletionHelper.CaptureDirectory(root.CreateDirectory("paused"));
+        ItchArchiveStoreTests.CreateZip(work.Path, "queued payload");
+        using (var input = ItchPackageFile.Open(work, "package"))
+        {
+            var package = await input.HashAsync(null, null, default);
+            Action stop = () => throw new IOException("Simulated interruption");
+            await Assert.ThrowsAsync<IOException>(() => itch.PublishAsync(job, input, package, settings, default,
+                beforePublish: published ? null : stop, afterPublish: published ? stop : null));
+        }
+        var archive = root.GetPath("Archive/itch.io");
+        var reservation = Path.Combine(archive, $".pending-{job.Id:N}.json");
+        using var document = JsonDocument.Parse(File.ReadAllBytes(reservation));
+        var packagePath = Path.Combine(archive, document.RootElement.GetProperty("Receipt").GetProperty("PackagePath").GetString()!);
+        Assert.Equal(published, File.Exists(packagePath));
+        var free = root.CreateFile("Archive/itch.io/.pending-unrelated.zip", "unrelated file");
+        var invalidReservation = root.CreateFile($"Archive/itch.io/.pending-{Guid.NewGuid():N}.json", "not an archive reservation");
+        var search = new ArchiveFileSearch(root.RootPath, new());
+        using var monitor = new GogArchiveManifestTests.OpenMonitor(published ? [packagePath] : [free]);
+        var result = await search.SearchAsync(settings, null, default);
+        Assert.DoesNotContain(result.Hits, hit => Absolute(hit) == packagePath || Absolute(hit) == reservation);
+        Assert.Contains(result.Hits, hit => Absolute(hit) == free);
+        Assert.Contains(result.Hits, hit => Absolute(hit) == invalidReservation);
+        Assert.Equal(0, monitor.CountOpens()[published ? packagePath : free]);
+        if (published)
+        {
+            var other = ItchArchiveStoreTests.ImportPlan(root, target, packagePath);
+            var importer = ItchArchiveStoreTests.Order(other) with { StoreGameId = "3" };
+            using var input = other.LocalSource!.Open(root.RootPath);
+            var package = await input.HashAsync(null, null, default);
+            var failure = await Assert.ThrowsAsync<ItchException>(() => itch.PublishAsync(importer, input, package, settings, default));
+            Assert.Equal(ItchFailure.ArchiveChanged, failure.Failure);
+        }
+        Assert.NotNull(await itch.RecoverAsync(job, settings, default));
+        Assert.Single(itch.Browse(settings).Packages);
+        Assert.False(File.Exists(reservation));
+        Assert.DoesNotContain((await search.SearchAsync(settings, null, default)).Hits, hit => Absolute(hit) == packagePath);
+
+        static string Absolute(ArchiveFileSearchHit hit) => Path.Combine(hit.Root, hit.Path);
+    }
+
     [Fact]
     public async Task F28I02_FindsUnknownFilesAcrossAllProvidersWithoutOpeningPayloads()
     {

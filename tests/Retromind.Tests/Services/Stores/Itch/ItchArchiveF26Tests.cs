@@ -86,8 +86,8 @@ public sealed partial class ItchArchiveStoreTests
         static ItchArchiveReceipt Clone(ItchArchiveReceipt receipt, int game)
         {
             var generation = Guid.NewGuid();
-            return receipt with { Generation = generation, GameId = game, ReadablePath = false,
-                PackagePath = ItchArchiveMetadata.PackagePath(receipt.Title, game, generation, receipt.Format) };
+            return receipt with { Generation = generation, GameId = game,
+                PackagePath = $"Test {game}/Linux/{generation:N}/{Path.GetFileName(receipt.PackagePath)}" };
         }
     }
 

@@ -17,6 +17,37 @@ namespace Retromind.Tests.Services.LocalArchive;
 public sealed partial class LocalArchiveStoreTests
 {
     [Fact]
+    public async Task F28K09_ZipPartsAreCheckedWithExternalFilesRelativeToTheChosenInstaller()
+    {
+        using var root = new TemporaryDirectory();
+        var store = Existing(root);
+        LocalGameInstallerTests.MakePe(root, "contents/Game/setup.exe");
+        LocalGameInstallerTests.MakePe(root, "contents/Patch/setup.exe");
+        root.CreateFile("contents/Game/setup-1.bin", "part one");
+        root.CreateFile("contents/Patch/setup-2.bin", "unrelated part");
+        var zip = root.GetPath("Archive/bundle.zip");
+        ZipFile.CreateFromDirectory(root.GetPath("contents"), zip);
+        var second = root.CreateFile("Archive/setup-2.bin", "part two");
+        var third = root.CreateFile("Archive/setup-3.bin", "part three");
+        var selection = await store.InspectAsync(zip);
+        Assert.Equal(2, selection.ZipEntries!.Length);
+        var chosen = selection with { ZipEntry = "Game/setup.exe", Platform = LocalInstallPlatform.Windows };
+        var partial = await store.InspectCompanionsAsync([third]);
+        var request = Request(chosen) with { Companions = partial, ConfirmedParts = true };
+        var incomplete = await Assert.ThrowsAsync<LocalArchiveException>(() => store.ImportAsync(request));
+        Assert.Equal(MissingPart, incomplete.Failure);
+        Assert.Equal("setup-2.bin", incomplete.Subject);
+        var result = await store.ImportAsync(request with { Companions = await store.InspectCompanionsAsync([second, third]) });
+        var catalog = (await store.CatalogAsync())!;
+        var edit = Edit(catalog, result.Product, result.Package);
+        var error = await Assert.ThrowsAsync<LocalArchiveException>(() => store.EditAsync(edit with { CompanionSelection = partial }, _ => false));
+        Assert.Equal(MissingPart, error.Failure);
+        Assert.Equal("setup-2.bin", error.Subject);
+        Assert.Equal(catalog.Stamp, (await store.CatalogAsync())!.Stamp);
+        Assert.True(File.Exists(zip));
+    }
+
+    [Fact]
     public async Task F28H_FreeZipCanMoveFromAssignedGogFolderWithoutIgnore()
     {
         using var root = new TemporaryDirectory();
@@ -131,7 +162,7 @@ public sealed partial class LocalArchiveStoreTests
         var directoryCollision = root.CreateFile("Archive/empty", "directory collision");
         var selection = await store.InspectAsync(zip);
         foreach (var companion in new[] { data, directoryCollision })
-            await Fails(UnsupportedInstaller, async () => await store.ImportAsync(Request(selection) with
+            await Fails(TargetExists, async () => await store.ImportAsync(Request(selection) with
                 { Companions = await store.InspectCompanionsAsync([companion]), ConfirmedParts = true }));
         var damaged = valid.ToArray();
         var offset = damaged.AsSpan().IndexOf("recognizable payload"u8);

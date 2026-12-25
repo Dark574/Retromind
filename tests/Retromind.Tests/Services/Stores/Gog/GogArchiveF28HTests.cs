@@ -129,17 +129,20 @@ public sealed partial class GogArchiveCleanupTests
         Assert.All(await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default),
             choice => Assert.False(choice.CanSelect));
 
+        var account = new string('A', 64);
         void Observe(GogArchivePackageReceipt receipt)
         {
             var now = DateTimeOffset.UtcNow;
-            f.Checks.RecordOffers(GogArchiveTarget.Capture(f.Settings), preview.Overview.CheckBinding!, new string('A', 64),
+            f.Checks.RecordOffers(GogArchiveTarget.Capture(f.Settings), preview.Overview.CheckBinding!, account,
                 [new(receipt.Assignment.ProductId, receipt.Platform, receipt.Language, receipt.GroupId, receipt.VersionLabel,
                     receipt.PackageRevision, "basis", [receipt.GenerationId], receipt.GenerationId, GogArchiveUpdateStatus.Current, now, now)]);
         }
 
         Observe(replacement);
         Observe(rename);
-        var choices = await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default);
+        Assert.All(await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default, new string('B', 64)),
+            choice => Assert.False(choice.CanSelect));
+        var choices = await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default, account);
         var selected = Assert.Single(choices, choice => choice.CanSelect);
         Assert.Equal(dlc.GenerationId, selected.Plan!.Key.Package);
         Assert.True(selected.UnclearOrder);

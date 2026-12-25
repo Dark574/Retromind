@@ -18,7 +18,8 @@ public sealed partial class GogArchiveCleanupTests
     public async Task F16MissingReceiptDiagnosisFollowsPublishedPackageAcrossRefreshAndRestart(bool observedOffer)
     {
         using var f = new Fixture(recordChecks: true);
-        using var api = new Api([], [], signedIn: false, checkStore: f.Checks);
+        using var api = new Api([], [], checkStore: f.Checks);
+        await api.SignInAsync();
         var assignment = await F16Unproven(f, "11", "KeeperFX", "keeper.sh", observedOffer ? "installer" : "original");
         var before = await f.Store.LoadOverviewAsync(f.Settings);
         var raw = F16MissingObservation(before, assignment.ProductId, observedOffer ? F16Offer("keeper.sh", "installer") : null);
@@ -84,13 +85,22 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Empty(api.RequestPaths);
         Assert.Contains(f.Checks.ReadOffers(GogArchiveTarget.Capture(f.Settings), new HashSet<string> { "11" }),
             row => row.Problem?.Issue == GogArchiveCheckIssue.MissingReceipt);
+
+        using var otherAccount = new Api([], [], checkStore: f.Checks);
+        await otherAccount.SignInAsync("other");
+        using var otherView = CreateRefreshModel(f, otherAccount);
+        await otherView.LoadAssignments.ExecuteAsync(null);
+        var otherVariant = Assert.Single(Assert.Single(otherView.OverviewProducts).Variants);
+        Assert.Equal(Unchecked, otherVariant.Status);
+        Assert.DoesNotContain("GOG offers", otherVariant.Details);
     }
 
     [Fact]
     public async Task F16MixedVariantsRetainTheRealMissingReceiptAndRemoveOnlyItsOwnFilterHit()
     {
         using var f = new Fixture(recordChecks: true);
-        using var api = new Api([], [], signedIn: false, checkStore: f.Checks);
+        using var api = new Api([], [], checkStore: f.Checks);
+        await api.SignInAsync();
         var windows = await f.Publish("11", "1.2.1", "windows", installerFileName: "setup_windows.exe", binParts: 0);
         var reference = await BindUnverified(f, windows.Assignment, "old-linux.sh");
         var overview = await f.Store.LoadOverviewAsync(f.Settings);
@@ -137,7 +147,8 @@ public sealed partial class GogArchiveCleanupTests
     public async Task F16FilteredFamilyKeepsMainDetailsAndAllSevenChildrenAfterClearingFilter()
     {
         using var f = new Fixture(recordChecks: true);
-        using var api = new Api([], [], signedIn: false, checkStore: f.Checks);
+        using var api = new Api([], [], checkStore: f.Checks);
+        await api.SignInAsync();
         var main = await f.Publish("11", "0.73", "hospital", installerFileName: "hospital.exe", binParts: 0);
         for (var index = 0; index < 5; index++)
             await f.Publish((20 + index).ToString(), "0.73", $"dlc {index}", parent: "11",
@@ -180,7 +191,8 @@ public sealed partial class GogArchiveCleanupTests
     public async Task F16ProviderErrorRemainsAndMissingMainGroupHasNoInstallerActions()
     {
         using var f = new Fixture(recordChecks: true);
-        using var api = new Api([], [], signedIn: false, checkStore: f.Checks);
+        using var api = new Api([], [], checkStore: f.Checks);
+        await api.SignInAsync();
         var installed = await f.Publish("11", "1", "game", platform: GogInstallPlatform.Linux);
         var overview = await f.Store.LoadOverviewAsync(f.Settings);
         var offer = F16Offer("setup.sh", "game", version: "1");
@@ -314,5 +326,5 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     private static void F16Record(Fixture f, GogArchiveOverview overview, GogArchiveOfferObservation row) =>
-        f.Checks.RecordOffers(GogArchiveTarget.Capture(f.Settings), overview.CheckBinding!, new string('A', 64), [row]);
+        f.Checks.RecordOffers(GogArchiveTarget.Capture(f.Settings), overview.CheckBinding!, GogArchiveImportCheckpoint.Hash("1"), [row]);
 }

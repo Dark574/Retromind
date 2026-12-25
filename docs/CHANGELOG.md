@@ -11,6 +11,13 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ## [0.2.6-alpha] - unreleased
 
+### Fixed
+- Retromind keeps an older GOG installer when GOG offers it again, including after an account switch or a failed later check. Restricted download offers no longer appear as confirmed updates.
+- Replace manual itch.io packages, including HTML5 games, with a compatible local file when the archive is offline. Reinstall an unlinked manual game from its existing library entry and choose the runner for a Windows package after its start file is known.
+- Find archived itch.io browser games under the HTML5 platform filter. Keep pending archive packages out of the list of unrecorded files.
+- Keep linked local installers in their archive groups without listing them as independent games in the installer editor. Restore only compatible assignments and get the exact missing BIN filename for an incomplete ZIP installer set.
+- Store managed itch.io packages directly under the provider folder. A separate tool previews and moves older packages with a rollback journal.
+
 ### Added
 - Install downloadable itch.io HTML5 games from a download or the archive and open the installed page with Play in your default browser.
 - Resize all three columns in Library check and read the complete selected finding in the dialog.

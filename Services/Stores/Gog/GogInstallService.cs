@@ -205,7 +205,7 @@ public sealed partial class GogInstallService
         await ResolveInstallerPackageAsync(gameId, platform, null, ct).ConfigureAwait(false);
 
     internal async Task<GogInstallerPackage?> ResolveInstallerPackageAsync(
-        string gameId, GogInstallPlatform platform, string? language, CancellationToken ct)
+        string gameId, GogInstallPlatform platform, string? language, CancellationToken ct, bool reuseCheckedOffer = false)
     {
         if (string.IsNullOrWhiteSpace(gameId))
             throw new ArgumentException("Game ID is required.", nameof(gameId));
@@ -240,6 +240,14 @@ public sealed partial class GogInstallService
         var parts = ReadArchiveParts(selectedInstaller, filesElement, out var fileListProblem);
         if (fileListProblem != null)
             throw new InvalidDataException("GOG returned an inconsistent installer file list.");
+        var fileList = UpdateFileListKey(parts);
+        var selectedLanguage = GogInstallerFingerprint.NormalizeOptionalLanguage(GetString(selectedInstaller, "language"));
+        var selectedGroup = GetString(selectedInstaller, "id");
+        if (reuseCheckedOffer && fileList != null && selectedLanguage != null && !string.IsNullOrEmpty(selectedGroup) &&
+            FindUpdateOffer(gameId, platform, selectedLanguage, selectedGroup, GogInstallerFingerprint.NormalizeVersion(installerVersion),
+                recent: true, fromArchive: true) is { } known && known.FileList == fileList &&
+            (language != null || selectedLanguage is "en" or "neutral" && known.OnlyPlatformOffer))
+            return known.ToPackage();
         var index = 0;
         foreach (var file in parts)
         {
@@ -280,7 +288,6 @@ public sealed partial class GogInstallService
         var platformInstallers = installers.Where(candidate =>
             GetString(candidate, "os")?.Trim().Equals(platform == GogInstallPlatform.Linux ? "linux" : "windows",
                 StringComparison.OrdinalIgnoreCase) == true).ToArray();
-        var selectedLanguage = GogInstallerFingerprint.NormalizeOptionalLanguage(package.Language);
         var unambiguous = platformInstallers.Count(candidate =>
             GogInstallerFingerprint.NormalizeOptionalLanguage(GetString(candidate, "language")) == selectedLanguage) == 1;
         var knownVariants = installers.All(candidate => !string.IsNullOrWhiteSpace(GetString(candidate, "os"))) &&
@@ -289,7 +296,7 @@ public sealed partial class GogInstallService
         {
             UnambiguousLanguageOffer = unambiguous && knownVariants,
             OnlyPlatformOffer = knownVariants && platformInstallers.Length == 1
-        }, generation, unambiguous);
+        }, generation, unambiguous, fileList);
     }
 
     public async Task<IReadOnlyList<GogInstallPlatform>> GetAvailableInstallerPlatformsAsync(

@@ -83,15 +83,14 @@ internal sealed partial class DesktopItchWorkflow
                 ? [new(archived.Selection, ArchiveEntryText(archived), archived.Available)]
                 : packages == null ? [] : UploadChoices(packages).Where(choice => choice.Value.Platform == previous.Platform &&
                     (choice.Value.Upload.CanUseLocalPackage || choice.Value.Upload.CanProbeExternal)).ToArray();
-            var manualUpload = new ItchUpload(previous.Upload, previous.Build, "", 0, null,
-                previous.Platform == "linux", previous.Platform == "windows", ItchUploadStatus.FormatUnverified,
+            var manualUpload = ManualUpload(previous.Platform, ItchUploadStatus.FormatUnverified, previous.Upload, previous.Build,
                 T("Itch.Replace.LocalForInstalled", "Local archive for the installed version"), previous.InstalledUpload?.Channel);
             if (archived == null)
-                choices = [.. choices, new(new(packages?.AccountId ?? 0, packages?.Session ?? Guid.Empty, manualUpload, previous.Platform),
+                choices = [.. choices, new(ManualReplacementSelection(previous, packages, manualUpload),
                     manualUpload.DisplayName!)];
             var published = packages?.Uploads.FirstOrDefault(upload => upload.Id == previous.Upload);
             var initial = archived != null ? choices[0] : choices.FirstOrDefault(choice => published != null && choice.Value.Upload.Id == published.Id &&
-                choice.Value.Upload.BuildId == published.BuildId && choice.Value.Upload.Supported);
+                choice.Value.Upload.BuildId == published.BuildId && choice.Value.Upload.Supported) ?? choices.LastOrDefault();
             var hint = new TextBlock { Text = path, TextWrapping = TextWrapping.Wrap };
             var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
             var details = new StackPanel { Spacing = 5, Children = { hint, error } };
@@ -148,6 +147,11 @@ internal sealed partial class DesktopItchWorkflow
                 archived == null && local == null && accountRevision != provider?.AccountRevision)
                 throw new ItchException(ItchFailure.AccountChanged);
             var plan = await Task.Run(() => BuildPlan(selection, older, local, external), ct);
+            if (!plan.IsValid || !plan.ValidProduct(previous.ProductKey))
+            {
+                await ShowInfoDialog(owner, T("Itch.Replace.SourceInvalid", "Choose a compatible package for this installation."));
+                return false;
+            }
             var jobId = Guid.NewGuid();
             if (downloads.Enqueue(item.Id, DownloadStore.Itch, DownloadKind.Update, platform: previous.Platform,
                     storeGameId: previous.ProductKey, itch: plan, requestedId: jobId))
@@ -190,6 +194,12 @@ internal sealed partial class DesktopItchWorkflow
             return false;
         }
     }
+
+    internal static ItchPackageSelection ManualReplacementSelection(ItchInstallReceipt previous, ItchPackageList? packages,
+        ItchUpload? manual = null) => new(previous.Upload != null ? packages?.AccountId ?? 0 : 0,
+            previous.Upload != null ? packages?.Session ?? Guid.Empty : Guid.Empty,
+            manual ?? ManualUpload(previous.Platform, ItchUploadStatus.FormatUnverified, previous.Upload, previous.Build,
+                channel: previous.InstalledUpload?.Channel), previous.Platform);
 
     internal static bool CanReplaceFromArchive(ItchInstallReceipt previous, ItchArchiveReceipt archive, long? associatedGame = null) =>
         (archive.ProductKey == previous.ProductKey || archive.Origin == ItchArchiveOrigin.Manual &&

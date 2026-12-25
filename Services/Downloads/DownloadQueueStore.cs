@@ -173,8 +173,7 @@ internal sealed class DownloadQueueStore(string path, Action<DownloadQueueCheckp
         (job.Store == DownloadStore.Itch
             ? ItchPlatform.IsSupported(job.Platform) && job is { Automatic: false, Itch.IsValid: true,
                 ArchiveDownload: null, ArchiveTarget: null, PayloadRevision: null, RepairRequested: false } &&
-              job.Kind == (job.Itch.Archive?.Only == true ? DownloadKind.OfflineInstaller :
-                  job.Itch.Replacement == null ? DownloadKind.Installation : DownloadKind.Update) &&
+              job.Kind == job.Itch.JobKind &&
               (job.Itch.Archive?.Only != true || !job.InstallRequested && job.PendingInstallation == null) &&
               job.Itch.ValidProduct(job.StoreGameId) &&
               (job.Itch.Archive?.Update == null || job.Itch.Archive.Update.Variant.Platform == job.Platform)

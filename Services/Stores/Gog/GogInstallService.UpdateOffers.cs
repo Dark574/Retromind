@@ -10,7 +10,7 @@ namespace Retromind.Services.Stores.Gog;
 // Only durable provider identity is shared with the two update projections.
 // Signed download links remain in the installation/download workflow.
 internal sealed record GogObservedOffer(object Account, GogArchiveProduct Product, GogArchiveOffer Offer, DateTimeOffset CheckedAt, bool FromArchive = false,
-    bool UnambiguousLanguageOffer = false, bool OnlyPlatformOffer = false)
+    bool UnambiguousLanguageOffer = false, bool OnlyPlatformOffer = false, string? FileList = null)
 {
     internal GogInstallerPackage ToPackage() => new(Product.Id, Offer.Platform, Product.Title, Offer.VersionLabel,
         Offer.Files.Select(part => new GogInstallerDownloadFile("", part.Name, part.Size)
@@ -74,7 +74,13 @@ public sealed partial class GogInstallService
         OfferObserved?.Invoke(observed);
     }
 
-    private GogInstallerPackage ObserveResolvedOffer(GogInstallerPackage package, object generation, bool unambiguous)
+    internal static string? UpdateFileListKey(IReadOnlyCollection<ArchivePart> parts) =>
+        parts.Count > 0 && parts.All(part => part is { Id.Length: > 0, Size: > 0, Downlink.Length: > 0, Metadata.Length: > 0 }) &&
+        parts.Select(part => part.Id).Distinct(StringComparer.Ordinal).Count() == parts.Count
+            ? GogArchiveManifestStore.CheckKey(parts.OrderBy(part => part.Id, StringComparer.Ordinal).Select(part => part.Metadata).ToArray())
+            : null;
+
+    private GogInstallerPackage ObserveResolvedOffer(GogInstallerPackage package, object generation, bool unambiguous, string? fileList)
     {
         if (!unambiguous || !IsArchiveProductId(package.GameId) || string.IsNullOrEmpty(package.GroupId) ||
             GogInstallerFingerprint.NormalizeLanguage(package.Language) is not { Length: > 0 } language ||
@@ -86,7 +92,7 @@ public sealed partial class GogInstallService
                 new GogArchiveOfferPart(part.FileName!, part.Checksum!.TotalSize!.Value, part.Checksum.Md5!.ToUpperInvariant()))
                 .OrderBy(part => part.Name, StringComparer.Ordinal).ToImmutableArray());
         PublishUpdateOffer(new(generation, new(package.GameId, package.ProductTitle ?? package.InstallerName, package.BaseProductId), offer, checkedAt,
-            UnambiguousLanguageOffer: package.UnambiguousLanguageOffer, OnlyPlatformOffer: package.OnlyPlatformOffer));
+            UnambiguousLanguageOffer: package.UnambiguousLanguageOffer, OnlyPlatformOffer: package.OnlyPlatformOffer, FileList: fileList));
         return package with { OfferCheckedAt = checkedAt };
     }
 
@@ -110,10 +116,7 @@ public sealed partial class GogInstallService
         await UpdateOfferGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (FindUpdateOffer(product, platform, language, recent: true, fromArchive: true) is { } known &&
-                (language != null || known.Offer.Language is "en" or "neutral"))
-                return known.ToPackage();
-            return await ResolveInstallerPackageAsync(product, platform, language, ct).ConfigureAwait(false);
+            return await ResolveInstallerPackageAsync(product, platform, language, ct, reuseCheckedOffer: true).ConfigureAwait(false);
         }
         finally { UpdateOfferGate.Release(); }
     }

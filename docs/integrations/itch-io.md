@@ -63,6 +63,7 @@ manual file was verified by itch.io.
 3. The [Download Manager](../download-manager.md) stages the download and checks available space separately on the
    download and installation drives. The archive is verified and extracted before Retromind publishes the installation.
    Review the launch target when there are several options. The media editor shows the installed folder.
+   For a manual Windows package, select the Wine or Proton runner once Retromind has found the Windows start file.
    See [Wine and Proton runner versions](../user/launching-games.md#wine-and-proton-runner-versions) for Windows launch setup.
 
 Choose **HTML5 (Browser)** for a downloadable browser game. For a manual download, select the file
@@ -106,6 +107,9 @@ Open **Update or reinstall** from the Store menu or the update results and expli
 The picker offers compatible classic uploads, available authorized history for the installed Wharf upload, and
 local archives. A proven newer compatible archive package can be selected and installed offline. Confirm a
 possible rollback, a different classic upload or an unverified local version in the picker.
+Use **Install local package…** to select a replacement ZIP you already have. This also works for a manually
+installed game when the archive is off or its drive is disconnected. After uninstalling a manually added game,
+choose **Install** on its library entry to use a local file again.
 Retromind preserves the game path, runner, prefix and launch options. If the saved executable or working directory
 would be missing, choose a compatible package or adjust those settings.
 For browser games, Retromind keeps the start page if the new package still contains it. If the path
@@ -196,11 +200,13 @@ Metadata tab you can edit the installed game's version independently, even when 
 The installation receipt records the package version and generation. Display labels are independent of update
 ordering and package removal authorization.
 
-New managed archive packages are stored under readable game, platform and version folders. The original
+Managed packages use `itch.io/<game>/<platform>/<version or Package>/<filename>`. The original
 filename is retained where the recognized archive format and filesystem allow it. Conflicting names receive
-a numeric suffix. Existing archive paths and files remain in place. A confirmed duplicate download for the
+a numeric suffix. Files registered in place keep their paths. A confirmed duplicate download for the
 same variant keeps its original generation and path. The archive accepts up to 16,384 packages within its
 64 MiB metadata limit.
+For existing managed packages saved under `itch.io/Games`, close Retromind and follow the
+[one-time archive migration guide](../../build/itch-archive-migration.md).
 
 
 To check archived itch.io packages for updates, open the game archive and choose **Check for updates**

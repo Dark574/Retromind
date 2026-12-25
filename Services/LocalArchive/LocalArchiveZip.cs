@@ -30,7 +30,7 @@ internal static class LocalArchiveZip
     }
 
     internal static LocalArchiveZipEntry[] Inspect(string path, FileStamp expected, CancellationToken ct, bool validateContent = false,
-        IReadOnlyList<string>? companions = null)
+        string? selectedEntry = null, IReadOnlyList<string>? companions = null, IReadOnlyList<string>? previousCompanions = null)
     {
         try
         {
@@ -53,33 +53,38 @@ internal static class LocalArchiveZip
                 if (candidates.Count >= LocalArchiveManifest.MaxPackageFiles)
                     throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller, path);
             }, ct);
-            var siblings = files.ToLookup(Path.GetDirectoryName, StringComparer.Ordinal);
-            var result = candidates.Where(candidate => candidate.Platform != LocalInstallPlatform.Windows ||
-                InstallerPartNames.FirstMissingNumber(Path.GetFileName(candidate.Path),
-                    siblings[Path.GetDirectoryName(candidate.Path)].Select(Path.GetFileName).OfType<string>()) == null).ToArray();
-            if (companions is { Count: > 0 })
+            var result = selectedEntry == null ? candidates.ToArray() : candidates.Where(candidate => candidate.Path == selectedEntry).ToArray();
+            if (selectedEntry != null && result.Length == 1)
             {
                 var existing = inspected.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-                result = result.Where(candidate =>
+                var added = new Dictionary<string, (string Path, bool Directory)>(StringComparer.OrdinalIgnoreCase);
+                var folder = Path.GetDirectoryName(selectedEntry) ?? "";
+                foreach (var companion in companions ?? [])
                 {
-                    var added = new Dictionary<string, (string Path, bool Directory)>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var companion in companions)
+                    var target = Path.Combine(folder, companion);
+                    var segments = target.Split('/');
+                    var relative = "";
+                    for (var index = 0; index < segments.Length; index++)
                     {
-                        var target = Path.Combine(Path.GetDirectoryName(candidate.Path) ?? "", companion);
-                        var parts = target.Split('/');
-                        var path = "";
-                        for (var index = 0; index < parts.Length; index++)
-                        {
-                            path = path.Length == 0 ? parts[index] : path + "/" + parts[index];
-                            var directoryEntry = index < parts.Length - 1;
-                            if (existing.TryGetValue(path, out var item) && (!directoryEntry || !item.Directory || item.Path != path) ||
-                                added.TryGetValue(path, out var previous) && (!directoryEntry || !previous.Directory || previous.Path != path))
-                                return false;
-                            added.TryAdd(path, (path, directoryEntry));
-                        }
+                        relative = relative.Length == 0 ? segments[index] : relative + "/" + segments[index];
+                        var directoryEntry = index < segments.Length - 1;
+                        if (existing.TryGetValue(relative, out var item) && (!directoryEntry || !item.Directory || item.Path != relative) ||
+                            added.TryGetValue(relative, out var previous) && (!directoryEntry || !previous.Directory || previous.Path != relative))
+                            throw new LocalArchiveException(LocalArchiveFailure.TargetExists, relative);
+                        added.TryAdd(relative, (relative, directoryEntry));
                     }
-                    return true;
-                }).ToArray();
+                }
+                if (result[0].Platform == LocalInstallPlatform.Windows)
+                {
+                    var launcher = Path.GetFileName(selectedEntry);
+                    var adjacent = files.Concat(added.Values.Where(entry => !entry.Directory).Select(entry => entry.Path))
+                        .Where(entry => (Path.GetDirectoryName(entry) ?? "") == folder)
+                        .Select(entry => Path.GetFileName(entry)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var missing = InstallerPartNames.FirstMissingNumber(launcher, adjacent, ignoreCase: true) ??
+                        previousCompanions?.FirstOrDefault(name => !name.Contains('/') &&
+                            InstallerPartNames.PartNumber(launcher, name, ignoreCase: true) != null && !adjacent.Contains(name));
+                    if (missing != null) throw new LocalArchiveException(LocalArchiveFailure.MissingPart, missing);
+                }
             }
             if (result.Length == 0) throw new LocalArchiveException(LocalArchiveFailure.UnsupportedInstaller, path);
             if (validateContent && ItchPackageExtractor.Validate(stream, ct) != ItchArchiveFormat.Zip)

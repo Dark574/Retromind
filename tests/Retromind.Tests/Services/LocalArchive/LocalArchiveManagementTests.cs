@@ -52,7 +52,7 @@ public sealed partial class LocalArchiveStoreTests
         }, _ => false);
         var final = (await Existing(root).CatalogAsync())!;
         Assert.Equal(a.Product, moved.Product);
-        Assert.Empty(final.Index.Products[b.Product].Packages);
+        Assert.DoesNotContain(b.Product, final.Index.Products.Keys);
         Assert.Equal(2, final.Index.Consumers["Games/setup-1.bin"]);
         Assert.Equal(before.Manifest.Files, final.Manifest.Files);
         Assert.Equal(originalStamp, LinuxFileSystemHelper.ReadEntryIdentity(second));

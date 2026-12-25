@@ -1,4 +1,5 @@
 using System;
+using Retromind.Services.Stores.Itch;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -124,6 +125,7 @@ public sealed partial class GogArchiveInventoryViewModel
         .Concat(Enum.GetValues<GameArchiveLocalState>().Select(state => new OverviewFilter(state.ToString(), LocalStatusText(state)))).ToArray();
     public IReadOnlyList<OverviewFilter> OverviewPlatformOptions { get; } = new[] { AllFilter("AnyPlatform", "All platforms") }
         .Concat(Enum.GetValues<GogInstallPlatform>().Select(platform => new OverviewFilter(platform.ToString(), platform.ToString())))
+        .Append(new OverviewFilter(ItchPlatform.Browser, ItchPlatform.Label(ItchPlatform.Browser)))
         .ToArray();
     public IReadOnlyList<OverviewFilter> OverviewLanguageOptions
     {

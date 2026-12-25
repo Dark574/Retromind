@@ -244,7 +244,7 @@ public sealed partial class ItchArchiveStoreTests
         Assert.Empty(store.Browse(settings).Packages);
 
         var job = Order(plan);
-        var path = ItchArchiveMetadata.PackagePath(plan.Archive!.Title, 2, job.Id, ItchArchiveFormat.Zip);
+        var path = $"Games/{plan.Archive!.Title}-2/{job.Id:N}/package.zip";
         var occupied = root.CreateFile("archive/" + path, "existing user file");
         var work = Work(root, "valid");
         CreateZip(work.Path, "good");

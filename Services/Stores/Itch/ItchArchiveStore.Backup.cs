@@ -55,10 +55,15 @@ internal sealed partial class ItchArchiveStore
         { return new ProviderArchiveCapture(MetadataArchiveBackupStatus.Failed); }
     }, ct);
 
-    internal static ProviderArchiveSnapshot<ItchArchiveManifest> ValidateBackup(byte[] payload)
+    internal static ProviderArchiveSnapshot<ItchArchiveManifest> ValidateBackup(byte[] payload, bool listObsoleteLayout = false)
     {
         var snapshot = ProviderArchiveBackup.Deserialize<ItchArchiveManifest>(payload, null, MaxManifestBytes);
         var manifest = snapshot.Manifest;
+        if (listObsoleteLayout && manifest.Archive == snapshot.Archive && manifest.Packages is { Length: <= MaxPackages } &&
+            manifest.Packages.All(receipt => receipt != null && ItchArchiveMetadata.IsAdoptablePath(receipt.PackagePath)) &&
+            manifest.Packages.Any(receipt => !receipt.InPlace &&
+                (!receipt.ReadablePath || receipt.PackagePath.Count(character => character == '/') == 4)))
+            throw new ObsoleteBackupLayout();
         ValidateManifest(manifest, snapshot.Archive);
         if (manifest.Cleanup != null || manifest.CompletedRemoval != null || manifest.Removal != null)
             throw new InvalidDataException("Invalid itch.io metadata backup manifest.");
@@ -67,6 +72,8 @@ internal sealed partial class ItchArchiveStore
             throw new InvalidDataException("Invalid itch.io metadata backup receipt index.");
         return snapshot;
     }
+
+    internal sealed class ObsoleteBackupLayout : Exception;
 
     internal static MetadataArchiveBackupInfo BackupInfo(ProviderArchiveSnapshot<ItchArchiveManifest> snapshot) =>
         new(snapshot.MissingReceipts!.Length == 0 ? MetadataArchiveBackupStatus.Complete : MetadataArchiveBackupStatus.Partial,

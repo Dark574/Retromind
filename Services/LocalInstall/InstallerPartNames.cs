@@ -38,11 +38,11 @@ internal static class InstallerPartNames
             .OrderBy(part => part.Name, StringComparer.Ordinal).ToArray();
     }
 
-    internal static string? FirstMissingNumber(string entryPoint, IEnumerable<string> parts)
+    internal static string? FirstMissingNumber(string entryPoint, IEnumerable<string> parts, bool ignoreCase = false)
     {
         var stem = Path.GetFileNameWithoutExtension(entryPoint);
         var numbers = parts.Where(IsBin).Select(name => Path.GetFileNameWithoutExtension(name))
-            .Where(name => name.StartsWith(stem + "-", FileSystemPathIdentity.Comparison))
+            .Where(name => name.StartsWith(stem + "-", ignoreCase ? StringComparison.OrdinalIgnoreCase : FileSystemPathIdentity.Comparison))
             .Select(name => int.TryParse(name.AsSpan(stem.Length + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
                 ? number : 0)
             .Order();
@@ -56,11 +56,11 @@ internal static class InstallerPartNames
         return null;
     }
 
-    internal static int? PartNumber(string entryPoint, string part)
+    internal static int? PartNumber(string entryPoint, string part, bool ignoreCase = false)
     {
         var prefix = Path.GetFileNameWithoutExtension(entryPoint) + "-";
         var stem = Path.GetFileNameWithoutExtension(part);
-        return IsBin(part) && stem.StartsWith(prefix, FileSystemPathIdentity.Comparison) &&
+        return IsBin(part) && stem.StartsWith(prefix, ignoreCase ? StringComparison.OrdinalIgnoreCase : FileSystemPathIdentity.Comparison) &&
             int.TryParse(stem.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&
             number > 0 ? number : null;
     }

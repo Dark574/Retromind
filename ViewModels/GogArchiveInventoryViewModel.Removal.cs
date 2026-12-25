@@ -184,6 +184,7 @@ public sealed partial class GogArchiveInventoryViewModel
         if (!(returning ? CanEditCleanup() && _removal?.CanReturn == true : CanDeleteInstaller()) || _removal is not { } plan || _removalQueue is not { } queue ||
             _removalIndex is not { } index || ConfirmedSelectionFor(Root) is not { } settings ||
             SelectedOverviewGeneration is not { } row || _cleanupPreview is not { } preview) return;
+        var accountGeneration = _inventory.ComparisonAccountGeneration;
         IsPackageBusy = true;
         try
         {
@@ -196,7 +197,8 @@ public sealed partial class GogArchiveInventoryViewModel
             }
             else if (!plan.MetadataOnly)
             {
-                var candidates = ConfirmFamilyRemoval != null ? await service.PrepareFamilyAsync(_manifestStore, settings, preview, plan, queue, ct) : [];
+                var candidates = ConfirmFamilyRemoval != null ? await service.PrepareFamilyAsync(_manifestStore, settings, preview, plan, queue, ct,
+                    _inventory.ArchiveAccount(accountGeneration)) : [];
                 if (!Current()) return;
                 if (candidates.Length != 0 && ConfirmFamilyRemoval != null)
                 {
@@ -246,7 +248,8 @@ public sealed partial class GogArchiveInventoryViewModel
         }
 
         bool Current() => !_disposed && ReferenceEquals(preview, _cleanupPreview) &&
-            ReferenceEquals(row, SelectedOverviewGeneration) && settings == ConfirmedSelectionFor(Root);
+            ReferenceEquals(row, SelectedOverviewGeneration) && settings == ConfirmedSelectionFor(Root) &&
+            ReferenceEquals(accountGeneration, _inventory.ComparisonAccountGeneration);
     }
 
     private async Task RunExternalRemovalAsync(CancellationToken ct)
@@ -365,7 +368,8 @@ public sealed partial class GogArchiveInventoryViewModel
         var last = overview != null && !overview.Receipts.Any(r => !r.IsFullyRemoved && r.Assignment.ProductId == plan.Key.Product &&
             r.GenerationId != plan.Key.Package && r.Language == plan.Language &&
             GogInstallerArchive.GetPlatformName(r.Platform) == plan.Platform);
-        var platform = plan.Platform switch { "windows" => "Windows", "linux" => "Linux", _ => GameArchiveStrings.Get("Unknown", "Unknown") };
+        var platform = ItchPlatform.IsSupported(plan.Platform) ? ItchPlatform.Label(plan.Platform!) :
+            GameArchiveStrings.Get("Unknown", "Unknown");
         var variant = string.IsNullOrEmpty(plan.Language) ? platform :
             platform + " · " + LanguageLabel(plan.Language);
         var lines = new List<string>

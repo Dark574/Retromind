@@ -45,10 +45,10 @@ public sealed partial class GogArchiveInventoryViewModel
             var basis = new GogArchiveOfferBasis(overview);
             var now = DateTimeOffset.UtcNow;
             var current = overview.CheckBinding;
-            var offers = data.Shards.SelectMany(shard => shard.Offers.Select(row =>
+            var offers = data.Shards.Where(shard => account != null && account == shard.Account).SelectMany(shard => shard.Offers.Select(row =>
                 {
                     var stored = row.Binding ?? shard.OfferBinding;
-                    var historical = account != null && account != shard.Account || current?.Continues(stored) != true;
+                    var historical = current?.Continues(stored) != true;
                     var invalid = historical || row.AttemptedAt > now;
                     var display = invalid ? row : basis.RecognizePublishedOffer(row with { Binding = stored }, presence);
                     return new StoredOffer(display, invalid || display.Status == GogArchiveUpdateStatus.Unchecked, historical);
@@ -111,6 +111,7 @@ public sealed partial class GogArchiveInventoryViewModel
         var presence = InstallerPresence;
         var updated = await Task.Run(() =>
         {
+            if (account == null) return Array.Empty<StoredOffer>();
             var basis = new GogArchiveOfferBasis(overview);
             return store.ReadOffers(GogArchiveTarget.Capture(settings), products, account).Select(row =>
             {

@@ -142,12 +142,14 @@ public sealed partial class MetadataBackupService
         VerifyHash(bytes, hash, name);
         try
         {
-            var itchSnapshot = itch ? ItchArchiveStore.ValidateBackup(bytes) : null;
+            var itchSnapshot = itch ? ItchArchiveStore.ValidateBackup(bytes, listObsoleteLayout: true) : null;
             var localSnapshot = itch ? null : LocalArchiveStore.ValidateBackup(bytes);
             var info = itchSnapshot != null ? ItchArchiveStore.BackupInfo(itchSnapshot) : LocalArchiveStore.BackupInfo(localSnapshot!);
             if (info.Status != status) throw new InvalidDataException("Provider backup summary does not match the metadata.");
             return new(info) { Itch = materialize ? itchSnapshot : null, Local = materialize ? localSnapshot : null };
         }
+        catch (ItchArchiveStore.ObsoleteBackupLayout)
+        { return new(MetadataArchiveBackupStatus.Legacy); }
         catch (Exception ex) when (ex is ItchException or LocalArchiveException or JsonException or ArgumentException)
         { throw new InvalidDataException("Invalid archived provider metadata.", ex); }
     }

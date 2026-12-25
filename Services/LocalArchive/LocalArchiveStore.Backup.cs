@@ -128,10 +128,13 @@ internal sealed partial class LocalArchiveStore
         var files = snapshot.Manifest.Index();
         var entries = snapshot.Manifest.Products.SelectMany(product => product.Packages)
             .Select(package => new ProviderRestoreEntry(package.Id, package.Entry, EmergencyState(package, files))).ToArray();
+        MarkAssignmentConflicts(snapshot.Manifest, null, entries);
         volume.Verify();
         if (directory.ObserveFile(ManifestName) != stamp || directory.ObserveFile(MarkerName) != marker)
             throw new LocalArchiveException(LocalArchiveFailure.ChangedFile);
-        return new(MetadataArchiveBackupStatus.Complete, stamp, entries, marker, RebuildManifest: true);
+        return new(MetadataArchiveBackupStatus.Complete, stamp, entries, marker,
+            RebuildManifest: !entries.Any(entry => entry.State == ProviderRestoreState.AssignmentConflict) ||
+                entries.Any(entry => entry.State == ProviderRestoreState.Recoverable));
 
         ProviderRestoreState EmergencyState(LocalArchivePackage package, LocalArchiveIndex files)
         {
@@ -184,8 +187,34 @@ internal sealed partial class LocalArchiveStore
             }
             entries.Add(new(package.Id, package.Entry, state));
         }
+        var reviewed = entries.ToArray();
+        MarkAssignmentConflicts(snapshot.Manifest, catalog, reviewed);
         metadata.Verify();
-        return new(MetadataArchiveBackupStatus.Complete, metadata.Stamp, entries, metadata.Directory.ObserveFile(MarkerName));
+        return new(MetadataArchiveBackupStatus.Complete, metadata.Stamp, reviewed, metadata.Directory.ObserveFile(MarkerName));
+    }
+
+    private static void MarkAssignmentConflicts(LocalArchiveManifest backup, LocalArchiveIndex? current, ProviderRestoreEntry[] entries)
+    {
+        var recoverable = entries.Select((entry, index) => (entry, index)).Where(pair => pair.entry.State == ProviderRestoreState.Recoverable)
+            .ToDictionary(pair => pair.entry.Id, pair => pair.index);
+        foreach (var group in backup.Products)
+        {
+            var live = current?.Products.GetValueOrDefault(group.Id);
+            var candidates = group.Packages.Where(package => package.Type == LocalArchivePackageType.MainGame &&
+                package.GameLink is { Key.Kind: LocalArchiveGameKind.Library } && recoverable.ContainsKey(package.Id)).ToArray();
+            if (live != null)
+                foreach (var candidate in candidates.Where(package => !LocalArchiveMainChoice.CanLinkMain(live, package.GameLink!.Key)))
+                    Mark(candidate);
+            var compatible = candidates.Where(candidate => entries[recoverable[candidate.Id]].State == ProviderRestoreState.Recoverable).ToArray();
+            if (compatible.Select(package => package.GameLink!.Key).Distinct().Take(2).Count() > 1)
+                foreach (var candidate in compatible) Mark(candidate);
+        }
+
+        void Mark(LocalArchivePackage package)
+        {
+            var index = recoverable[package.Id];
+            entries[index] = entries[index] with { State = ProviderRestoreState.AssignmentConflict };
+        }
     }
 
     private static ProviderRestoreState ReviewFile(Volume volume, LocalArchiveFile saved, LocalArchiveFile? current)

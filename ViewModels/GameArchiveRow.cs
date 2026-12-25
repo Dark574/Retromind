@@ -156,7 +156,7 @@ public sealed class ItchArchivePackageRow : ViewModelBase
         Entry = entry;
         var receipt = entry.Receipt;
         Key = new(new(GameArchiveSource.Itch, entry.DisplayProductKey), receipt.Generation.ToString("N"));
-        Platform = receipt.Platform == "linux" ? "Linux" : "Windows";
+        Platform = ItchPlatform.Label(receipt.Platform);
         Local = LocalStatusText(historical ? GameArchiveLocalState.Unavailable : entry.Local switch
         {
             ItchArchiveStore.Availability.Available => GameArchiveLocalState.Ok,
@@ -179,6 +179,7 @@ public sealed class ItchArchivePackageRow : ViewModelBase
         return versionChanged || detailsChanged;
     }
     internal GameArchiveSetKey Key { get; }
+    internal string PlatformKey => Entry.Receipt.Platform;
     public string Platform { get; }
     public string Version => GameArchiveStrings.FormatItchVersion(Entry.ManualVersion, Entry.ProviderVersion, Entry.DisplayBuild);
     public string Size { get; }
