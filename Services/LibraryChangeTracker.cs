@@ -46,7 +46,8 @@ public class LibraryChangeTracker
     private static readonly HashSet<string> DirtyTrackedItemProperties = new(StringComparer.Ordinal)
     {
         nameof(MediaItem.IsFavorite),
-        nameof(MediaItem.ShelfPackaging)
+        nameof(MediaItem.ShelfPackaging),
+        nameof(MediaItem.GameSystemId)
     };
     
     public event Action? LibraryDirtyStateChanged;
@@ -583,7 +584,7 @@ public class LibraryChangeTracker
         if (e.PropertyName == nameof(MediaNode.ShelfView))
             MarkDirtyAndSaveSoon();
         else if (e.PropertyName is nameof(MediaNode.ShelfBoard) or nameof(MediaNode.ShelfPackaging) or
-                 nameof(MediaNode.ShelfPreferOriginal))
+                 nameof(MediaNode.ShelfPreferOriginal) or nameof(MediaNode.GameSystemId))
         {
             MarkDirtyAndSaveSoon();
             ShelfAppearanceChanged?.Invoke();
@@ -604,7 +605,7 @@ public class LibraryChangeTracker
         {
             MarkDirtyAndSaveSoon();
         }
-        if (e.PropertyName == nameof(MediaItem.ShelfPackaging))
+        if (e.PropertyName is nameof(MediaItem.ShelfPackaging) or nameof(MediaItem.GameSystemId))
             ShelfAppearanceChanged?.Invoke();
         
         // 2. Parental Refresh

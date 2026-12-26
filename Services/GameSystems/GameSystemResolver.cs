@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -39,6 +40,17 @@ public static class GameSystemResolver
                 return systemId;
         }
 
+        return null;
+    }
+
+    internal static string? ResolveForItem(MediaItem item, IEnumerable<MediaNode> nearestFirst)
+    {
+        if (GameSystemCatalog.NormalizeId(item.GameSystemId) is { } own)
+            return own;
+
+        foreach (var node in nearestFirst)
+            if (GameSystemCatalog.NormalizeId(node.GameSystemId) is { } inherited)
+                return inherited;
         return null;
     }
 }

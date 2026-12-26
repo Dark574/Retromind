@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Threading;
 using Retromind.Models;
+using Retromind.Services.GameSystems;
 
 namespace Retromind.ViewModels;
 
@@ -43,33 +44,53 @@ internal sealed class DesktopShelfPreferences(Func<IEnumerable<MediaNode>> roots
         });
     }
 
-    internal (ShelfPackageKind? Kind, string? PlasticColor, double? Thickness, bool PreferOriginal) PackagingFor(MediaItem item)
+    internal (ShelfPackageKind? Kind, ShelfPackageFormat? Format, string? PlasticColor, double? Thickness, bool PreferOriginal)
+        PackagingFor(MediaItem item, ShelfPackageKind fallbackKind = ShelfPackageKind.Carton)
     {
         EnsureTree();
         ShelfPackageKind? kind = null;
+        ShelfPackageFormat? format = null;
         string? color = null;
         double? thickness = null;
         bool? preferOriginal = null;
         Apply(item.ShelfPackaging);
-        for (var node = _owners.GetValueOrDefault(item); node != null; node = _parents.GetValueOrDefault(node))
+        foreach (var node in AncestorsOf(item))
         {
             Apply(node.ShelfPackaging);
             preferOriginal ??= node.ShelfPreferOriginal;
-            if (kind != null && color != null && thickness != null && preferOriginal != null)
+            if (kind != null && format != null && color != null && thickness != null && preferOriginal != null)
                 break;
         }
-        return (kind, color, thickness, preferOriginal ?? true);
+        if (_settings?.AutomaticGamePackaging != false &&
+            ShelfSystemPackaging.IsGameModel(kind ?? fallbackKind) &&
+            (kind == null || format == null || color == null || thickness == null) &&
+            GameSystemResolver.ResolveForItem(item, AncestorsOf(item)) is { } systemId)
+        {
+            var package = ShelfSystemPackaging.Resolve(systemId, _settings?.SystemPackaging);
+            kind ??= package.Kind;
+            format ??= package.Format;
+            color ??= package.PlasticColor;
+            thickness ??= package.Thickness;
+        }
+        return (kind, format, color, thickness, preferOriginal ?? true);
 
         void Apply(ShelfPackaging? value)
         {
             if (value == null)
                 return;
             kind ??= ShelfIds.Parse<ShelfPackageKind>(value.Kind);
+            format ??= ShelfIds.Parse<ShelfPackageFormat>(value.Orientation);
             if (color == null && ShelfIds.IsPlasticColor(value.PlasticColor))
                 color = value.PlasticColor;
             if (thickness == null && value.Thickness is > 0 and { } chosen && double.IsFinite(chosen))
                 thickness = chosen;
         }
+    }
+
+    private IEnumerable<MediaNode> AncestorsOf(MediaItem item)
+    {
+        for (var node = _owners.GetValueOrDefault(item); node != null; node = _parents.GetValueOrDefault(node))
+            yield return node;
     }
 
     internal ShelfBoardPreference? BoardFor(MediaNode? node)

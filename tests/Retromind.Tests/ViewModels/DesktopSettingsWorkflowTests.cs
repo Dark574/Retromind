@@ -29,6 +29,12 @@ public sealed class DesktopSettingsWorkflowTests
 
         using (var cancelled = await workflow.CreateViewModelAsync([], null, null))
         {
+            var change = cancelled.CreateShelfSystemEditor();
+            change.SearchText = "sega.dreamcast";
+            change.Selected!.ChooseColor("#823953");
+            cancelled.ApplyShelfSystemEditor(change);
+            Assert.Equal("#823953", cancelled.CreateShelfSystemEditor().BuildOverrides()["sega.dreamcast"].PlasticColor);
+            cancelled.ShelfAutomaticGamePackaging = false;
             using var png = Retromind.Tests.Services.ShelfTextureStoreTests.Png();
             await cancelled.AddShelfTextureAsync(png, "Draft.png", CancellationToken.None);
             var draftCopy = Assert.IsType<string>(ShelfTextureStore.Resolve(Assert.Single(cancelled.ShelfTextures).Path));
@@ -38,6 +44,21 @@ public sealed class DesktopSettingsWorkflowTests
         }
 
         using var editor = await workflow.CreateViewModelAsync([], null, null);
+        Assert.True(editor.ShelfAutomaticGamePackaging);
+        Assert.Empty(editor.CreateShelfSystemEditor().BuildOverrides());
+        var discarded = editor.CreateShelfSystemEditor();
+        discarded.SearchText = "nintendo.game-boy";
+        discarded.Selected!.ChooseColor("#123456");
+        Assert.Empty(editor.CreateShelfSystemEditor().BuildOverrides());
+        var systems = editor.CreateShelfSystemEditor();
+        systems.SearchText = "sega.dreamcast";
+        systems.Selected!.ChooseColor("#6C8CE3");
+        editor.ApplyShelfSystemEditor(systems);
+        systems.ResetAll();
+        editor.ShelfAutomaticGamePackaging = false;
+        editor.ShelfAutomaticGamePackaging = true;
+        Assert.Equal("#6C8CE3", editor.CreateShelfSystemEditor().BuildOverrides()["sega.dreamcast"].PlasticColor);
+        editor.ShelfAutomaticGamePackaging = false;
         using var texture = Retromind.Tests.Services.ShelfTextureStoreTests.Png();
         await editor.AddShelfTextureAsync(texture, "Selected.png", CancellationToken.None);
         editor.SelectedShelfMotion = editor.ShelfMotionChoices.Single(choice => choice.Id == "off");
@@ -53,6 +74,7 @@ public sealed class DesktopSettingsWorkflowTests
         await workflow.CompleteAsync(editor, false, false, () => { }, async () =>
         {
             Assert.Equal(selected.Path, settings.Shelf?.Board?.Texture);
+            Assert.Equal("#6C8CE3", settings.Shelf?.SystemPackaging?["sega.dreamcast"].PlasticColor);
             try
             {
                 await service.SaveAsync(settings);
@@ -75,6 +97,8 @@ public sealed class DesktopSettingsWorkflowTests
         }
 
         Assert.Equal("off", persisted?.Motion);
+        Assert.False(persisted?.AutomaticGamePackaging);
+        Assert.Equal("#6C8CE3", persisted?.SystemPackaging?["sega.dreamcast"].PlasticColor);
         Assert.Equal(selected.Path, persisted?.Board?.Texture);
         var backup = service.Serialize(settings);
         using var remove = await workflow.CreateViewModelAsync([], null, null);

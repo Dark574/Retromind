@@ -6253,4 +6253,106 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="Shelf.Controls" xml:space="preserve">
     <value>Ziehen oder Pfeiltasten zum Drehen. Mausrad oder + und − zum Zoomen.</value>
   </data>
+  <data name="Shelf.AutomaticGamePackaging" xml:space="preserve">
+    <value>Verpackung automatisch nach Spielsystem wählen</value>
+  </data>
+  <data name="Shelf.ConfigureSystems" xml:space="preserve">
+    <value>Spielsysteme konfigurieren …</value>
+  </data>
+  <data name="Shelf.Systems" xml:space="preserve">
+    <value>Verpackungen nach Spielsystem</value>
+  </data>
+  <data name="Shelf.GameSystem" xml:space="preserve">
+    <value>Spielsystem</value>
+  </data>
+  <data name="Shelf.SystemSearch" xml:space="preserve">
+    <value>Nach Name oder System-ID suchen</value>
+  </data>
+  <data name="Shelf.NoSystems" xml:space="preserve">
+    <value>Keine passenden Spielsysteme gefunden.</value>
+  </data>
+  <data name="Shelf.PackageKind" xml:space="preserve">
+    <value>Verpackung</value>
+  </data>
+  <data name="Shelf.PackageFormat" xml:space="preserve">
+    <value>Format</value>
+  </data>
+  <data name="Shelf.PackageThickness" xml:space="preserve">
+    <value>Dicke</value>
+  </data>
+  <data name="Shelf.PlasticColor" xml:space="preserve">
+    <value>Kunststofffarbe</value>
+  </data>
+  <data name="Shelf.PlasticOnly" xml:space="preserve">
+    <value>Die Farbe wirkt bei Kunststoffhüllen.</value>
+  </data>
+  <data name="Shelf.ResetSystem" xml:space="preserve">
+    <value>Dieses System zurücksetzen</value>
+  </data>
+  <data name="Shelf.ResetAllSystems" xml:space="preserve">
+    <value>Alle Systeme zurücksetzen</value>
+  </data>
+  <data name="Shelf.ApplySystems" xml:space="preserve">
+    <value>Übernehmen</value>
+  </data>
+  <data name="Shelf.ResetAllSystemsConfirm" xml:space="preserve">
+    <value>Die Verpackungseinstellungen aller Spielsysteme auf die mitgelieferten Werte zurücksetzen?</value>
+  </data>
+  <data name="Shelf.SystemInputError" xml:space="preserve">
+    <value>Prüfe die Farbe (#RRGGBB) und die Dicke in den Einstellungen für {0}.</value>
+  </data>
+  <data name="Shelf.Bundled" xml:space="preserve">
+    <value>Mitgeliefert</value>
+  </data>
+  <data name="Shelf.ModelDefault" xml:space="preserve">
+    <value>Modellstandard</value>
+  </data>
+  <data name="Shelf.CustomValue" xml:space="preserve">
+    <value>Eigener Wert</value>
+  </data>
+  <data name="Shelf.Package.Carton" xml:space="preserve">
+    <value>Karton</value>
+  </data>
+  <data name="Shelf.Package.BigBox" xml:space="preserve">
+    <value>Big Box</value>
+  </data>
+  <data name="Shelf.Package.Jewel" xml:space="preserve">
+    <value>CD-Jewel-Case</value>
+  </data>
+  <data name="Shelf.Package.Landscape" xml:space="preserve">
+    <value>Querkarton</value>
+  </data>
+  <data name="Shelf.Package.DoubleJewel" xml:space="preserve">
+    <value>Doppel-Jewel-Case</value>
+  </data>
+  <data name="Shelf.Package.Dvd" xml:space="preserve">
+    <value>DVD-Hülle</value>
+  </data>
+  <data name="Shelf.Package.BluRay" xml:space="preserve">
+    <value>Blu-ray-Hülle</value>
+  </data>
+  <data name="Shelf.Package.SmallPlastic" xml:space="preserve">
+    <value>Kleine Kunststoffhülle</value>
+  </data>
+  <data name="Shelf.Package.SlimPlastic" xml:space="preserve">
+    <value>Schmale Kunststoffhülle</value>
+  </data>
+  <data name="Shelf.Package.Cassette" xml:space="preserve">
+    <value>Kassettenhülle</value>
+  </data>
+  <data name="Shelf.Package.Universal" xml:space="preserve">
+    <value>Universal</value>
+  </data>
+  <data name="Shelf.Format.Default" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="Shelf.Format.Portrait" xml:space="preserve">
+    <value>Hochformat</value>
+  </data>
+  <data name="Shelf.Format.Landscape" xml:space="preserve">
+    <value>Querformat</value>
+  </data>
+  <data name="Shelf.Format.Square" xml:space="preserve">
+    <value>Quadratisch</value>
+  </data>
 </root>

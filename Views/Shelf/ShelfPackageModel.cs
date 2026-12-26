@@ -13,7 +13,7 @@ internal readonly record struct ShelfPackageModel(Vector3 Size, ShelfMaterial Ma
 {
     internal static ShelfPackageModel Resolve(ShelfArtwork artwork)
     {
-        var model = For(artwork.Kind);
+        var model = For(artwork.Kind).WithFormat(artwork.Format);
         var depth = model.Size.Z;
         if (artwork.Thickness is > 0 and { } chosen && double.IsFinite(chosen))
             depth = (float)Math.Clamp(chosen, .02, .38);
@@ -24,6 +24,20 @@ internal readonly record struct ShelfPackageModel(Vector3 Size, ShelfMaterial Ma
             Size = new(model.Size.X, model.Size.Y, depth),
             Shell = model.Material is ShelfMaterial.Plastic or ShelfMaterial.ClearPlastic
                 ? artwork.PlasticColor ?? model.Shell : model.Shell
+        };
+    }
+
+    internal ShelfPackageModel WithFormat(ShelfPackageFormat format)
+    {
+        var shorter = Math.Min(Size.X, Size.Y);
+        var longer = Math.Max(Size.X, Size.Y);
+        var square = MathF.Sqrt(Size.X * Size.Y);
+        return format switch
+        {
+            ShelfPackageFormat.Portrait => this with { Size = new(shorter, longer, Size.Z) },
+            ShelfPackageFormat.Landscape => this with { Size = new(longer, shorter, Size.Z) },
+            ShelfPackageFormat.Square => this with { Size = new(square, square, Size.Z) },
+            _ => this
         };
     }
 

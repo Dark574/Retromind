@@ -103,6 +103,10 @@
                                 <Expander x:Name="ShelfSettingsExpander" Header="{x:Static p:ShelfStrings.Settings}"
                                           HorizontalAlignment="Stretch">
                                     <StackPanel Spacing="8">
+                                        <CheckBox x:Name="ShelfAutomaticGamePackaging" IsChecked="{Binding ShelfAutomaticGamePackaging}"
+                                                  Content="{x:Static p:ShelfStrings.AutomaticGamePackaging}"/>
+                                        <Button x:Name="ShelfConfigureSystems" Content="{x:Static p:ShelfStrings.ConfigureSystems}"
+                                                Click="OnConfigureShelfSystemsClick"/>
                                         <TextBlock Text="{x:Static p:ShelfStrings.Board}" FontWeight="SemiBold" />
                                         <ComboBox x:Name="ShelfBoardSelection" ItemsSource="{Binding ShelfBoardChoices}"
                                                   SelectedItem="{Binding SelectedShelfBoard}" HorizontalAlignment="Stretch">

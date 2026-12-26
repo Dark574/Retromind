@@ -91,7 +91,7 @@ public sealed class DesktopShelfPreferencesTests
         old[0].ShelfPackaging = new(Kind: "dvd");
         old[0].ShelfBoard = new("black");
         old[0].ShelfPreferOriginal = false;
-        old[0].Items[0].ShelfPackaging = new(PlasticColor: "#123456");
+        old[0].Items[0].ShelfPackaging = new(PlasticColor: "#123456", Orientation: "default");
         var snapshot = storage.CreateSnapshot(old);
         old[0].Items[0].ShelfPackaging = null;
         old[0].ShelfBoard = null;
@@ -103,6 +103,7 @@ public sealed class DesktopShelfPreferencesTests
         Assert.Equal("dvd", restored[0].ShelfPackaging!.Kind);
         Assert.False(restored[0].ShelfPreferOriginal);
         Assert.Equal("#123456", restored[0].Items[0].ShelfPackaging!.PlasticColor);
+        Assert.Equal("default", restored[0].Items[0].ShelfPackaging!.Orientation);
         Assert.Null(restored[0].Items[0].ShelfPackaging!.Kind);
     }
 }

@@ -6251,4 +6251,106 @@ Remaining download size: {4}</value>
   <data name="Shelf.Controls" xml:space="preserve">
     <value>Drag or use the arrow keys to rotate. Scroll or use + and − to zoom.</value>
   </data>
+  <data name="Shelf.AutomaticGamePackaging" xml:space="preserve">
+    <value>Choose packaging automatically by game system</value>
+  </data>
+  <data name="Shelf.ConfigureSystems" xml:space="preserve">
+    <value>Configure game systems …</value>
+  </data>
+  <data name="Shelf.Systems" xml:space="preserve">
+    <value>Game system packaging</value>
+  </data>
+  <data name="Shelf.GameSystem" xml:space="preserve">
+    <value>Game system</value>
+  </data>
+  <data name="Shelf.SystemSearch" xml:space="preserve">
+    <value>Search by name or system ID</value>
+  </data>
+  <data name="Shelf.NoSystems" xml:space="preserve">
+    <value>No matching game systems.</value>
+  </data>
+  <data name="Shelf.PackageKind" xml:space="preserve">
+    <value>Packaging</value>
+  </data>
+  <data name="Shelf.PackageFormat" xml:space="preserve">
+    <value>Format</value>
+  </data>
+  <data name="Shelf.PackageThickness" xml:space="preserve">
+    <value>Thickness</value>
+  </data>
+  <data name="Shelf.PlasticColor" xml:space="preserve">
+    <value>Plastic color</value>
+  </data>
+  <data name="Shelf.PlasticOnly" xml:space="preserve">
+    <value>The color applies to plastic cases.</value>
+  </data>
+  <data name="Shelf.ResetSystem" xml:space="preserve">
+    <value>Reset this system</value>
+  </data>
+  <data name="Shelf.ResetAllSystems" xml:space="preserve">
+    <value>Reset all systems</value>
+  </data>
+  <data name="Shelf.ApplySystems" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="Shelf.ResetAllSystemsConfirm" xml:space="preserve">
+    <value>Reset the packaging settings for all game systems to their bundled values?</value>
+  </data>
+  <data name="Shelf.SystemInputError" xml:space="preserve">
+    <value>Check the color (#RRGGBB) and thickness in the settings for {0}.</value>
+  </data>
+  <data name="Shelf.Bundled" xml:space="preserve">
+    <value>Bundled</value>
+  </data>
+  <data name="Shelf.ModelDefault" xml:space="preserve">
+    <value>Model default</value>
+  </data>
+  <data name="Shelf.CustomValue" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="Shelf.Package.Carton" xml:space="preserve">
+    <value>Carton</value>
+  </data>
+  <data name="Shelf.Package.BigBox" xml:space="preserve">
+    <value>Big Box</value>
+  </data>
+  <data name="Shelf.Package.Jewel" xml:space="preserve">
+    <value>CD jewel case</value>
+  </data>
+  <data name="Shelf.Package.Landscape" xml:space="preserve">
+    <value>Wide carton</value>
+  </data>
+  <data name="Shelf.Package.DoubleJewel" xml:space="preserve">
+    <value>Double jewel case</value>
+  </data>
+  <data name="Shelf.Package.Dvd" xml:space="preserve">
+    <value>DVD case</value>
+  </data>
+  <data name="Shelf.Package.BluRay" xml:space="preserve">
+    <value>Blu-ray case</value>
+  </data>
+  <data name="Shelf.Package.SmallPlastic" xml:space="preserve">
+    <value>Small plastic case</value>
+  </data>
+  <data name="Shelf.Package.SlimPlastic" xml:space="preserve">
+    <value>Slim plastic case</value>
+  </data>
+  <data name="Shelf.Package.Cassette" xml:space="preserve">
+    <value>Cassette case</value>
+  </data>
+  <data name="Shelf.Package.Universal" xml:space="preserve">
+    <value>Universal</value>
+  </data>
+  <data name="Shelf.Format.Default" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="Shelf.Format.Portrait" xml:space="preserve">
+    <value>Portrait</value>
+  </data>
+  <data name="Shelf.Format.Landscape" xml:space="preserve">
+    <value>Landscape</value>
+  </data>
+  <data name="Shelf.Format.Square" xml:space="preserve">
+    <value>Square</value>
+  </data>
 </root>

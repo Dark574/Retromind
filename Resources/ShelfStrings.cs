@@ -19,4 +19,18 @@ public static class ShelfStrings
     public static string ZoomIn => Text(nameof(ZoomIn));
     public static string ZoomOut => Text(nameof(ZoomOut));
     public static string Controls => Text(nameof(Controls));
+    public static string AutomaticGamePackaging => Text(nameof(AutomaticGamePackaging));
+    public static string ConfigureSystems => Text(nameof(ConfigureSystems));
+    public static string Systems => Text(nameof(Systems));
+    public static string GameSystem => Text(nameof(GameSystem));
+    public static string SystemSearch => Text(nameof(SystemSearch));
+    public static string NoSystems => Text(nameof(NoSystems));
+    public static string PackageKind => Text(nameof(PackageKind));
+    public static string PackageFormat => Text(nameof(PackageFormat));
+    public static string PackageThickness => Text(nameof(PackageThickness));
+    public static string PlasticColor => Text(nameof(PlasticColor));
+    public static string PlasticOnly => Text(nameof(PlasticOnly));
+    public static string ResetSystem => Text(nameof(ResetSystem));
+    public static string ResetAllSystems => Text(nameof(ResetAllSystems));
+    public static string ApplySystems => Text(nameof(ApplySystems));
 }

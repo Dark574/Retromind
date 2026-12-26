@@ -53,6 +53,16 @@ public partial class SettingsView : Window
 
     private void OnClosed(object? sender, EventArgs e) => DetachViewModel();
 
+    private async void OnConfigureShelfSystemsClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is not { } settings)
+            return;
+
+        var editor = settings.CreateShelfSystemEditor();
+        if (await new ShelfSystemSettingsView(editor).ShowDialog<bool>(this))
+            settings.ApplyShelfSystemEditor(editor);
+    }
+
     private void DetachViewModel()
     {
         if (_viewModel == null)

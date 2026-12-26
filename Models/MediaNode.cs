@@ -130,7 +130,8 @@ public partial class MediaNode : ObservableObject
     /// Optional provider-neutral game-system identity for this node.
     /// Null means inherit from the nearest parent node.
     /// </summary>
-    public string? GameSystemId { get; set; }
+    [ObservableProperty]
+    private string? _gameSystemId;
 
     /// <summary>
     /// Theme file (.axaml) used for this node. Themes are not inherited.

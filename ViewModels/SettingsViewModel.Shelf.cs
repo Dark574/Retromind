@@ -59,6 +59,34 @@ public partial class SettingsViewModel
 
     public bool UsesShelfTexture => ShelfIds.Parse<ShelfBoardKind>(SelectedShelfBoard?.Id) == ShelfBoardKind.Texture;
 
+    public bool ShelfAutomaticGamePackaging
+    {
+        get => _appSettings.Shelf?.AutomaticGamePackaging != false;
+        set
+        {
+            if (ShelfAutomaticGamePackaging == value)
+                return;
+            EditShelfSettings((_appSettings.Shelf ?? new()) with { AutomaticGamePackaging = value ? null : false });
+            OnPropertyChanged();
+        }
+    }
+
+    internal ShelfSystemSettingsViewModel CreateShelfSystemEditor() => new(_appSettings.Shelf?.SystemPackaging);
+
+    internal void ApplyShelfSystemEditor(ShelfSystemSettingsViewModel editor)
+    {
+        if (_disposed || SaveCommand.IsRunning || !editor.CanApply)
+            return;
+
+        var old = _appSettings.Shelf?.SystemPackaging;
+        var updated = editor.BuildOverrides();
+        if ((old?.Count ?? 0) == updated.Count &&
+            (old == null || old.All(pair => updated.TryGetValue(pair.Key, out var value) && value == pair.Value)))
+            return;
+
+        EditShelfSettings((_appSettings.Shelf ?? new()) with { SystemPackaging = updated.Count > 0 ? updated : null });
+    }
+
     private void InitializeShelfSettings()
     {
         _initializingShelfSettings = true;
