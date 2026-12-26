@@ -47,6 +47,11 @@ internal static partial class ShelfDrawing
         using var transform = dc.PushTransform(Matrix.CreateScale(1d / 200, 1d / 200) * face.Projection);
         using var clip = radius > 0 ? dc.PushClip(rounded) : default;
 
+        var margin = plastic ? 10 : material == ShelfMaterial.Metal ? 8 : regular ? 2 : 5;
+        var inner = FaceBounds.Deflate(margin * assembly);
+        var source = artwork?.Size ?? default;
+        var aspect = regular ? frontAspect : model.Size.Z / model.Size.Y;
+        var fit = artwork == null ? default : Fit(new Size(source.Width / aspect, source.Height), inner);
         var coverColor = material switch
         {
             ShelfMaterial.ClearPlastic => Color.FromArgb(130, model.Shell.R, model.Shell.G, model.Shell.B),
@@ -59,21 +64,20 @@ internal static partial class ShelfDrawing
             using var shade = assembly < 1 ? dc.PushOpacity(assembly) : default;
             dc.FillRectangle(paperBlock ? new SolidColorBrush(coverColor) :
                 new SolidColorBrush(face.Side == ShelfFace.Top ? ShelfPalette.Tint(coverColor, 1.18) : coverColor), FaceBounds);
+            if (face.Side == ShelfFace.Front && FrontBands(inner, fit) is { } bands)
+            {
+                var inlay = new SolidColorBrush(ShelfPalette.Tint(color, .8));
+                dc.FillRectangle(inlay, bands.First);
+                dc.FillRectangle(inlay, bands.Second);
+            }
             if (material == ShelfMaterial.Metal)
                 dc.FillRectangle(MetalLuster, FaceBounds);
             else if (material == ShelfMaterial.ClearPlastic)
                 dc.FillRectangle(ClearGlint, FaceBounds);
         }
 
-        var margin = plastic ? 10 : material == ShelfMaterial.Metal ? 8 : regular ? 2 : 5;
-        var inner = FaceBounds.Deflate(margin * assembly);
-        var dimensions = model.Size;
         if (artwork != null)
-        {
-            var aspect = regular ? frontAspect : dimensions.Z / dimensions.Y;
-            var fit = Fit(new Size(artwork.Size.Width / aspect, artwork.Size.Height), inner);
-            dc.DrawImage(artwork, new Rect(artwork.Size), fit);
-        }
+            dc.DrawImage(artwork, new Rect(source), fit);
         else if (face.Side == ShelfFace.Front)
         {
             dc.DrawText(title, new(13, 69));
@@ -115,6 +119,22 @@ internal static partial class ShelfDrawing
             if (!regular || artwork == null)
                 dc.DrawLine(Rim, new(7, 8), new(193, 8));
         }
+    }
+
+    // Fit centres the image. Leave the shell visible through transparent parts of the artwork.
+    internal static (Rect First, Rect Second)? FrontBands(Rect inner, Rect fit)
+    {
+        if (fit.Width <= 0 || fit.Height <= 0)
+            return null;
+
+        const double epsilon = .001;
+        if (fit.X - inner.X > epsilon)
+            return (new Rect(inner.X, inner.Y, fit.X - inner.X, inner.Height),
+                new Rect(fit.Right, inner.Y, inner.Right - fit.Right, inner.Height));
+        if (fit.Y - inner.Y > epsilon)
+            return (new Rect(inner.X, inner.Y, inner.Width, fit.Y - inner.Y),
+                new Rect(inner.X, fit.Bottom, inner.Width, inner.Bottom - fit.Bottom));
+        return null;
     }
 
     private static bool AssemblyTitleVisible(Matrix projection) =>

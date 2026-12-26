@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Tests.TestInfrastructure;
@@ -10,6 +11,65 @@ namespace Retromind.Tests.Views;
 
 public sealed class ShelfArtworkTests
 {
+    [Fact]
+    public void FrontBandsOnlyCoverUnusedSpaceInsideTheFrame()
+    {
+        var inner = new Rect(10, 10, 180, 180);
+        var wide = ShelfDrawing.Fit(new Size(2, 1), inner);
+        var horizontal = ShelfDrawing.FrontBands(inner, wide).GetValueOrDefault();
+        Assert.Equal(new Rect(10, 10, 180, 45), horizontal.First);
+        Assert.Equal(new Rect(10, 145, 180, 45), horizontal.Second);
+
+        var tall = ShelfDrawing.Fit(new Size(1, 2), inner);
+        var vertical = ShelfDrawing.FrontBands(inner, tall).GetValueOrDefault();
+        Assert.Equal(new Rect(10, 10, 45, 180), vertical.First);
+        Assert.Equal(new Rect(145, 10, 45, 180), vertical.Second);
+
+        Assert.Null(ShelfDrawing.FrontBands(inner, inner));
+        Assert.Null(ShelfDrawing.FrontBands(inner, default));
+    }
+
+    [Theory]
+    [InlineData((int)ShelfMaterial.Plastic)]
+    [InlineData((int)ShelfMaterial.Metal)]
+    public Task FrontInlayPreservesTheArtworkAndShellAndFadesWithAssembly(int material) =>
+        AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            var shell = new ShelfPackageModel(new(.6f, .8f, .1f), (ShelfMaterial)material, Color.FromRgb(10, 55, 120));
+            var coverColor = Color.FromRgb(170, 80, 40);
+            var cover = new ShelfComposedImage(new Size(200, 100),
+                dc => dc.FillRectangle(Brushes.Cyan, new Rect(28, 12, 45, 50)));
+            var title = ShelfDrawing.Text("Cover", 20, 160, 80);
+
+            using var front = Render(ShelfFace.Front, shell, 1);
+            using var back = Render(ShelfFace.Back, shell, 1);
+            using var tintedShell = Render(ShelfFace.Back, shell with { Shell = ShelfPalette.Tint(coverColor, .8) }, 1);
+            using var partial = Render(ShelfFace.Front, shell, .5);
+            using var flat = Render(ShelfFace.Front, shell, 0);
+
+            foreach (var y in new[] { 30, 170 })
+                Assert.Equal(tintedShell.GetPixel(100, y), front.GetPixel(100, y));
+            Assert.NotEqual(back.GetPixel(100, 30), front.GetPixel(100, 30));
+            Assert.Equal(back.GetPixel(100, 100), front.GetPixel(100, 100)); // Transparent area
+            Assert.Equal(back.GetPixel(55, 90), front.GetPixel(55, 90)); // Painted area
+            Assert.Equal(back.GetPixel(100, 5), front.GetPixel(100, 5)); // Plastic frame
+            Assert.Equal((byte)0, flat.GetPixel(100, 30).Alpha);
+            Assert.InRange(partial.GetPixel(100, 30).Alpha, 1, 254);
+            Assert.Equal((byte)255, front.GetPixel(100, 30).Alpha);
+
+            SKBitmap Render(ShelfFace side, ShelfPackageModel model, double progress)
+            {
+                using var output = new RenderTargetBitmap(new PixelSize(200, 200));
+                using (var context = output.CreateDrawingContext())
+                    ShelfDrawing.DrawFace(context, new(side, Matrix.CreateScale(200, 200), 0, 1),
+                        model, coverColor, cover, title, 1, progress);
+                using var png = new MemoryStream();
+                output.Save(png, new PngBitmapEncoderOptions());
+                png.Position = 0;
+                return SKBitmap.Decode(png);
+            }
+        });
+
     [Fact]
     public void EveryModelFitsTheShelfAndUsesTheSameBodyAspect()
     {
