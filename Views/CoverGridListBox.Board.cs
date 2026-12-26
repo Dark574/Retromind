@@ -3,8 +3,10 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.VisualTree;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.ViewModels;
 using Retromind.Views.Shelf;
 
 namespace Retromind.Views;
@@ -26,6 +28,17 @@ public partial class CoverGridListBox
     private ShelfBoardKind BoardKind => _boardStyle.EffectiveKind(_boardTexture != null);
 
     internal bool HasShelfBoard => _boardStyle.Kind != ShelfBoardKind.None;
+    internal DesktopShelfPreferences? ShelfPreferences { get; set; }
+
+    internal void UpdateShelfBoard() => SetShelfBoard(ShelfBoardStyle.For(ShelfNode, ShelfPreferences));
+
+    internal void RefreshShelfArtwork()
+    {
+        foreach (var container in GetRealizedContainers())
+            if (container is TileRowContainer row)
+                foreach (var tile in row.Tiles)
+                    tile.FindDescendantOfType<ShelfBoxView>()?.RefreshAppearance();
+    }
 
     private void SetShelfBoard(ShelfBoardStyle style)
     {
@@ -52,7 +65,8 @@ public partial class CoverGridListBox
         AsyncImageHelper.BitmapLease? lease = null;
         try
         {
-            lease = await AsyncImageHelper.AcquireShelfBitmapAsync(path, 768, false, token);
+            // A board owns one lease for all rows. Reopening it also rechecks the local file.
+            lease = await AsyncImageHelper.AcquireShelfBitmapAsync(path, 768, true, token);
             if (lease == null || token.IsCancellationRequested)
                 return;
             _boardTexture = lease;

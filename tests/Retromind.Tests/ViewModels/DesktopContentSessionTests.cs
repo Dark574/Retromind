@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
 
@@ -11,28 +12,62 @@ public sealed class DesktopContentSessionTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task ShelfModeFollowsTheStableCategoryOnlyWithinTheCurrentSession()
+    public async Task ShelfModeSurvivesImmediateSaveAndReloadForEachCategory()
     {
         AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
         var first = new MediaNode("First");
         var second = new MediaNode("Second");
         ObservableCollection<MediaNode> roots = [first, second];
         var errors = new RecordingErrorService();
-        using var session = new DesktopContentSession(errors);
-        using var fresh = new DesktopContentSession(errors);
+        var storage = new MediaDataService();
+        await storage.RestoreJsonAsync(storage.Serialize(roots));
 
-        await UiThreadHelper.InvokeAsync(async () =>
+        await VisitAndSave(firstStartsIn3D: false);
+        await VisitAndSave(firstStartsIn3D: true);
+
+        var reopened = await new MediaDataService().LoadAsync();
+        Assert.Equal(ShelfIds.Flat, reopened[0].ShelfView);
+        Assert.Equal(ShelfIds.Shelf, reopened[1].ShelfView);
+
+        async Task VisitAndSave(bool firstStartsIn3D)
         {
-            await session.LoadMediaAsync(first, roots, false, _ => (250, null));
-            Assert.False(session.MediaArea!.ShowShelf);
-            session.MediaArea.ShowShelf = true;
-            await session.LoadMediaAsync(second, roots, false, _ => (250, null));
-            Assert.False(session.MediaArea!.ShowShelf);
-            await session.LoadMediaAsync(first, roots, false, _ => (250, null));
-            Assert.True(session.MediaArea!.ShowShelf);
-            await fresh.LoadMediaAsync(first, roots, false, _ => (250, null));
-            Assert.False(fresh.MediaArea!.ShowShelf);
-        });
+            var service = new MediaDataService();
+            var loaded = await service.LoadAsync();
+            var tracker = new LibraryChangeTracker(service, (_, _) => { });
+            await UiThreadHelper.InvokeAsync(async () =>
+            {
+                tracker.Initialize(loaded);
+                try
+                {
+                    using var session = new DesktopContentSession(errors);
+                    await session.LoadMediaAsync(loaded[0], loaded, false, _ => (250, null));
+                    Assert.Equal(firstStartsIn3D, session.MediaArea!.ShowShelf);
+                    Assert.Same(loaded[0], session.MediaArea.SourceNode);
+                    Assert.False(tracker.IsDirty);
+                    session.OpenSearch(loaded[0].Id, () => new SearchAreaViewModel(loaded, errors));
+                    session.CloseSearch();
+                    await session.LoadMediaAsync(loaded[0], loaded, false, _ => (250, null));
+                    session.SetMediaFilters("filter", onlyFavorites: true);
+                    Assert.False(tracker.IsDirty);
+                    session.MediaArea!.ShowShelf = !firstStartsIn3D;
+                    Assert.Null(session.MediaArea.Node.ShelfView);
+                    await session.LoadMediaAsync(loaded[1], loaded, false, _ => (250, null));
+                    Assert.False(session.MediaArea!.ShowShelf);
+                    if (firstStartsIn3D)
+                        session.MediaArea.ShowShelf = true;
+                    else
+                    {
+                        session.MediaArea.ShowShelf = true;
+                        session.MediaArea.ShowShelf = false;
+                    }
+                    Assert.True(tracker.IsDirty);
+                    await tracker.SaveIfDirtyAsync(force: true);
+                }
+                finally { tracker.StopTracking(); }
+            });
+        }
     }
 
     [Theory]

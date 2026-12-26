@@ -43,6 +43,10 @@ public partial class MediaItem : ObservableObject
     [ObservableProperty]
     private string _title = string.Empty;
 
+    [ObservableProperty]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private ShelfPackaging? _shelfPackaging;
+
     // --- Core Data ---
 
     /// <summary>

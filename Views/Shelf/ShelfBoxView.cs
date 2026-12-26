@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using Retromind.Extensions;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.ViewModels;
 
 namespace Retromind.Views.Shelf;
 
@@ -74,6 +75,7 @@ public sealed class ShelfBoxView : Control
     internal IImage? FrontArtwork => FlatImage?.Source ?? _front?.Image;
     internal ShelfFrontKind? FrontKind => (FlatImage as ShelfFrontImage)?.Kind ?? _front?.Kind;
     internal bool IsDetail { get; init; }
+    internal DesktopShelfPreferences? ShelfPreferences { get; init; }
     internal bool ShowsOriginal { get; private set; }
     internal bool HasOriginal => ImageFor(Surface.Box) != null;
     internal event Action? OriginalAvailabilityChanged;
@@ -310,7 +312,7 @@ public sealed class ShelfBoxView : Control
             ShowsOriginal = false;
             OriginalAvailabilityChanged?.Invoke();
         }
-        _artwork = _item == null ? null : ShelfArtwork.For(_item);
+        _artwork = ResolveArtwork();
         _title = null;
         InvalidateVisual();
         if (_item is not { } item || _artwork is not { } art)
@@ -335,6 +337,26 @@ public sealed class ShelfBoxView : Control
             if (!string.IsNullOrEmpty(path) && System.IO.Path.IsPathFullyQualified(path))
                 _ = LoadAsync(surface, path, width, item, generation, Token());
         }
+    }
+
+    private ShelfArtwork? ResolveArtwork() => _item is { } item
+        ? ShelfArtwork.For(item, ShelfPreferences ?? _shelfGrid?.ShelfPreferences, IsDetail)
+        : null;
+
+    internal void RefreshAppearance()
+    {
+        if (ResolveArtwork() is not { } artwork || artwork == _artwork)
+            return;
+
+        if (artwork.Box != _artwork?.Box || artwork.Side != _artwork?.Side || artwork.Back != _artwork?.Back)
+        {
+            RefreshArt();
+            return;
+        }
+
+        _artwork = artwork;
+        _package = ShelfPackageModel.Resolve(artwork);
+        InvalidateVisual();
     }
 
     private void UpdateColor()

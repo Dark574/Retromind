@@ -360,6 +360,10 @@ public class MediaDataService
     {
         var clone = new MediaNode
         {
+            ShelfView = node.ShelfView,
+            ShelfPackaging = node.ShelfPackaging,
+            ShelfBoard = node.ShelfBoard,
+            ShelfPreferOriginal = node.ShelfPreferOriginal,
             Id = node.Id,
             Name = node.Name,
             IsExpanded = node.IsExpanded,
@@ -410,6 +414,7 @@ public class MediaDataService
     {
         var clone = new MediaItem
         {
+            ShelfPackaging = item.ShelfPackaging,
             Id = item.Id,
             Title = item.Title,
             Files = CloneFiles(item.Files),

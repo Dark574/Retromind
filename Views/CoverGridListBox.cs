@@ -38,7 +38,7 @@ public partial class CoverGridListBox : ListBox
         if (change.Property == ShowShelfProperty)
             ChangeShelfMode();
         else if (change.Property == ShelfNodeProperty)
-            SetShelfBoard(ShelfNode is { } node ? ShelfBoardStyle.For(node) : ShelfBoardStyle.Default);
+            UpdateShelfBoard();
     }
 
     protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey)

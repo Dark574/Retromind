@@ -12,6 +12,97 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class DesktopSettingsWorkflowTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShelfDraftUsesSettingsWriteEvenWhenTheLibraryWasNotSaved(bool settingsWriteSucceeds)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
+        using var http = new HttpClient(new UnusedHandler());
+        using var runners = new RunnerVersionService(temp.RootPath);
+        var old = new ShelfSettings { Board = new("oak") };
+        var settings = new AppSettings { Shelf = old };
+        var service = new SettingsService();
+        await service.SaveAsync(settings);
+        var workflow = CreateShelfWorkflow(settings, service, http, runners);
+
+        using (var cancelled = await workflow.CreateViewModelAsync([], null, null))
+        {
+            using var png = Retromind.Tests.Services.ShelfTextureStoreTests.Png();
+            await cancelled.AddShelfTextureAsync(png, "Draft.png", CancellationToken.None);
+            var draftCopy = Assert.IsType<string>(ShelfTextureStore.Resolve(Assert.Single(cancelled.ShelfTextures).Path));
+            Assert.True(File.Exists(draftCopy));
+            cancelled.Dispose();
+            Assert.False(File.Exists(draftCopy));
+        }
+
+        using var editor = await workflow.CreateViewModelAsync([], null, null);
+        using var texture = Retromind.Tests.Services.ShelfTextureStoreTests.Png();
+        await editor.AddShelfTextureAsync(texture, "Selected.png", CancellationToken.None);
+        editor.SelectedShelfMotion = editor.ShelfMotionChoices.Single(choice => choice.Id == "off");
+        var selected = Assert.Single(editor.ShelfTextures);
+        await editor.SaveCommand.ExecuteAsync(null);
+        Assert.True(editor.IsSaved);
+        Assert.Same(old, settings.Shelf);
+        editor.Dispose(); // The real window closes before the persistence workflow.
+
+        var notified = false;
+        if (!settingsWriteSucceeds)
+            Directory.CreateDirectory(temp.GetPath("app_settings.json.tmp"));
+        await workflow.CompleteAsync(editor, false, false, () => { }, async () =>
+        {
+            Assert.Equal(selected.Path, settings.Shelf?.Board?.Texture);
+            try
+            {
+                await service.SaveAsync(settings);
+                return (false, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (false, false);
+            }
+        }, () => { }, _ => Task.CompletedTask, settingsPersisted: () => notified = true);
+
+        Assert.Equal(settingsWriteSucceeds, notified);
+        Assert.True(File.Exists(ShelfTextureStore.Resolve(selected.Path)));
+        var persisted = (await new SettingsService().LoadAsync()).Shelf;
+        if (!settingsWriteSucceeds)
+        {
+            Assert.Equal(old, settings.Shelf);
+            Assert.Equal(old, persisted);
+            return;
+        }
+
+        Assert.Equal("off", persisted?.Motion);
+        Assert.Equal(selected.Path, persisted?.Board?.Texture);
+        var backup = service.Serialize(settings);
+        using var remove = await workflow.CreateViewModelAsync([], null, null);
+        remove.SelectedShelfBoard = remove.ShelfBoardChoices.Single(choice => choice.Id == "walnut");
+        remove.ManagedShelfTexture = Assert.Single(remove.ShelfTextures);
+        remove.RemoveShelfTextureCommand.Execute(null);
+        Assert.Empty(remove.ShelfTextures);
+        await remove.SaveCommand.ExecuteAsync(null);
+        await workflow.CompleteAsync(remove, false, false, () => { },
+            async () => { await service.SaveAsync(settings); return (true, true); },
+            () => { }, _ => Task.CompletedTask);
+        Assert.True(File.Exists(ShelfTextureStore.Resolve(selected.Path)));
+        await service.RestoreJsonAsync(backup);
+        Assert.Equal(selected.Path, (await new SettingsService().LoadAsync()).Shelf?.Board?.Texture);
+        Assert.True(File.Exists(ShelfTextureStore.Resolve(selected.Path)));
+    }
+
+    private static DesktopSettingsWorkflow CreateShelfWorkflow(AppSettings settings, SettingsService service,
+        HttpClient http, RunnerVersionService runners)
+    {
+        var secrets = new ControllableSecretStore();
+        return new DesktopSettingsWorkflow(settings, service,
+            new RetroAchievementsAccountService(new RetroAchievementsApiClient(http), secrets),
+            new SteamAchievementsAccountService(new SteamApiClient(http), secrets), new SteamAccountDiscoveryService([]),
+            runners, new ScraperCredentialService(secrets), new LibraryHealthService(),
+            new RetroAchievementsCachePathProvider(settings), new StoreAchievementCachePathProvider(settings));
+    }
+
     [Fact]
     public async Task F26_RestoredOrIncompleteSettingsCannotReviveItchConsent()
     {

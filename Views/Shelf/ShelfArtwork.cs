@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using Avalonia.Media;
 using Retromind.Models;
+using Retromind.ViewModels;
 
 namespace Retromind.Views.Shelf;
 
@@ -13,6 +14,22 @@ internal sealed record ShelfArtwork(ShelfPackageKind Kind, string? Side = null, 
     private static readonly ShelfArtwork Standard = new(ShelfPackageKind.Carton);
 
     internal static ShelfArtwork For(MediaItem item) => Overrides.TryGetValue(item, out var artwork) ? artwork : Standard;
+
+    internal static ShelfArtwork For(MediaItem item, DesktopShelfPreferences? preferences, bool detail)
+    {
+        var artwork = For(item);
+        if (preferences == null)
+            return artwork;
+
+        var resolved = preferences.PackagingFor(item);
+        return artwork with
+        {
+            Kind = resolved.Kind ?? artwork.Kind,
+            PlasticColor = resolved.PlasticColor is { } color ? Color.Parse(color) : artwork.PlasticColor,
+            Thickness = resolved.Thickness ?? artwork.Thickness,
+            Box = detail || resolved.PreferOriginal ? artwork.Box : null
+        };
+    }
 
     internal static void SetPreview(MediaItem item, ShelfArtwork artwork)
     {

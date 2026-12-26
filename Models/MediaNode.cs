@@ -74,6 +74,22 @@ public partial class MediaNode : ObservableObject
     [ObservableProperty] 
     private bool _isExpanded; 
 
+    [ObservableProperty]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private string? _shelfView;
+
+    [ObservableProperty]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private ShelfPackaging? _shelfPackaging;
+
+    [ObservableProperty]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private ShelfBoardPreference? _shelfBoard;
+
+    [ObservableProperty]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private bool? _shelfPreferOriginal;
+
     /// <summary>
     /// UI-only visibility flag used by the tree when parental filtering is active.
     /// Not persisted to disk.

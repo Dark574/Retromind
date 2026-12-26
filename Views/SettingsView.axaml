@@ -100,6 +100,55 @@
                                                Opacity="0.65"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
+                                <Expander x:Name="ShelfSettingsExpander" Header="{x:Static p:ShelfStrings.Settings}"
+                                          HorizontalAlignment="Stretch">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="{x:Static p:ShelfStrings.Board}" FontWeight="SemiBold" />
+                                        <ComboBox x:Name="ShelfBoardSelection" ItemsSource="{Binding ShelfBoardChoices}"
+                                                  SelectedItem="{Binding SelectedShelfBoard}" HorizontalAlignment="Stretch">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:ShelfSettingChoice">
+                                                    <TextBlock Text="{Binding Label}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <StackPanel Spacing="4" IsVisible="{Binding UsesShelfTexture}">
+                                            <TextBlock Text="{x:Static p:ShelfStrings.Texture}" />
+                                            <ComboBox ItemsSource="{Binding ShelfTextures}" SelectedItem="{Binding SelectedShelfTexture}"
+                                                      HorizontalAlignment="Stretch">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:ShelfTexture">
+                                                        <TextBlock Text="{Binding Name}" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <TextBlock Text="{x:Static p:ShelfStrings.Motion}" FontWeight="SemiBold" />
+                                        <ComboBox x:Name="ShelfMotionSelection" ItemsSource="{Binding ShelfMotionChoices}"
+                                                  SelectedItem="{Binding SelectedShelfMotion}" HorizontalAlignment="Stretch">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:ShelfSettingChoice">
+                                                    <TextBlock Text="{Binding Label}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <TextBlock Text="{x:Static p:ShelfStrings.ManageTextures}" FontWeight="SemiBold" />
+                                        <ComboBox ItemsSource="{Binding ShelfTextures}" SelectedItem="{Binding ManagedShelfTexture}"
+                                                  HorizontalAlignment="Stretch">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="models:ShelfTexture">
+                                                    <TextBlock Text="{Binding Name}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <WrapPanel ItemSpacing="8" LineSpacing="6">
+                                            <Button Content="{x:Static p:ShelfStrings.ImportTexture}" Command="{Binding ImportShelfTextureCommand}" />
+                                            <Button Content="{x:Static p:ShelfStrings.RemoveTexture}" Command="{Binding RemoveShelfTextureCommand}" />
+                                        </WrapPanel>
+                                        <TextBlock Text="{Binding ShelfTextureMessage}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding ShelfTextureMessage, Converter={x:Static helpers:StringConverters.IsNotNullOrEmpty}}" />
+                                    </StackPanel>
+                                </Expander>
                             </StackPanel>
                         </Border>
 

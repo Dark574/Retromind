@@ -2,7 +2,14 @@ namespace Retromind.Resources;
 
 public static class ShelfStrings
 {
-    private static string Text(string name) => Strings.ResourceManager.GetString("Shelf." + name, Strings.Culture) ?? name;
+    internal static string Text(string name) => Strings.ResourceManager.GetString("Shelf." + name, Strings.Culture) ?? name;
+    public static string Settings => Text(nameof(Settings));
+    public static string Board => Text(nameof(Board));
+    public static string Motion => Text(nameof(Motion));
+    public static string Texture => Text(nameof(Texture));
+    public static string ManageTextures => Text(nameof(ManageTextures));
+    public static string ImportTexture => Text(nameof(ImportTexture));
+    public static string RemoveTexture => Text(nameof(RemoveTexture));
     public static string Toggle => Text(nameof(Toggle));
     public static string Inspect => Text(nameof(Inspect));
     public static string Close => Text(nameof(Close));

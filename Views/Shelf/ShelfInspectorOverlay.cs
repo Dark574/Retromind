@@ -16,6 +16,7 @@ using Avalonia.Threading;
 using Retromind.Extensions;
 using Retromind.Models;
 using Retromind.Resources;
+using Retromind.ViewModels;
 
 namespace Retromind.Views.Shelf;
 
@@ -36,7 +37,8 @@ internal sealed class ShelfInspectorOverlay : Border
     private Point _lastPosition;
     private bool _closing;
 
-    internal ShelfInspectorOverlay(TopLevel owner, OverlayLayer layer, MediaItem item, Point? origin, SceneMotionMode mode, Action closed)
+    internal ShelfInspectorOverlay(TopLevel owner, OverlayLayer layer, MediaItem item, Point? origin, SceneMotionMode mode, Action closed,
+        DesktopShelfPreferences? shelfPreferences = null)
     {
         _owner = owner;
         _layer = layer;
@@ -52,7 +54,10 @@ internal sealed class ShelfInspectorOverlay : Border
         VerticalAlignment = VerticalAlignment.Stretch;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         AutomationProperties.SetName(this, ShelfStrings.Inspect + " · " + item.Title);
-        _box = new ShelfBoxView { IsDetail = true, Active = true, Focusable = true, ClipToBounds = true, DataContext = item };
+        _box = new ShelfBoxView
+        {
+            ShelfPreferences = shelfPreferences, IsDetail = true, Active = true, Focusable = true, ClipToBounds = true, DataContext = item
+        };
         AutomationProperties.SetName(_box, item.Title);
         _box.PointerPressed += StartDrag;
         _box.PointerMoved += MoveDrag;
@@ -107,6 +112,12 @@ internal sealed class ShelfInspectorOverlay : Border
                 _scale.ScaleX = _scale.ScaleY = 1;
             }, DispatcherPriority.Render);
         };
+    }
+
+    internal void RefreshShelfAppearance(SceneMotionMode mode)
+    {
+        SceneMotion.SetMode(this, mode);
+        _box.RefreshAppearance();
     }
 
     protected override Size MeasureOverride(Size availableSize)

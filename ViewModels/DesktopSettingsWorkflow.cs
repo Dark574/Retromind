@@ -164,7 +164,10 @@ public sealed class DesktopSettingsWorkflow
     {
         // A restore leaves the old settings model in memory until the app closes.
         if (requiresRestart)
+        {
+            settingsVm.FinishShelfDraft(retainPublishedOrAttemptedCopies: false);
             return;
+        }
 
         if (settingsVm.LibraryModified)
             markLibraryDirty();
@@ -178,17 +181,29 @@ public sealed class DesktopSettingsWorkflow
         }
 
         var archiveChanged = settingsVm.ArchiveTargetChanged;
-        if (!archiveChanged) settingsAccepted();
+        var previousShelf = _settings.Shelf;
+        var shelfSaveAttempted = false;
         (bool AllSaved, bool SettingsSaved) saveResult;
-        try { saveResult = await saveData(); }
+        try
+        {
+            if (!archiveChanged) settingsAccepted();
+            if (settingsVm.HasShelfDraft)
+            {
+                _settings.Shelf = settingsVm.SavedShelfDraft;
+                shelfSaveAttempted = true;
+            }
+            saveResult = await saveData();
+        }
         catch
         {
             settingsVm.RollbackArchiveTarget();
+            RollbackShelf();
             throw;
         }
         if (!saveResult.SettingsSaved)
         {
             settingsVm.RollbackArchiveTarget();
+            RollbackShelf();
             var achievementSecretsRestored = await settingsVm.RollbackAchievementChangesAsync();
             var scraperSecretsRestored = await settingsVm.RollbackScraperCredentialChangesAsync();
             if (!achievementSecretsRestored || !scraperSecretsRestored)
@@ -199,6 +214,7 @@ public sealed class DesktopSettingsWorkflow
             return;
         }
 
+        settingsVm.FinishShelfDraft(retainPublishedOrAttemptedCopies: false);
         if (archiveChanged) settingsAccepted();
         settingsPersisted?.Invoke();
         settingsVm.CompleteAchievementSecretChanges();
@@ -212,5 +228,13 @@ public sealed class DesktopSettingsWorkflow
         var cacheLocationChanged = _retroAchievementsCachePathProvider.UsePortableHome(portableHomeIsEnabled);
         cacheLocationChanged |= _storeAchievementCachePathProvider.UsePortableHome(portableHomeIsEnabled);
         await refreshAchievements(cacheLocationChanged);
+
+        void RollbackShelf()
+        {
+            if (shelfSaveAttempted && ReferenceEquals(_settings.Shelf, settingsVm.SavedShelfDraft))
+                _settings.Shelf = previousShelf;
+            // After writing was attempted, a snapshot could still reference a copy.
+            settingsVm.FinishShelfDraft(retainPublishedOrAttemptedCopies: shelfSaveAttempted);
+        }
     }
 }

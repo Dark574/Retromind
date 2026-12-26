@@ -63,6 +63,7 @@ public partial class MediaAreaViewModel : ViewModelBase, IDisposable
 
     /// <summary>The library category represented by the desktop projection.</summary>
     public MediaNode SourceNode { get; internal init; }
+    internal DesktopShelfPreferences? ShelfPreferences { get; init; }
 
     [ObservableProperty]
     private MediaItem? _selectedMediaItem;

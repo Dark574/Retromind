@@ -6161,6 +6161,69 @@ Remaining download size: {4}</value>
   <data name="GameArchive.InstallHint.GogText" xml:space="preserve"><value>Save it in the game archive to install this game again without downloading it.</value></data>
   <data name="GameArchive.InstallHint.ItchText" xml:space="preserve"><value>Save the package in the game archive to install this game again without downloading it.</value></data>
   <data name="GameArchive.InstallHint.Failed" xml:space="preserve"><value>The archive could not be set up. You can still install the game.</value></data>
+  <data name="Shelf.Settings" xml:space="preserve">
+    <value>3D shelf</value>
+  </data>
+  <data name="Shelf.Board" xml:space="preserve">
+    <value>Default shelf board</value>
+  </data>
+  <data name="Shelf.Texture" xml:space="preserve">
+    <value>Board texture</value>
+  </data>
+  <data name="Shelf.Motion" xml:space="preserve">
+    <value>Animations</value>
+  </data>
+  <data name="Shelf.ManageTextures" xml:space="preserve">
+    <value>Manage textures</value>
+  </data>
+  <data name="Shelf.ImportTexture" xml:space="preserve">
+    <value>Import texture…</value>
+  </data>
+  <data name="Shelf.RemoveTexture" xml:space="preserve">
+    <value>Remove from list</value>
+  </data>
+  <data name="Shelf.TextureFiles" xml:space="preserve">
+    <value>Images</value>
+  </data>
+  <data name="Shelf.TextureImportFailed" xml:space="preserve">
+    <value>The image could not be copied and read as a shelf texture.</value>
+  </data>
+  <data name="Shelf.TextureInUse" xml:space="preserve">
+    <value>This texture is used by a shelf board.</value>
+  </data>
+  <data name="Shelf.Board.Walnut" xml:space="preserve">
+    <value>Walnut</value>
+  </data>
+  <data name="Shelf.Board.Oak" xml:space="preserve">
+    <value>Light oak</value>
+  </data>
+  <data name="Shelf.Board.Anthracite" xml:space="preserve">
+    <value>Anthracite</value>
+  </data>
+  <data name="Shelf.Board.Black" xml:space="preserve">
+    <value>Black</value>
+  </data>
+  <data name="Shelf.Board.White" xml:space="preserve">
+    <value>White</value>
+  </data>
+  <data name="Shelf.Board.None" xml:space="preserve">
+    <value>No shelf board</value>
+  </data>
+  <data name="Shelf.Board.Texture" xml:space="preserve">
+    <value>Custom texture</value>
+  </data>
+  <data name="Shelf.Motion.System" xml:space="preserve">
+    <value>Use system preference</value>
+  </data>
+  <data name="Shelf.Motion.Full" xml:space="preserve">
+    <value>Full</value>
+  </data>
+  <data name="Shelf.Motion.Reduced" xml:space="preserve">
+    <value>Reduced</value>
+  </data>
+  <data name="Shelf.Motion.Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
   <data name="Shelf.Toggle" xml:space="preserve">
     <value>3D shelf</value>
   </data>

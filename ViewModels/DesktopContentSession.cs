@@ -21,7 +21,6 @@ internal sealed class DesktopContentSession : IDisposable
     private readonly BuildProjection _buildProjection;
     private readonly IErrorService _errorService;
     private readonly Dictionary<string, string> _selectedItemsByNode = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _shelfNodes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _nodesWithClearedSelection = new(StringComparer.Ordinal);
     private CancellationTokenSource? _loadCancellation;
     private TaskCompletionSource<bool>? _loadCompletion;
@@ -33,12 +32,15 @@ internal sealed class DesktopContentSession : IDisposable
     private string? _pendingSearchItemId;
     private bool _disposed;
 
-    internal DesktopContentSession(IErrorService errorService, BuildProjection? buildProjection = null)
+    internal DesktopContentSession(IErrorService errorService, BuildProjection? buildProjection = null,
+        DesktopShelfPreferences? shelfPreferences = null)
     {
         _errorService = errorService;
         _buildProjection = buildProjection ?? DesktopMediaProjectionBuilder.BuildAsync;
+        ShelfPreferences = shelfPreferences;
     }
 
+    internal DesktopShelfPreferences? ShelfPreferences { get; }
     internal MediaAreaViewModel? MediaArea { get; private set; }
     internal SearchAreaViewModel? SearchArea { get; private set; }
     internal bool OnlyFavorites => SearchArea?.OnlyFavorites ?? MediaArea?.OnlyFavorites ?? _onlyFavorites;
@@ -112,7 +114,8 @@ internal sealed class DesktopContentSession : IDisposable
                     var media = new MediaAreaViewModel(displayNode, options.ItemWidth, searchText, onlyFavorites, status)
                     {
                         SourceNode = node,
-                        ShowShelf = _shelfNodes.Contains(node.Id)
+                        ShelfPreferences = ShelfPreferences,
+                        ShowShelf = node.ShelfView == ShelfIds.Shelf
                     };
                     MediaArea = media;
                     media.RequestPlay += OnPlayRequested;
@@ -352,10 +355,7 @@ internal sealed class DesktopContentSession : IDisposable
         else if (e.PropertyName == nameof(MediaAreaViewModel.OnlyFavorites))
             _onlyFavorites = media.OnlyFavorites;
         else if (e.PropertyName == nameof(MediaAreaViewModel.ShowShelf))
-        {
-            if (media.ShowShelf) _shelfNodes.Add(media.Node.Id);
-            else _shelfNodes.Remove(media.Node.Id);
-        }
+            media.SourceNode.ShelfView = media.ShowShelf ? ShelfIds.Shelf : ShelfIds.Flat;
 
         MediaPropertyChanged?.Invoke(sender, e);
     }

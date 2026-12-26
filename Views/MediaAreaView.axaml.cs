@@ -31,8 +31,13 @@ public partial class MediaAreaView : UserControl
     public MediaAreaView()
     {
         InitializeComponent();
-        Extensions.SceneMotion.SetMode(this, DesktopShelfMotion());
-        DetachedFromVisualTree += (_, _) => CloseShelfInspector(immediately: true);
+        Extensions.SceneMotion.SetMode(this, _systemShelfMotion);
+        AttachedToVisualTree += (_, _) => BindShelfPreferences();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            SetShelfPreferences(null);
+            CloseShelfInspector(immediately: true);
+        };
 
         _mediaList = this.FindControl<ListBox>("MediaList");
         if (_mediaList != null)
@@ -233,6 +238,8 @@ public partial class MediaAreaView : UserControl
         }
 
         _currentViewModel = DataContext as MediaAreaViewModel;
+        if (this.IsAttachedToVisualTree())
+            BindShelfPreferences();
         if (_currentViewModel is { } vm)
         {
             vm.RequestScrollIntoView += OnRequestScrollIntoView;

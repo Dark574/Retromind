@@ -162,6 +162,7 @@ public partial class MainWindowViewModel : ViewModelBase
             if (!SetProperty(ref _rootItems, value))
                 return;
 
+            _desktopContent.ShelfPreferences?.NotifyTreeChanged();
             RefreshTreeVisibility();
             OnPropertyChanged(nameof(ShowEmptyLibraryHint));
             OnPropertyChanged(nameof(ShowGettingStarted));
@@ -422,7 +423,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _metadataBackupService = metadataBackupService;
         _settingsWorkflow = settingsWorkflow;
         _errorService = errorService;
-        _desktopContent = new DesktopContentSession(_errorService);
+        var shelfPreferences = new DesktopShelfPreferences(() => RootItems, preloadedSettings.Shelf);
+        _desktopContent = new DesktopContentSession(_errorService, shelfPreferences: shelfPreferences);
         _fileService = fileService;
         _winetricksService = winetricksService;
         _importService = importService;
@@ -465,6 +467,7 @@ public partial class MainWindowViewModel : ViewModelBase
             OnTrackedItemPropertyChanged,
             onStructureChanged: () =>
             {
+                shelfPreferences.NotifyTreeChanged();
                 RefreshTreeVisibility();
                 OnPropertyChanged(nameof(ShowEmptyLibraryHint));
                 OnPropertyChanged(nameof(ShowGettingStarted));
@@ -480,6 +483,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 return LibraryMigrationHelper.MigrateLaunchFilePathsToLibraryRelative(roots);
             }
         );
+        _libraryTracker.ShelfAppearanceChanged += shelfPreferences.NotifyChanged;
         _libraryTracker.LibraryDirtyStateChanged += () =>
         {
             UpdateLibraryGameCounters();

@@ -17,6 +17,9 @@ public class AppSettings
 
     public DownloadSettings Downloads { get; set; } = new();
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ShelfSettings? Shelf { get; set; }
+
     /// <summary>
     /// When true, newly selected launch file paths will be stored relative
     /// to the portable data root (AppPaths.DataRoot). When false, absolute

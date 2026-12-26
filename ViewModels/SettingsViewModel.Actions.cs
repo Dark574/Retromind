@@ -35,7 +35,7 @@ public partial class SettingsViewModel
     private bool CanSave()
     {
         // Prevent persisting half-configured scraper entries.
-        return !_archiveConfirming && !IsGeReleaseDownloadActive &&
+        return !_archiveConfirming && !IsGeReleaseDownloadActive && !ShelfImportBusy &&
                Scrapers.All(s => s.Type != ScraperType.None) &&
                Scrapers.All(HasCompleteScreenScraperMemberCredentials) &&
                CanSaveRetroAchievements() &&
@@ -309,14 +309,16 @@ public partial class SettingsViewModel
             return;
         }
 
-        if (!ArchiveConfigurationCurrent)
+        if (_disposed || !ArchiveConfigurationCurrent)
         {
             await RollbackAchievementChangesAsync();
             await RollbackScraperCredentialChangesAsync();
-            await ShowArchiveConfigurationChangedAsync();
+            if (!_disposed)
+                await ShowArchiveConfigurationChangedAsync();
             return;
         }
         ApplyWorkingCopyToTarget(committed);
+        SavedShelfDraft = committed.Shelf;
         IsSaved = true;
         RequestClose?.Invoke();
     }
@@ -954,6 +956,7 @@ public partial class SettingsViewModel
             return;
 
         _disposed = true;
+        DisposeShelfDraft();
         CancelArchiveObservation();
         _archiveSetupCancellation?.Cancel();
         _geReleaseDownloadCts?.Cancel();

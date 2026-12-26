@@ -1378,7 +1378,11 @@ public partial class MainWindowViewModel
                 },
                 refreshAchievements: forceRefresh =>
                     RetroAchievementsProgress.SelectItemAsync(GetCurrentSelectedItem(), forceRefresh: forceRefresh),
-                settingsPersisted: RefreshGameArchiveVisibility);
+                settingsPersisted: () =>
+                {
+                    _desktopContent.ShelfPreferences?.UpdateSettings(_currentSettings.Shelf);
+                    RefreshGameArchiveVisibility();
+                });
         }
         finally
         {

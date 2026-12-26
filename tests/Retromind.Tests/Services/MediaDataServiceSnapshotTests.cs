@@ -59,6 +59,10 @@ public sealed class MediaDataServiceSnapshotTests
             nameof(MediaNode.Id),
             nameof(MediaNode.Name),
             nameof(MediaNode.IsExpanded),
+            nameof(MediaNode.ShelfView),
+            nameof(MediaNode.ShelfPackaging),
+            nameof(MediaNode.ShelfBoard),
+            nameof(MediaNode.ShelfPreferOriginal),
             nameof(MediaNode.RandomizeCovers),
             nameof(MediaNode.RandomizeMusic),
             nameof(MediaNode.AutoProtectNewChildren),
@@ -79,6 +83,7 @@ public sealed class MediaDataServiceSnapshotTests
             nameof(MediaItem.EnvironmentOverrides),
             nameof(MediaItem.Id),
             nameof(MediaItem.Title),
+            nameof(MediaItem.ShelfPackaging),
             nameof(MediaItem.Files),
             nameof(MediaItem.MediaType),
             nameof(MediaItem.Description),
@@ -181,6 +186,7 @@ public sealed class MediaDataServiceSnapshotTests
             },
             Id = "item-id",
             Title = "Item title",
+            ShelfPackaging = new("jewel", "#8ba6db", .15),
             Files =
             [
                 new MediaFileRef
@@ -279,6 +285,10 @@ public sealed class MediaDataServiceSnapshotTests
             Id = "node-id",
             Name = "Node name",
             IsExpanded = true,
+            ShelfView = "3d",
+            ShelfPackaging = new("dvd", "#4b5c7d", .13),
+            ShelfBoard = new("texture", "ShelfTextures/wood.png"),
+            ShelfPreferOriginal = false,
             RandomizeCovers = true,
             RandomizeMusic = false,
             AutoProtectNewChildren = true,
@@ -362,12 +372,17 @@ public sealed class MediaDataServiceSnapshotTests
     {
         node.NativeWrappersOverride![0].Args = "changed node wrapper";
         node.EnvironmentOverrides!["NODE_ENV"] = "changed";
+        node.ShelfView = "2d";
+        node.ShelfPackaging = new("carton");
+        node.ShelfBoard = new("none");
+        node.ShelfPreferOriginal = true;
         node.Assets[0].RelativePath = "changed/node-asset.png";
         node.Children[0].Name = "Changed child";
         node.Items.Add(new MediaItem("Added item"));
 
         item.NativeWrappersOverride![0].Args = "changed item wrapper";
         item.EnvironmentOverrides["ITEM_ENV"] = "changed";
+        item.ShelfPackaging = new(PlasticColor: "#e86841");
         item.Files[0].Path = "changed/game.rom";
         item.RetroAchievementsGame!.Title = "Changed achievement title";
         item.Tags[0] = "changed tag";

@@ -24,6 +24,48 @@ public partial class MediaAreaView
     private MediaItem? _inspectedItem;
     private (string Id, double Inset)? _viewportAnchor;
     private long _layoutToken;
+    private readonly SceneMotionMode _systemShelfMotion = DesktopShelfMotion();
+    private DesktopShelfPreferences? _shelfPreferences;
+
+    private void BindShelfPreferences() => SetShelfPreferences(_currentViewModel?.ShelfPreferences);
+
+    private void SetShelfPreferences(DesktopShelfPreferences? preferences)
+    {
+        if (ReferenceEquals(_shelfPreferences, preferences))
+            return;
+
+        if (_shelfPreferences != null)
+            _shelfPreferences.Changed -= RefreshShelfPresentation;
+        _shelfPreferences = preferences;
+        if (_shelfPreferences != null)
+            _shelfPreferences.Changed += RefreshShelfPresentation;
+        if (_mediaList is CoverGridListBox grid)
+            grid.ShelfPreferences = preferences;
+        if (this.IsAttachedToVisualTree())
+            RefreshShelfPresentation();
+    }
+
+    private void RefreshShelfPresentation()
+    {
+        var mode = _shelfPreferences?.Motion switch
+        {
+            ShelfMotionKind.Full => SceneMotionMode.Full,
+            ShelfMotionKind.Reduced => SceneMotionMode.Reduced,
+            ShelfMotionKind.Off => SceneMotionMode.Off,
+            _ => _systemShelfMotion
+        };
+        if (SceneMotion.GetMode(this) != mode)
+        {
+            SceneMotion.SetMode(this, mode);
+            (_mediaList as CoverGridListBox)?.CancelShelfMotion();
+        }
+        if (_mediaList is CoverGridListBox grid)
+        {
+            grid.UpdateShelfBoard();
+            grid.RefreshShelfArtwork();
+        }
+        _inspector?.RefreshShelfAppearance(mode);
+    }
 
     private void OnHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
@@ -69,7 +111,7 @@ public partial class MediaAreaView
             if (ReferenceEquals(vm, _currentViewModel) && ReferenceEquals(vm.SelectedMediaItem, item) &&
                 this.IsAttachedToVisualTree())
                 _mediaList?.Focus();
-        });
+        }, vm.ShelfPreferences);
         _inspector = overlay;
         layer.Children.Add(overlay);
         return true;

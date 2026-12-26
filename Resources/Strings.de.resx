@@ -6163,6 +6163,69 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="GameArchive.InstallHint.GogText" xml:space="preserve"><value>Im Spielearchiv kannst du ihn sichern und das Spiel später ohne erneuten Download installieren.</value></data>
   <data name="GameArchive.InstallHint.ItchText" xml:space="preserve"><value>Im Spielearchiv kannst du das Paket sichern und das Spiel später ohne erneuten Download installieren.</value></data>
   <data name="GameArchive.InstallHint.Failed" xml:space="preserve"><value>Das Spielearchiv konnte nicht eingerichtet werden. Du kannst das Spiel trotzdem installieren.</value></data>
+  <data name="Shelf.Settings" xml:space="preserve">
+    <value>3D-Regal</value>
+  </data>
+  <data name="Shelf.Board" xml:space="preserve">
+    <value>Standard-Regalboden</value>
+  </data>
+  <data name="Shelf.Texture" xml:space="preserve">
+    <value>Regaltextur</value>
+  </data>
+  <data name="Shelf.Motion" xml:space="preserve">
+    <value>Animationen</value>
+  </data>
+  <data name="Shelf.ManageTextures" xml:space="preserve">
+    <value>Texturen verwalten</value>
+  </data>
+  <data name="Shelf.ImportTexture" xml:space="preserve">
+    <value>Textur importieren …</value>
+  </data>
+  <data name="Shelf.RemoveTexture" xml:space="preserve">
+    <value>Aus Liste entfernen</value>
+  </data>
+  <data name="Shelf.TextureFiles" xml:space="preserve">
+    <value>Bilder</value>
+  </data>
+  <data name="Shelf.TextureImportFailed" xml:space="preserve">
+    <value>Das Bild konnte nicht als Regaltextur kopiert und gelesen werden.</value>
+  </data>
+  <data name="Shelf.TextureInUse" xml:space="preserve">
+    <value>Ein Regalboden verwendet diese Textur.</value>
+  </data>
+  <data name="Shelf.Board.Walnut" xml:space="preserve">
+    <value>Nussbaum</value>
+  </data>
+  <data name="Shelf.Board.Oak" xml:space="preserve">
+    <value>Eiche hell</value>
+  </data>
+  <data name="Shelf.Board.Anthracite" xml:space="preserve">
+    <value>Anthrazit</value>
+  </data>
+  <data name="Shelf.Board.Black" xml:space="preserve">
+    <value>Schwarz</value>
+  </data>
+  <data name="Shelf.Board.White" xml:space="preserve">
+    <value>Weiß</value>
+  </data>
+  <data name="Shelf.Board.None" xml:space="preserve">
+    <value>Ohne Regalboden</value>
+  </data>
+  <data name="Shelf.Board.Texture" xml:space="preserve">
+    <value>Eigene Textur</value>
+  </data>
+  <data name="Shelf.Motion.System" xml:space="preserve">
+    <value>Systemvorgabe verwenden</value>
+  </data>
+  <data name="Shelf.Motion.Full" xml:space="preserve">
+    <value>Vollständig</value>
+  </data>
+  <data name="Shelf.Motion.Reduced" xml:space="preserve">
+    <value>Reduziert</value>
+  </data>
+  <data name="Shelf.Motion.Off" xml:space="preserve">
+    <value>Aus</value>
+  </data>
   <data name="Shelf.Toggle" xml:space="preserve">
     <value>3D-Regal</value>
   </data>

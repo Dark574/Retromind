@@ -45,7 +45,8 @@ public class LibraryChangeTracker
     
     private static readonly HashSet<string> DirtyTrackedItemProperties = new(StringComparer.Ordinal)
     {
-        nameof(MediaItem.IsFavorite)
+        nameof(MediaItem.IsFavorite),
+        nameof(MediaItem.ShelfPackaging)
     };
     
     public event Action? LibraryDirtyStateChanged;
@@ -55,6 +56,7 @@ public class LibraryChangeTracker
     internal bool IsTracking => _trackedRoots != null;
     internal bool IsTrackingItem(MediaItem item) => _trackedItems.Contains(item);
     internal event Action<int, ObservableCollection<MediaNode>>? LibraryPublished;
+    internal event Action? ShelfAppearanceChanged;
 
     internal bool IsDirty
     {
@@ -413,6 +415,7 @@ public class LibraryChangeTracker
         
         node.Items.CollectionChanged += OnNodeItemsChanged;
         node.Children.CollectionChanged += OnNodeChildrenChanged;
+        node.PropertyChanged += OnNodePropertyChanged;
         
         foreach (var item in node.Items)
             TrackItem(item);
@@ -428,6 +431,7 @@ public class LibraryChangeTracker
         
         node.Items.CollectionChanged -= OnNodeItemsChanged;
         node.Children.CollectionChanged -= OnNodeChildrenChanged;
+        node.PropertyChanged -= OnNodePropertyChanged;
         
         foreach (var item in node.Items)
             UntrackItem(item);
@@ -472,6 +476,7 @@ public class LibraryChangeTracker
         {
             node.Items.CollectionChanged -= OnNodeItemsChanged;
             node.Children.CollectionChanged -= OnNodeChildrenChanged;
+            node.PropertyChanged -= OnNodePropertyChanged;
         }
 
         _trackedItems.Clear();
@@ -573,6 +578,18 @@ public class LibraryChangeTracker
         MarkDirtyCore();
     }
     
+    private void OnNodePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MediaNode.ShelfView))
+            MarkDirtyAndSaveSoon();
+        else if (e.PropertyName is nameof(MediaNode.ShelfBoard) or nameof(MediaNode.ShelfPackaging) or
+                 nameof(MediaNode.ShelfPreferOriginal))
+        {
+            MarkDirtyAndSaveSoon();
+            ShelfAppearanceChanged?.Invoke();
+        }
+    }
+
     private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not MediaItem item)
@@ -587,6 +604,8 @@ public class LibraryChangeTracker
         {
             MarkDirtyAndSaveSoon();
         }
+        if (e.PropertyName == nameof(MediaItem.ShelfPackaging))
+            ShelfAppearanceChanged?.Invoke();
         
         // 2. Parental Refresh
         if (isProtectionProperty)

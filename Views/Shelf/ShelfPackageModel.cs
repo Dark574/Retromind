@@ -1,15 +1,9 @@
 using System;
 using System.Numerics;
 using Avalonia.Media;
+using Retromind.Models;
 
 namespace Retromind.Views.Shelf;
-
-internal enum ShelfPackageKind
-{
-    Carton, BigBox, Jewel, Landscape, DoubleJewel, Dvd, BluRay, SmallPlastic, SlimPlastic, Cassette, Universal,
-    VhsSleeve, VhsCase, Uhd, Steelbook, Mediabook, Collection,
-    Hardcover, Paperback, Leather, ComicIssue, ComicAlbum, Manga, BookSlipcase
-}
 
 internal enum ShelfMaterial { Carton, Sleeve, ClearPlastic, Plastic, Metal, Cloth, Paper, Leather, Collection }
 internal enum ShelfMediaGroup { Film, Series, Documentary, Book, Comic, Manga }

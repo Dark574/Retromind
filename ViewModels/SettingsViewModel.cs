@@ -926,6 +926,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         _steamAccountDiscoveryService = steamAccountDiscoveryService ??
             throw new ArgumentNullException(nameof(steamAccountDiscoveryService));
         _rootNodes = rootNodes ?? new ObservableCollection<MediaNode>();
+        InitializeShelfSettings();
         _originalIgnoreLeadingArticlesInSort = _targetSettings.IgnoreLeadingArticlesInSort;
 
         MediaSortHelper.SetIgnoreLeadingArticlesInTitleSort(_appSettings.IgnoreLeadingArticlesInSort);
