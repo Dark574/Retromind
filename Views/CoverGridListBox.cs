@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -13,7 +14,7 @@ using Retromind.ViewModels;
 namespace Retromind.Views;
 
 /// <summary>Lets the virtualizing panel recycle a row together with its tile controls.</summary>
-public class CoverGridListBox : ListBox
+public partial class CoverGridListBox : ListBox
 {
     public static readonly StyledProperty<IDataTemplate?> TileTemplateProperty =
         AvaloniaProperty.Register<CoverGridListBox, IDataTemplate?>(nameof(TileTemplate));
@@ -34,11 +35,8 @@ public class CoverGridListBox : ListBox
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property != ShowShelfProperty)
-            return;
-        foreach (var visual in this.GetVisualDescendants())
-            if (visual is TileRowContainer row)
-                row.InvalidateVisual();
+        if (change.Property == ShowShelfProperty)
+            ChangeShelfMode();
     }
 
     protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey)
@@ -81,18 +79,29 @@ public class CoverGridListBox : ListBox
         // ContentPresenter may detach this panel on clear. The row owns it across
         // lifetimes, and Avalonia's virtualizing panel owns the row recycle pool.
         private readonly UniformGrid _tiles = new() { Rows = 1 };
+        internal IEnumerable<Control> Tiles => _tiles.Children;
+        internal ICoverGridRow? RowItem { get; private set; }
+        internal double? BoardProgress { get; set; }
+        internal bool SpatialBoard { get; set; }
 
         protected override Type StyleKeyOverride => typeof(ListBoxItem);
 
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            if (this.FindAncestorOfType<CoverGridListBox>()?.ShowShelf == true)
-                ShelfDrawing.DrawBoard(context, Bounds.Size, ActualThemeVariant == ThemeVariant.Dark);
+            if (this.FindAncestorOfType<CoverGridListBox>() is not { } grid)
+                return;
+            var progress = BoardProgress ?? (grid.ShowShelf ? 1 : 0);
+            if (progress > 0 && _tiles.Children.Count > 0 &&
+                _tiles.Children[0].FindDescendantOfType<ShelfBoxView>() is { } cover &&
+                cover.TranslatePoint(default, this) is { } origin)
+                ShelfDrawing.DrawBoard(context, Bounds.Width, cover.Bounds.Size, origin.Y,
+                    ActualThemeVariant == ThemeVariant.Dark, progress, SpatialBoard);
         }
 
         internal void Prepare(ICoverGridRow row, IDataTemplate template)
         {
+            RowItem = row;
             // Reserve the same column slots even in an incomplete last row.
             _tiles.Columns = row.ColumnCount;
             Content = _tiles;
@@ -121,6 +130,8 @@ public class CoverGridListBox : ListBox
         {
             // Clear while bindings are active. The URL binding releases the
             // lease and cancels any old load before a tile can bind a new item.
+            BoardProgress = null;
+            RowItem = null;
             foreach (var tile in _tiles.Children)
                 tile.DataContext = null;
         }
@@ -157,14 +168,14 @@ public sealed class CoverGridTile : Border
     protected override void OnPointerEntered(PointerEventArgs e)
     {
         base.OnPointerEntered(e);
-        if (Classes.Contains("shelf"))
+        if (e.Pointer.Type != PointerType.Touch && Classes.Contains("shelf"))
             this.FindDescendantOfType<ShelfBoxView>()?.SetHovered(true);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        if (Classes.Contains("shelf"))
+        if (e.Pointer.Type != PointerType.Touch && Classes.Contains("shelf"))
             this.FindDescendantOfType<ShelfBoxView>()?.SetHovered(false);
     }
 

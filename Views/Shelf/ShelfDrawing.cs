@@ -1,9 +1,11 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using SkiaSharp;
 
 namespace Retromind.Views.Shelf;
@@ -13,10 +15,10 @@ internal static class ShelfDrawing
     private static readonly Typeface TitleTypeface = new("Inter", FontStyle.Normal, FontWeight.Bold);
     internal static readonly Rect FaceBounds = new(0, 0, 200, 200);
     private static readonly Lazy<Bitmap> Walnut = new(CreateWalnut);
-    private static readonly IBrush ShadowBrush = new RadialGradientBrush
-    {
-        GradientStops = [new(Color.FromArgb(140, 0, 0, 0), 0), new(Color.FromArgb(84, 0, 0, 0), .42), new(Colors.Transparent, 1)]
-    }.ToImmutable();
+    private static readonly Pen SoftContact = new(Brush(34, 20, 10, 5), 3.4, lineCap: PenLineCap.Round);
+    private static readonly Pen Contact = new(Brush(125, 22, 10, 5), 1.15, lineCap: PenLineCap.Round);
+    private static readonly IBrush Footprint = Brush(39, 20, 10, 5);
+    private static readonly ConditionalWeakTable<Bitmap, OriginalBase> OriginalBases = new();
     private static readonly IBrush FaceShade = new LinearGradientBrush
     {
         StartPoint = RelativePoint.TopLeft,
@@ -26,43 +28,137 @@ internal static class ShelfDrawing
     private static readonly Pen PlasticEdge = new(new SolidColorBrush(Color.FromArgb(155, 214, 230, 238)), 3);
     private static readonly Pen MatteEdge = new(new SolidColorBrush(Color.FromArgb(65, 255, 243, 217)), 1.15);
 
-    internal static void DrawBoard(DrawingContext dc, Size size, bool dark)
+    private static IBrush Brush(byte alpha, byte red, byte green, byte blue) =>
+        new SolidColorBrush(Color.FromArgb(alpha, red, green, blue)).ToImmutable();
+
+    internal static void DrawBoard(DrawingContext dc, double width, Size tile, double inset, bool dark,
+        double progress, bool spatial)
     {
-        if (size.Width < 1 || size.Height < 1)
+        if (progress <= 0 || width < 1 || tile.Width < 1 || tile.Height < 1)
             return;
-        var line = ShelfGeometry.StandLine(size.Height - 14) + 7;
-        var depth = Math.Clamp(size.Height * .087, 9, 28);
-        var lip = Math.Clamp(size.Height * .035, 4, 10);
-        var board = new Rect(0, line - depth * .44, size.Width, depth + lip);
+        var shift = inset + (spatial ? 9 * (1 - progress) : 0);
+        var top = shift + ShelfGeometry.BoardY(tile, -.55);
+        var rim = shift + ShelfGeometry.BoardY(tile, .46);
+        var lip = Math.Clamp(tile.Height * .028, 3, 10);
+        var board = new Rect(0, top, width, rim - top + lip);
         var wood = Walnut.Value;
         var geometry = new StreamGeometry();
         using (var path = geometry.Open())
         {
-            var bevel = Math.Min(12, size.Width * .1);
+            var bevel = Math.Min(12, width * .1);
             path.BeginFigure(new(bevel, board.Top), true);
             path.LineTo(new(board.Right - bevel, board.Top));
-            path.LineTo(new(board.Right, board.Top + depth));
+            path.LineTo(new(board.Right, rim));
             path.LineTo(new(board.Right, board.Bottom));
             path.LineTo(new(0, board.Bottom));
-            path.LineTo(new(0, board.Top + depth));
+            path.LineTo(new(0, rim));
             path.EndFigure(true);
         }
+        using (dc.PushOpacity(progress))
         using (dc.PushGeometryClip(geometry))
         {
             dc.DrawImage(wood, new Rect(wood.Size), board);
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(dark ? (byte)43 : (byte)19, 21, 12, 9)), null, board);
-            var rim = board.Top + depth;
-            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(71, 20, 7, 4)), null, new(0, rim, size.Width, lip));
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(103, 255, 195, 139)), 1), new(0, rim), new(size.Width, rim));
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(77, 20, 10, 4)), 1), new(0, board.Bottom - .5), new(size.Width, board.Bottom - .5));
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(71, 20, 7, 4)), null, new(0, rim, width, lip));
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(103, 255, 195, 139)), 1), new(0, rim), new(width, rim));
+            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(77, 20, 10, 4)), 1), new(0, board.Bottom - .5), new(width, board.Bottom - .5));
         }
     }
 
-    internal static void Shadow(DrawingContext dc, Size size, ShelfPackageKind kind, bool boxImage)
+    internal static double ContactOpacity(double progress) => Math.Clamp((progress - .73) / .27, 0, 1);
+
+    internal static void Shadow(DrawingContext dc, ShelfGeometry.UprightBox box, double opacity)
     {
-        var width = (boxImage ? .64 : ShelfGeometry.Dimensions(kind).X * .87) * size.Width;
-        var thickness = Math.Clamp(size.Height * .040, 5, 14);
-        dc.DrawEllipse(ShadowBrush, null, new(size.Width * .5, ShelfGeometry.StandLine(size.Height) + 1), width / 2, thickness);
+        if (opacity <= 0)
+            return;
+        using var fade = dc.PushOpacity(opacity);
+        var geometry = new StreamGeometry();
+        using (var path = geometry.Open())
+        {
+            path.BeginFigure(box.BackLeft, true);
+            path.LineTo(box.FrontLeft);
+            path.LineTo(box.FrontRight);
+            path.LineTo(box.BackRight);
+            path.EndFigure(true);
+        }
+        dc.DrawGeometry(Footprint, null, geometry);
+        if (box.Spine != null)
+            DrawContact(dc, box.BackLeft, box.FrontLeft);
+        DrawContact(dc, box.FrontLeft, box.FrontRight);
+    }
+
+    private static void DrawContact(DrawingContext dc, Point left, Point right)
+    {
+        dc.DrawLine(SoftContact, left, right);
+        dc.DrawLine(Contact, left, right);
+    }
+
+    internal sealed record OriginalBase(Point[] Edge, double Bottom, double Span)
+    {
+        internal void DrawShadow(DrawingContext dc, Rect image, double opacity)
+        {
+            using var fade = dc.PushOpacity(opacity);
+            for (var index = 1; index < Edge.Length; index++)
+                DrawContact(dc, At(Edge[index - 1]), At(Edge[index]));
+
+            Point At(Point point) => new(image.X + image.Width * point.X, image.Y + image.Height * point.Y);
+        }
+    }
+
+    internal static OriginalBase GetOriginalBase(Bitmap bitmap) => OriginalBases.GetValue(bitmap, ReadOriginalBase);
+
+    private static unsafe OriginalBase ReadOriginalBase(Bitmap bitmap)
+    {
+        // Inspect the decoded preview once. Transparent padding contributes neither
+        // to the foot position nor to the shadow of a pre-rendered box.
+        using var pixels = new WriteableBitmap(bitmap.PixelSize, bitmap.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var buffer = pixels.Lock();
+        bitmap.CopyPixels(buffer);
+        var edge = new System.Collections.Generic.List<Point>(20);
+        var bottom = 0d;
+        var top = 1d;
+        var width = buffer.Size.Width;
+        var height = buffer.Size.Height;
+        var data = (byte*)buffer.Address;
+        for (var start = 0; start < width;)
+        {
+            var end = Math.Min(width, start + Math.Max(1, width / 20));
+            for (var y = height - 1; y >= 0; y--)
+            {
+                var hits = 0;
+                var sum = 0;
+                for (var x = start; x < end; x++)
+                {
+                    if (data[y * buffer.RowBytes + x * 4 + 3] < 128) continue;
+                    hits++;
+                    sum += x;
+                }
+                if (hits * 3 < end - start) continue;
+                var relativeY = (y + 1d) / height;
+                edge.Add(new((sum / (double)hits + .5) / width, relativeY));
+                bottom = Math.Max(bottom, relativeY);
+                top = Math.Min(top, relativeY);
+                break;
+            }
+            start = end;
+        }
+        return new(edge.ToArray(), bottom > 0 ? bottom : 1, Math.Max(0, bottom - top));
+    }
+
+    internal static void DrawUprightFront(DrawingContext dc, Matrix projection, Bitmap? bitmap, Color color,
+        FormattedText title, double lighting)
+    {
+        using var transform = dc.PushTransform(Matrix.CreateScale(1d / 200, 1d / 200) * projection);
+        if (bitmap != null)
+            dc.DrawImage(bitmap, new Rect(bitmap.Size), FaceBounds);
+        else
+        {
+            dc.FillRectangle(new SolidColorBrush(color), FaceBounds);
+            dc.DrawText(title, new(12, 75));
+        }
+        using var shade = dc.PushOpacity(lighting);
+        dc.FillRectangle(FaceShade, FaceBounds);
+        dc.DrawRectangle(null, MatteEdge, FaceBounds.Deflate(1));
     }
 
     internal static Rect Fit(Size source, Rect destination)

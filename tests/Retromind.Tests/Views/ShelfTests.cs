@@ -40,18 +40,73 @@ public sealed class ShelfTests
     {
         var package = (ShelfPackageKind)kind;
         var size = new Size(250, 250);
-        var faces = ShelfGeometry.Project(package, size, 26, 7, 1, onShelf: true);
-        Assert.Contains(faces, face => face.Side == ShelfFace.Front);
-        Assert.Contains(faces, face => face.Side == ShelfFace.Left);
-        Assert.DoesNotContain(faces, face => face.Side == ShelfFace.Back || face.Side == ShelfFace.Right);
-        Assert.Equal(faces.Select(face => face.Depth).Order(), faces.Select(face => face.Depth));
-        Point[] corners = [new(0, 0), new(1, 0), new(1, 1), new(0, 1)];
-        var projected = faces.SelectMany(face => corners.Select(face.Projection.Transform)).ToArray();
-        Assert.InRange(Math.Abs(ShelfGeometry.StandLine(size.Height) - projected.Max(point => point.Y)), 0, .001);
-        Assert.All(projected, point => Assert.InRange(point.X, 0, size.Width));
-        var turned = ShelfGeometry.Project(package, size, 206, 7, 1, onShelf: false);
+        var artwork = kind == 3 ? new Size(800, 480) : new Size(590, 720);
+        var flat = ShelfDrawing.Fit(artwork, new Rect(21, 14, 201, 202));
+        var start = ShelfGeometry.Upright(size, flat, artwork, package, 40, 1, 0);
+        Assert.Null(start.Spine);
+        AssertCoincident(flat.TopLeft, start.Front!.Value.Transform(default));
+        AssertCoincident(flat.BottomRight, start.Front.Value.Transform(new(1, 1)));
+        var rest = ShelfGeometry.Upright(size, flat, artwork, package, 40, 1, 1);
+        Assert.NotNull(rest.Spine);
+        foreach (var (yaw, zoom) in new[] { (40d, 1d), (20d, 1.02), (5d, 1.04), (0d, 1.065) })
+        {
+            var box = ShelfGeometry.Upright(size, flat, artwork, package, yaw, zoom, 1);
+            var front = box.Front!.Value;
+            Assert.All(new[] { box.BackLeft, box.FrontLeft, box.FrontRight, box.BackRight }, point =>
+                Assert.InRange(point.Y, ShelfGeometry.BoardY(size, -.55), ShelfGeometry.BoardY(size, .46)));
+            foreach (var x in new[] { 0d, 1d })
+            {
+                var top = front.Transform(new(x, 0));
+                var bottom = front.Transform(new(x, 1));
+                Assert.InRange(Math.Abs(top.X - bottom.X), 0, .001);
+                Assert.InRange(top.Y, 0, size.Height);
+                Assert.InRange(top.X, 0, size.Width);
+                Assert.InRange(Math.Abs((x == 0 ? box.FrontLeft.Y : box.FrontRight.Y) - bottom.Y), 0, .001);
+            }
+        }
+        var middle = ShelfGeometry.Upright(size, flat, artwork, package, 40, 1, .6);
+        Assert.NotEqual(start.Front, middle.Front);
+        Assert.NotEqual(rest.Front, middle.Front);
+        Assert.Equal(0, ShelfDrawing.ContactOpacity(.73));
+        Assert.InRange(ShelfDrawing.ContactOpacity(.8), .2, .4);
+        Assert.Equal(1, ShelfDrawing.ContactOpacity(1));
+        var turned = ShelfGeometry.Project(package, size, 206, 7, 1);
         Assert.Contains(turned, face => face.Side == ShelfFace.Back);
         Assert.DoesNotContain(turned, face => face.Side == ShelfFace.Front);
+
+        static void AssertCoincident(Point expected, Point actual)
+        {
+            Assert.InRange(Math.Abs(expected.X - actual.X), 0, .001);
+            Assert.InRange(Math.Abs(expected.Y - actual.Y), 0, .001);
+        }
+    }
+
+    [Fact]
+    public async Task OriginalBoxRestsOnItsOpaqueSilhouette()
+    {
+        await AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            using var image = new SKBitmap(100, 100);
+            using var canvas = new SKCanvas(image);
+            canvas.Clear(SKColors.Transparent);
+            using var paint = new SKPaint { Color = SKColors.DarkBlue };
+            canvas.DrawRect(20, 10, 30, 70, paint);
+            canvas.DrawRect(50, 10, 35, 54, paint);
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+            using var png = new MemoryStream(encoded.ToArray());
+            using var bitmap = new Bitmap(png);
+            var support = ShelfDrawing.GetOriginalBase(bitmap);
+            Assert.Equal(.8, support.Bottom, precision: 3);
+            Assert.All(support.Edge, point => Assert.InRange(point.X, .19, .86));
+            Assert.Equal(.64, support.Edge.Last().Y, precision: 3);
+            Assert.Same(support, ShelfDrawing.GetOriginalBase(bitmap));
+            foreach (var size in new[] { new Size(125, 121), new Size(350, 346) })
+            {
+                var fit = ShelfGeometry.FitOriginal(size, bitmap.Size, support.Bottom, support.Span, 1.065);
+                Assert.All(support.Edge, point => Assert.InRange(fit.Y + fit.Height * point.Y,
+                    ShelfGeometry.BoardY(size, -.55), ShelfGeometry.BoardY(size, .46)));
+            }
+        });
     }
 
     [Fact]

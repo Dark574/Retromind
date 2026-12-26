@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using Avalonia;
-using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -25,28 +24,11 @@ public partial class MediaAreaView
     private MediaItem? _inspectedItem;
     private (string Id, double Inset)? _viewportAnchor;
     private long _layoutToken;
-    private long _fadeToken;
 
     private void OnHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (this.FindControl<Grid>("CategoryHeading") is { } heading)
             heading.MaxWidth = Math.Max(0, e.NewSize.Width * .43);
-    }
-
-    private void OnShelfToggleClick(object? sender, RoutedEventArgs e)
-    {
-        if (_mediaList is not { } list || SceneMotion.GetMode(this) == SceneMotionMode.Off)
-            return;
-        var duration = SceneMotion.GetMode(this) == SceneMotionMode.Reduced ? 100 : 240;
-        var token = ++_fadeToken;
-        list.Transitions = null;
-        list.Opacity = .76;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (token != _fadeToken) return;
-            list.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(duration) }];
-            list.Opacity = 1;
-        }, DispatcherPriority.Render);
     }
 
     private void OnInspectCoverClick(object? sender, RoutedEventArgs e)
@@ -116,6 +98,7 @@ public partial class MediaAreaView
 
     private void OnShelfLayoutChanging()
     {
+        (_mediaList as CoverGridListBox)?.CancelShelfMotion();
         if (_viewportAnchor != null || _currentViewModel is not { } vm || _mediaList?.Scroll is not ScrollViewer scroll)
             return;
         var height = vm.EffectiveItemWidth + 10; // Existing tile height and top/bottom margins.

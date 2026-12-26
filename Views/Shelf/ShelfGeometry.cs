@@ -28,10 +28,72 @@ internal static class ShelfGeometry
         _ => new(.61f, .77f, .16f)
     };
 
-    internal static double StandLine(double height) => height * .895;
+    internal static double StandLine(double height) => height * .865;
+
+    internal static double Lerp(double from, double to, double progress) => from + (to - from) * progress;
+
+    internal static double BoardY(Size tile, double depth) =>
+        ProjectY(tile, StandLine(tile.Height), depth * Math.Min(tile.Width, tile.Height));
+
+    internal static Rect FitOriginal(Size tile, Size artwork, double bottom, double span, double zoom)
+    {
+        var side = Math.Min(tile.Width, tile.Height);
+        var back = BoardY(tile, -.51);
+        var near = BoardY(tile, .4);
+        var maxHeight = side * .76 * zoom;
+        if (span > 0)
+            maxHeight = Math.Min(maxHeight, (near - back) / span);
+        var fit = ShelfDrawing.Fit(artwork, new Rect(0, 0, side * .84 * zoom, maxHeight));
+        var foot = Math.Max(StandLine(tile.Height), back + fit.Height * span);
+        return new((tile.Width - fit.Width) / 2, foot - fit.Height * bottom, fit.Width, fit.Height);
+    }
+
+    private static double ProjectY(Size tile, double y, double z)
+    {
+        var eye = tile.Height * .42;
+        var focal = Camera * Math.Min(tile.Width, tile.Height);
+        return eye + (y - eye) * focal / (focal - z);
+    }
+
+    internal readonly record struct UprightBox(Matrix? Front, Matrix? Spine, Point BackLeft, Point FrontLeft,
+        Point FrontRight, Point BackRight);
+
+    internal static UprightBox Upright(Size tile, Rect flat, Size artwork, ShelfPackageKind kind,
+        double yaw, double zoom, double progress)
+    {
+        var package = Dimensions(kind);
+        var side = Math.Min(tile.Width, tile.Height);
+        var scale = side * .86 * zoom;
+        var fit = ShelfDrawing.Fit(artwork, new Rect(0, 0, package.X * scale, package.Y * scale));
+        var half = Lerp(flat.Width, fit.Width, progress) / 2;
+        var height = Lerp(flat.Height, fit.Height, progress);
+        var depth = package.Z * scale * progress / 2;
+        var x = Lerp(flat.Center.X, tile.Width / 2, progress);
+        var foot = Lerp(flat.Bottom, StandLine(tile.Height), progress);
+        var angle = yaw * progress * Math.PI / 180;
+        var sin = Math.Sin(angle);
+        var cos = Math.Cos(angle);
+        var focal = Camera * side;
+        var backLeft = PointAt(-half, -depth, foot);
+        var frontLeft = PointAt(-half, depth, foot);
+        var frontRight = PointAt(half, depth, foot);
+        var backRight = PointAt(half, -depth, foot);
+        var leftTop = PointAt(-half, depth, foot - height);
+        var front = ProjectQuad(leftTop, PointAt(half, depth, foot - height), frontRight, frontLeft);
+        var spine = frontLeft.X > backLeft.X
+            ? ProjectQuad(PointAt(-half, -depth, foot - height), leftTop, frontLeft, backLeft)
+            : null;
+        return new(front, spine, backLeft, frontLeft, frontRight, backRight);
+
+        Point PointAt(double u, double z, double y)
+        {
+            var cameraDepth = z * cos - u * sin;
+            return new(x + (u * cos + z * sin) * focal / (focal - cameraDepth), ProjectY(tile, y, cameraDepth));
+        }
+    }
 
     internal static IReadOnlyList<Face> Project(ShelfPackageKind kind, Size bounds, double yaw,
-        double pitch, double zoom, bool onShelf)
+        double pitch, double zoom)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return [];
@@ -46,7 +108,7 @@ internal static class ShelfGeometry
         ];
         Span<Point> points = stackalloc Point[8];
         var rotation = Quaternion.CreateFromYawPitchRoll((float)(yaw * Math.PI / 180), (float)(pitch * Math.PI / 180), 0);
-        var scale = Math.Min(bounds.Width, bounds.Height) * zoom * (onShelf ? .86 : .83);
+        var scale = Math.Min(bounds.Width, bounds.Height) * zoom * .83;
         double xMin = double.PositiveInfinity, yMin = xMin, xMax = double.NegativeInfinity, yMax = xMax;
         for (var index = 0; index < corners.Length; index++)
         {
@@ -58,8 +120,7 @@ internal static class ShelfGeometry
             yMin = Math.Min(yMin, points[index].Y);
             yMax = Math.Max(yMax, points[index].Y);
         }
-        var shift = new Avalonia.Vector((bounds.Width - xMin - xMax) / 2,
-            onShelf ? StandLine(bounds.Height) - yMax : (bounds.Height - yMin - yMax) / 2);
+        var shift = new Avalonia.Vector((bounds.Width - xMin - xMax) / 2, (bounds.Height - yMin - yMax) / 2);
         var faces = new List<Face>(3);
         foreach (var (side, a, b, c, d) in Sides)
         {

@@ -222,6 +222,7 @@ public partial class MediaAreaView : UserControl
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         CloseShelfInspector(immediately: true);
+        (_mediaList as CoverGridListBox)?.CancelShelfMotion();
         ++_layoutToken;
         _viewportAnchor = null;
         if (_currentViewModel != null)
