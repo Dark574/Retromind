@@ -111,6 +111,7 @@ internal sealed class DesktopContentSession : IDisposable
                     };
                     var media = new MediaAreaViewModel(displayNode, options.ItemWidth, searchText, onlyFavorites, status)
                     {
+                        SourceNode = node,
                         ShowShelf = _shelfNodes.Contains(node.Id)
                     };
                     MediaArea = media;

@@ -10,38 +10,51 @@ using SkiaSharp;
 
 namespace Retromind.Views.Shelf;
 
-internal static class ShelfDrawing
+internal static partial class ShelfDrawing
 {
     private static readonly Typeface TitleTypeface = new("Inter", FontStyle.Normal, FontWeight.Bold);
     internal static readonly Rect FaceBounds = new(0, 0, 200, 200);
-    private static readonly Lazy<Bitmap> Walnut = new(CreateWalnut);
+    private static readonly Lazy<Bitmap> Walnut = new(() => CreateWood(false));
+    private static readonly Lazy<Bitmap> Oak = new(() => CreateWood(true));
+    private static readonly IBrush Anthracite = Brush(255, 67, 68, 72);
+    private static readonly IBrush Black = Brush(255, 34, 34, 38);
+    private static readonly IBrush White = Brush(255, 234, 231, 222);
+    private static readonly IBrush DarkBoard = Brush(37, 15, 11, 8);
+    private static readonly IBrush LightBoard = Brush(16, 15, 11, 8);
+    private static readonly IBrush BoardLip = Brush(65, 16, 13, 12);
+    private static readonly Pen BoardRim = new(Brush(107, 253, 240, 218), 1);
+    private static readonly Pen BoardBase = new(Brush(89, 15, 12, 12), 1);
     private static readonly Pen SoftContact = new(Brush(34, 20, 10, 5), 3.4, lineCap: PenLineCap.Round);
     private static readonly Pen Contact = new(Brush(125, 22, 10, 5), 1.15, lineCap: PenLineCap.Round);
     private static readonly IBrush Footprint = Brush(39, 20, 10, 5);
     private static readonly ConditionalWeakTable<Bitmap, OriginalBase> OriginalBases = new();
-    private static readonly IBrush FaceShade = new LinearGradientBrush
+    internal static readonly IBrush FaceShade = new LinearGradientBrush
     {
         StartPoint = RelativePoint.TopLeft,
         EndPoint = RelativePoint.BottomRight,
         GradientStops = [new(Color.FromArgb(28, 255, 255, 255), 0), new(Colors.Transparent, .48), new(Color.FromArgb(38, 0, 0, 0), 1)]
     }.ToImmutable();
-    private static readonly Pen PlasticEdge = new(new SolidColorBrush(Color.FromArgb(155, 214, 230, 238)), 3);
-    private static readonly Pen MatteEdge = new(new SolidColorBrush(Color.FromArgb(65, 255, 243, 217)), 1.15);
 
     private static IBrush Brush(byte alpha, byte red, byte green, byte blue) =>
         new SolidColorBrush(Color.FromArgb(alpha, red, green, blue)).ToImmutable();
 
     internal static void DrawBoard(DrawingContext dc, double width, Size tile, double inset, bool dark,
-        double progress, bool spatial)
+        double progress, bool spatial, ShelfBoardKind kind, Bitmap? texture)
     {
-        if (progress <= 0 || width < 1 || tile.Width < 1 || tile.Height < 1)
+        if (kind == ShelfBoardKind.None || progress <= 0 || width < 1 || tile.Width < 1 || tile.Height < 1)
             return;
         var shift = inset + (spatial ? 9 * (1 - progress) : 0);
         var top = shift + ShelfGeometry.BoardY(tile, -.55);
         var rim = shift + ShelfGeometry.BoardY(tile, .46);
         var lip = Math.Clamp(tile.Height * .028, 3, 10);
         var board = new Rect(0, top, width, rim - top + lip);
-        var wood = Walnut.Value;
+        var bitmap = kind switch
+        {
+            ShelfBoardKind.Walnut => Walnut.Value,
+            ShelfBoardKind.Oak => Oak.Value,
+            ShelfBoardKind.Texture => texture,
+            _ => null
+        };
         var geometry = new StreamGeometry();
         using (var path = geometry.Open())
         {
@@ -57,11 +70,20 @@ internal static class ShelfDrawing
         using (dc.PushOpacity(progress))
         using (dc.PushGeometryClip(geometry))
         {
-            dc.DrawImage(wood, new Rect(wood.Size), board);
-            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(dark ? (byte)43 : (byte)19, 21, 12, 9)), null, board);
-            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(71, 20, 7, 4)), null, new(0, rim, width, lip));
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(103, 255, 195, 139)), 1), new(0, rim), new(width, rim));
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(77, 20, 10, 4)), 1), new(0, board.Bottom - .5), new(width, board.Bottom - .5));
+            if (bitmap != null)
+                dc.DrawImage(bitmap, new Rect(bitmap.Size), board);
+            else
+                dc.FillRectangle(kind switch
+                {
+                    ShelfBoardKind.Black => Black,
+                    ShelfBoardKind.White => White,
+                    _ => Anthracite
+                }, board);
+            dc.FillRectangle(dark ? DarkBoard : LightBoard, board);
+            dc.FillRectangle(FaceShade, board);
+            dc.FillRectangle(BoardLip, new(0, rim, width, lip));
+            dc.DrawLine(BoardRim, new(0, rim), new(width, rim));
+            dc.DrawLine(BoardBase, new(0, board.Bottom - .5), new(width, board.Bottom - .5));
         }
     }
 
@@ -145,22 +167,6 @@ internal static class ShelfDrawing
         return new(edge.ToArray(), bottom > 0 ? bottom : 1, Math.Max(0, bottom - top));
     }
 
-    internal static void DrawUprightFront(DrawingContext dc, Matrix projection, Bitmap? bitmap, Color color,
-        FormattedText title, double lighting)
-    {
-        using var transform = dc.PushTransform(Matrix.CreateScale(1d / 200, 1d / 200) * projection);
-        if (bitmap != null)
-            dc.DrawImage(bitmap, new Rect(bitmap.Size), FaceBounds);
-        else
-        {
-            dc.FillRectangle(new SolidColorBrush(color), FaceBounds);
-            dc.DrawText(title, new(12, 75));
-        }
-        using var shade = dc.PushOpacity(lighting);
-        dc.FillRectangle(FaceShade, FaceBounds);
-        dc.DrawRectangle(null, MatteEdge, FaceBounds.Deflate(1));
-    }
-
     internal static Rect Fit(Size source, Rect destination)
     {
         if (source.Width <= 0 || source.Height <= 0 || destination.Width <= 0 || destination.Height <= 0)
@@ -169,15 +175,6 @@ internal static class ShelfDrawing
         var width = source.Width * scale;
         var height = source.Height * scale;
         return new(destination.X + (destination.Width - width) / 2, destination.Y + (destination.Height - height) / 2, width, height);
-    }
-
-    internal static Color Surface(string title)
-    {
-        var hash = 17;
-        foreach (var character in title)
-            hash = unchecked(hash * 31 + character);
-        var hue = (uint)hash % 360;
-        return HsvColor.FromHsv(hue, .38, .36).ToRgb();
     }
 
     internal static FormattedText Text(string text, double size, double width, double height, bool bold = true) =>
@@ -189,65 +186,11 @@ internal static class ShelfDrawing
             Trimming = TextTrimming.CharacterEllipsis
         };
 
-    internal static void DrawFace(DrawingContext dc, ShelfGeometry.Face face, ShelfPackageKind kind, Color color,
-        Bitmap? bitmap, Bitmap? screenshot, Bitmap? logo, FormattedText title, FormattedText? description)
-    {
-        var jewel = kind == ShelfPackageKind.Jewel;
-        var regular = face.Side is ShelfFace.Front or ShelfFace.Back;
-        using var transform = dc.PushTransform(Matrix.CreateScale(1d / 200, 1d / 200) * face.Projection);
-        var surface = jewel ? Color.FromArgb(154, color.R, color.G, color.B) : color;
-        dc.DrawRectangle(new SolidColorBrush(surface), null, FaceBounds);
-        var margin = jewel ? (regular ? 10 : 4) : regular ? 2 : 3;
-        var inner = FaceBounds.Deflate(margin);
-        if (bitmap != null)
-        {
-            // UV coordinates stay in the model's plane. Compensate for the face's
-            // non-square physical dimensions before fitting the source artwork.
-            var package = ShelfGeometry.Dimensions(kind);
-            var physicalWidth = regular ? package.X : package.Z;
-            var fit = Fit(new Size(bitmap.Size.Width * package.Y / physicalWidth, bitmap.Size.Height), inner);
-            dc.DrawImage(bitmap, new Rect(bitmap.Size), fit);
-        }
-        else if (face.Side == ShelfFace.Front)
-        {
-            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)), null, new(13, 14, 174, 3));
-            dc.DrawText(title, new(12, 75));
-        }
-        else if (face.Side == ShelfFace.Back)
-        {
-            var y = 16d;
-            var supportingArt = screenshot ?? logo;
-            if (supportingArt != null)
-            {
-                var fit = Fit(supportingArt.Size, new(12, 12, 176, description == null ? 160 : 82));
-                dc.DrawImage(supportingArt, new Rect(supportingArt.Size), fit);
-                y = 105;
-            }
-            if (description != null)
-                dc.DrawText(description, new(12, y));
-        }
-        else if (face.Side is ShelfFace.Left or ShelfFace.Right &&
-                 Math.Abs(face.Projection.Transform(new(1, .5)).X - face.Projection.Transform(new(0, .5)).X) >= 11)
-        {
-            using var clip = dc.PushClip(inner);
-            using var vertical = dc.PushTransform(new Matrix(0, 1, -3.1, 0, 129, 10));
-            dc.DrawText(title, new(0, 0));
-        }
-        dc.DrawRectangle(FaceShade, null, FaceBounds);
-        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)((1 - face.Light) * 114), 5, 5, 11)), null, FaceBounds);
-        dc.DrawRectangle(null, jewel ? PlasticEdge : MatteEdge, FaceBounds.Deflate(1.5));
-        if (jewel)
-        {
-            dc.DrawLine(PlasticEdge, new(8, 3), new(8, 195));
-            dc.DrawLine(MatteEdge, new(4, 4), new(195, 4));
-        }
-    }
-
-    private static Bitmap CreateWalnut()
+    private static Bitmap CreateWood(bool light)
     {
         using var texture = new SKBitmap(768, 48, SKColorType.Bgra8888, SKAlphaType.Opaque);
         using var canvas = new SKCanvas(texture);
-        canvas.Clear(new SKColor(119, 70, 43));
+        canvas.Clear(light ? new SKColor(192, 154, 107) : new SKColor(119, 70, 43));
         var random = new Random(614);
         using var stroke = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke };
         for (var index = 0; index < 88; index++)

@@ -20,14 +20,6 @@ internal static class ShelfGeometry
 
     internal readonly record struct Face(ShelfFace Side, Matrix Projection, float Depth, float Light);
 
-    internal static Vector3 Dimensions(ShelfPackageKind kind) => kind switch
-    {
-        ShelfPackageKind.BigBox => new(.69f, .91f, .185f),
-        ShelfPackageKind.Jewel => new(.615f, .595f, .066f),
-        ShelfPackageKind.Landscape => new(.85f, .53f, .137f),
-        _ => new(.61f, .77f, .16f)
-    };
-
     internal static double StandLine(double height) => height * .865;
 
     internal static double Lerp(double from, double to, double progress) => from + (to - from) * progress;
@@ -56,17 +48,16 @@ internal static class ShelfGeometry
     }
 
     internal readonly record struct UprightBox(Matrix? Front, Matrix? Spine, Point BackLeft, Point FrontLeft,
-        Point FrontRight, Point BackRight);
+        Point FrontRight, Point BackRight, double FrontAspect);
 
-    internal static UprightBox Upright(Size tile, Rect flat, Size artwork, ShelfPackageKind kind,
+    internal static UprightBox Upright(Size tile, Rect flat, ShelfPackageModel model,
         double yaw, double zoom, double progress)
     {
-        var package = Dimensions(kind);
+        var package = model.Size;
         var side = Math.Min(tile.Width, tile.Height);
         var scale = side * .86 * zoom;
-        var fit = ShelfDrawing.Fit(artwork, new Rect(0, 0, package.X * scale, package.Y * scale));
-        var half = Lerp(flat.Width, fit.Width, progress) / 2;
-        var height = Lerp(flat.Height, fit.Height, progress);
+        var half = Lerp(flat.Width, package.X * scale, progress) / 2;
+        var height = Lerp(flat.Height, package.Y * scale, progress);
         var depth = package.Z * scale * progress / 2;
         var x = Lerp(flat.Center.X, tile.Width / 2, progress);
         var foot = Lerp(flat.Bottom, StandLine(tile.Height), progress);
@@ -83,7 +74,7 @@ internal static class ShelfGeometry
         var spine = frontLeft.X > backLeft.X
             ? ProjectQuad(PointAt(-half, -depth, foot - height), leftTop, frontLeft, backLeft)
             : null;
-        return new(front, spine, backLeft, frontLeft, frontRight, backRight);
+        return new(front, spine, backLeft, frontLeft, frontRight, backRight, height > 0 ? 2 * half / height : 1);
 
         Point PointAt(double u, double z, double y)
         {
@@ -92,13 +83,13 @@ internal static class ShelfGeometry
         }
     }
 
-    internal static IReadOnlyList<Face> Project(ShelfPackageKind kind, Size bounds, double yaw,
+    internal static IReadOnlyList<Face> Project(ShelfPackageModel model, Size bounds, double yaw,
         double pitch, double zoom)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return [];
 
-        var half = Dimensions(kind) / 2;
+        var half = model.Size / 2;
         Span<Vector3> corners =
         [
             new(-half.X, half.Y, half.Z), new(half.X, half.Y, half.Z),

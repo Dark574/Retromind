@@ -48,28 +48,21 @@
         <Setter Property="Margin" Value="0,5" />
         <Setter Property="Padding" Value="0,2" />
     </Style>
-    <Style Selector="Border.desktop-cover-artwork, Border.desktop-cover-tile.coverless">
+    <Style Selector="Border.desktop-cover-artwork">
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="BorderThickness" Value="3" />
         <Setter Property="Padding" Value="3" />
     </Style>
-    <Style Selector="Border.desktop-cover-tile.coverless">
-        <Setter Property="Background" Value="{DynamicResource DesktopSurfaceBrush}" />
-    </Style>
-    <Style Selector="Border.desktop-cover-tile:pointerover Border.desktop-cover-edge,
-                     Border.desktop-cover-tile.coverless:pointerover">
+    <Style Selector="Border.desktop-cover-tile:pointerover Border.desktop-cover-edge">
         <Setter Property="BorderBrush" Value="{DynamicResource DesktopOutlineBrush}" />
     </Style>
     <Style Selector="Border.desktop-cover-tile:current Border.desktop-cover-edge,
-                     Border.desktop-cover-tile.marked Border.desktop-cover-edge,
-                     Border.desktop-cover-tile.coverless:current,
-                     Border.desktop-cover-tile.coverless.marked">
+                     Border.desktop-cover-tile.marked Border.desktop-cover-edge">
         <Setter Property="BorderBrush" Value="{DynamicResource DesktopAccentBrush}" />
         <Setter Property="BorderThickness" Value="6" />
         <Setter Property="Padding" Value="0" />
     </Style>
-    <Style Selector="ListBox:focus-visible Border.desktop-cover-tile:current Border.desktop-cover-edge,
-                     ListBox:focus-visible Border.desktop-cover-tile.coverless:current">
+    <Style Selector="ListBox:focus-visible Border.desktop-cover-tile:current Border.desktop-cover-edge">
         <Setter Property="BorderBrush" Value="{DynamicResource DesktopFocusBrush}" />
     </Style>
 

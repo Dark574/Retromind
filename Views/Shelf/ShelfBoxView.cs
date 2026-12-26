@@ -30,12 +30,12 @@ public sealed class ShelfBoxView : Control
     public Image? FlatImage { get => GetValue(FlatImageProperty); set => SetValue(FlatImageProperty, value); }
     public double FlatOpacity => _flatOpacity;
 
-    private enum Surface { Front, Side, Back, Box, Screenshot, Logo }
+    private enum Surface { Side, Box }
     private static int _leases;
     private static int _animated;
     private static readonly Color DefaultAccent = Color.FromRgb(93, 171, 235);
     private static readonly IBrush DefaultSelection = SelectionBrush(DefaultAccent);
-    private readonly AsyncImageHelper.BitmapLease?[] _images = new AsyncImageHelper.BitmapLease?[6];
+    private readonly AsyncImageHelper.BitmapLease?[] _images = new AsyncImageHelper.BitmapLease?[2];
     private readonly Func<string, int?, bool, CancellationToken, Task<AsyncImageHelper.BitmapLease?>> _acquire;
     private CancellationTokenSource? _load;
     private MediaItem? _item;
@@ -53,7 +53,10 @@ public sealed class ShelfBoxView : Control
     private long _started;
     private int _duration;
     private FormattedText? _title;
-    private FormattedText? _description;
+    private ShelfPackageModel _package;
+    private ShelfFrontArtwork? _front;
+    private ShelfBackArtwork? _back;
+    private IImage? _backCover;
     private Color _color;
     private (Color Color, IBrush? Brush) _selection;
     private double _flatOpacity = 1;
@@ -68,7 +71,8 @@ public sealed class ShelfBoxView : Control
 
     internal ShelfBoxView(Func<string, int?, bool, CancellationToken, Task<AsyncImageHelper.BitmapLease?>> acquire) => _acquire = acquire;
 
-    internal Bitmap? FrontArtwork => FlatImage?.Source as Bitmap ?? ImageFor(Surface.Front);
+    internal IImage? FrontArtwork => FlatImage?.Source ?? _front?.Image;
+    internal ShelfFrontKind? FrontKind => (FlatImage as ShelfFrontImage)?.Kind ?? _front?.Kind;
     internal bool IsDetail { get; init; }
     internal bool ShowsOriginal { get; private set; }
     internal bool HasOriginal => ImageFor(Surface.Box) != null;
@@ -254,15 +258,23 @@ public sealed class ShelfBoxView : Control
     private void OnFlatImageChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == Image.SourceProperty)
-            InvalidateVisual();
+            UpdateColor();
     }
 
     private void OnItemChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MediaItem.PrimaryCoverPath) or nameof(MediaItem.HasTransientAssetPreviews) or
-            nameof(MediaItem.Title) || IsDetail && e.PropertyName is nameof(MediaItem.PrimaryScreenshotPath) or
-            nameof(MediaItem.PrimaryLogoPath) or nameof(MediaItem.Description))
+        if (e.PropertyName == nameof(MediaItem.Title) && _item != null)
+            _title = ShelfDrawing.Text(_item.Title, 23, 174, 95);
+
+        if (FlatImage == null && (e.PropertyName is nameof(MediaItem.PrimaryCoverPath) or nameof(MediaItem.PrimaryWallpaperPath) or
+            nameof(MediaItem.HasTransientAssetPreviews) or nameof(MediaItem.PrimaryScreenshotPath) or nameof(MediaItem.PrimaryLogoPath) ||
+            e.PropertyName == nameof(MediaItem.Title) && FrontKind != ShelfFrontKind.Original))
             RefreshArt();
+        else if (IsDetail && _item != null && e.PropertyName is nameof(MediaItem.Description) or nameof(MediaItem.Developer) or
+            nameof(MediaItem.Publisher) or nameof(MediaItem.ReleaseDate) or nameof(MediaItem.Genre) or nameof(MediaItem.Platform))
+            UpdateColor();
+        else if (e.PropertyName == nameof(MediaItem.Title))
+            InvalidateVisual();
     }
 
     private void RefreshArt()
@@ -280,6 +292,19 @@ public sealed class ShelfBoxView : Control
             Interlocked.Decrement(ref _leases);
             _images[index] = null;
         }
+        if (_front is { } front)
+        {
+            Interlocked.Add(ref _leases, -front.LeaseCount);
+            front.Dispose();
+            _front = null;
+        }
+        if (_back is { } back)
+        {
+            Interlocked.Add(ref _leases, -back.LeaseCount);
+            back.Dispose();
+            _back = null;
+        }
+        _backCover = null;
         if (hadOriginal)
         {
             ShowsOriginal = false;
@@ -287,35 +312,73 @@ public sealed class ShelfBoxView : Control
         }
         _artwork = _item == null ? null : ShelfArtwork.For(_item);
         _title = null;
-        _description = null;
         InvalidateVisual();
         if (_item is not { } item || _artwork is not { } art)
             return;
+        _package = ShelfPackageModel.Resolve(art);
         _title = ShelfDrawing.Text(item.Title, 23, 174, 95);
-        _description = IsDetail && !string.IsNullOrWhiteSpace(item.Description)
-            ? ShelfDrawing.Text(item.Description, 14, 176, 76, bold: false) : null;
-        _color = ShelfDrawing.Surface(item.Title);
-        // No file work occurs during rendering. At most the realised tiles and the
-        // current inspector issue requests, all through the existing shared cache.
+        UpdateColor();
+
         int? FrontWidth() => IsDetail ? null : TopLevel.GetTopLevel(this)?.RenderScaling > 1.5 ? 500 : 300;
         if (art.Box != null)
             Add(Surface.Box, art.Box, FrontWidth());
         if (FlatImage == null)
-            Add(Surface.Front, item.PrimaryCoverPath, FrontWidth());
+            _ = LoadFrontAsync(item, FrontWidth(), Token());
         Add(Surface.Side, art.Side, IsDetail ? null : 100);
         if (IsDetail)
-        {
-            Add(Surface.Back, art.Back, null);
-            Add(Surface.Screenshot, item.PrimaryScreenshotPath, 700);
-            if (string.IsNullOrWhiteSpace(item.PrimaryScreenshotPath))
-                Add(Surface.Logo, item.PrimaryLogoPath, 400);
-        }
+            _ = LoadBackAsync(item, art.Back, Token());
+
+        CancellationToken Token() => (_load ??= new CancellationTokenSource()).Token;
 
         void Add(Surface surface, string? path, int? width)
         {
-            if (!string.IsNullOrWhiteSpace(path))
-                _ = LoadAsync(surface, path, width, item, generation, (_load ??= new CancellationTokenSource()).Token);
+            if (!string.IsNullOrEmpty(path) && System.IO.Path.IsPathFullyQualified(path))
+                _ = LoadAsync(surface, path, width, item, generation, Token());
         }
+    }
+
+    private void UpdateColor()
+    {
+        if (_item is { } item)
+        {
+            _color = (FlatImage as ShelfFrontImage)?.CoverColor ?? _front?.Color ?? ShelfPalette.ForId(item.Id);
+            _backCover = _back?.Create(item, _color);
+        }
+        InvalidateVisual();
+    }
+
+    private async Task LoadFrontAsync(MediaItem item, int? width, CancellationToken token)
+    {
+        ShelfFrontArtwork? art = null;
+        try
+        {
+            art = await ShelfFrontArtwork.LoadAsync(item, width, _acquire, token);
+            if (token.IsCancellationRequested)
+                return;
+            _front = art;
+            Interlocked.Add(ref _leases, art.LeaseCount);
+            art = null;
+            UpdateColor();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { art?.Dispose(); }
+    }
+
+    private async Task LoadBackAsync(MediaItem item, string? path, CancellationToken token)
+    {
+        ShelfBackArtwork? art = null;
+        try
+        {
+            art = await ShelfBackArtwork.LoadAsync(item, path, _acquire, token);
+            if (token.IsCancellationRequested)
+                return;
+            _back = art;
+            Interlocked.Add(ref _leases, art.LeaseCount);
+            art = null;
+            UpdateColor();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { art?.Dispose(); }
     }
 
     private async Task LoadAsync(Surface surface, string path, int? width, MediaItem item, long generation, CancellationToken token)
@@ -356,7 +419,7 @@ public sealed class ShelfBoxView : Control
                     _pose = ShelfPose();
                     _hasShelfPose = true;
                 }
-                RenderShelf(dc, size, box, _artwork, _title);
+                RenderShelf(dc, size, box, _title);
             }
             return;
         }
@@ -369,21 +432,20 @@ public sealed class ShelfBoxView : Control
             dc.DrawImage(box, new Rect(box.Size), fit);
             return;
         }
-        foreach (var face in ShelfGeometry.Project(_artwork.Kind, size, _pose.Yaw, _pose.Pitch, _pose.Zoom))
+        foreach (var face in ShelfGeometry.Project(_package, size, _pose.Yaw, _pose.Pitch, _pose.Zoom))
         {
-            var bitmap = face.Side switch
+            var artwork = face.Side switch
             {
-                ShelfFace.Front => ImageFor(Surface.Front),
-                ShelfFace.Back => ImageFor(Surface.Back),
-                ShelfFace.Left or ShelfFace.Right => ImageFor(Surface.Side),
+                ShelfFace.Front => FrontArtwork,
+                ShelfFace.Back => _backCover,
+                ShelfFace.Left => ImageFor(Surface.Side),
                 _ => null
             };
-            ShelfDrawing.DrawFace(dc, face, _artwork.Kind, _color, bitmap,
-                ImageFor(Surface.Screenshot), ImageFor(Surface.Logo), _title, _description);
+            ShelfDrawing.DrawFace(dc, face, _package, _color, artwork, _title, _package.Size.X / _package.Size.Y);
         }
     }
 
-    private void RenderShelf(DrawingContext dc, Size size, Bitmap? original, ShelfArtwork art, FormattedText title)
+    private void RenderShelf(DrawingContext dc, Size size, Bitmap? original, FormattedText title)
     {
         var t = _modeProgress ?? 1;
         if (t <= 0)
@@ -396,60 +458,47 @@ public sealed class ShelfBoxView : Control
             dc.DrawEllipse(GetSelectionBrush(), null, new(size.Width / 2, size.Height * .48), size.Width * .45, size.Height * .43);
         }
 
-        var contact = ShelfDrawing.ContactOpacity(progress);
+        var contact = _shelfGrid?.HasShelfBoard == false ? 0 : ShelfDrawing.ContactOpacity(progress);
         var front = FrontArtwork;
-        var package = ShelfGeometry.Dimensions(art.Kind);
+        var package = _package.Size;
         var aspect = front?.Size ?? new Size(package.X, package.Y);
         var flat = _flatRect.Width > 0 && _flatRect.Height > 0
             ? _flatRect : ShelfDrawing.Fit(aspect, new Rect(size).Deflate(size.Width * .08));
 
-        if (art.Box != null)
+        if (original != null && _originalBase is { } support)
         {
-            var side = Math.Min(size.Width, size.Height);
-            var destination = new Rect(0, 0, side * .84 * _pose.Zoom, side * .76 * _pose.Zoom);
-            var support = _originalBase;
-            var originalFit = original != null && support != null
-                ? ShelfGeometry.FitOriginal(size, original.Size, support.Bottom, support.Span, _pose.Zoom)
-                : default;
-            var stand = support != null ? originalFit.Y + originalFit.Height * support.Bottom : ShelfGeometry.StandLine(size.Height);
+            var originalFit = ShelfGeometry.FitOriginal(size, original.Size, support.Bottom, support.Span, _pose.Zoom);
+            var stand = originalFit.Y + originalFit.Height * support.Bottom;
             var foot = ShelfGeometry.Lerp(flat.Bottom, stand, progress);
             var center = ShelfGeometry.Lerp(flat.Center.X, size.Width / 2, progress);
-            var blend = original != null && _originalBase != null ? Math.Clamp((progress - .55) / .45, 0, 1) : 0;
-            if (original != null && support != null)
-            {
-                var height = ShelfGeometry.Lerp(flat.Height, originalFit.Height, progress);
-                var width = height * originalFit.Width / originalFit.Height;
-                var position = new Rect(center - width / 2, foot - height * support.Bottom, width, height);
+            var blend = Math.Clamp((progress - .55) / .45, 0, 1);
+            var height = ShelfGeometry.Lerp(flat.Height, originalFit.Height, progress);
+            var width = height * originalFit.Width / originalFit.Height;
+            var position = new Rect(center - width / 2, foot - height * support.Bottom, width, height);
+            if (contact > 0)
                 support.DrawShadow(dc, position, contact * blend);
-                using var opacity = dc.PushOpacity(blend);
+            using (dc.PushOpacity(blend))
                 dc.DrawImage(original, new Rect(original.Size), position);
-            }
             if (blend < 1 && front != null)
             {
-                var fit = ShelfDrawing.Fit(front.Size, destination);
-                var width = ShelfGeometry.Lerp(flat.Width, fit.Width, progress);
-                var height = ShelfGeometry.Lerp(flat.Height, fit.Height, progress);
-                var move = new Rect(center - width / 2, foot - height, width, height);
+                var fit = ShelfDrawing.Fit(front.Size, originalFit);
+                var frontWidth = ShelfGeometry.Lerp(flat.Width, fit.Width, progress);
+                var frontHeight = ShelfGeometry.Lerp(flat.Height, fit.Height, progress);
+                var move = new Rect(center - frontWidth / 2, foot - frontHeight, frontWidth, frontHeight);
                 using var opacity = dc.PushOpacity(1 - blend);
                 dc.DrawImage(front, new Rect(front.Size), move);
-            }
-            else if (original == null)
-            {
-                dc.DrawText(title, new Point(size.Width * .12, size.Height * .55));
             }
             return;
         }
 
-        var box = ShelfGeometry.Upright(size, flat, aspect, art.Kind, _pose.Yaw, _pose.Zoom, progress);
+        var box = ShelfGeometry.Upright(size, flat, _package, _pose.Yaw, _pose.Zoom, progress);
         ShelfDrawing.Shadow(dc, box, contact);
         if (box.Spine is { } spine)
-            ShelfDrawing.DrawFace(dc, new(ShelfFace.Left, spine, 0, .74f), art.Kind, _color,
-                ImageFor(Surface.Side), null, null, title, null);
+            ShelfDrawing.DrawFace(dc, new(ShelfFace.Left, spine, 0, .74f), _package, _color,
+                ImageFor(Surface.Side), title, box.FrontAspect, progress);
         if (box.Front is { } projection)
-        {
-            using var fallback = dc.PushOpacity(front == null ? progress : 1);
-            ShelfDrawing.DrawUprightFront(dc, projection, front, _color, title, progress);
-        }
+            ShelfDrawing.DrawFace(dc, new(ShelfFace.Front, projection, 0, .95f), _package, _color,
+                front, title, box.FrontAspect, progress);
     }
 
     private Bitmap? ImageFor(Surface surface) => _images[(int)surface]?.Bitmap;

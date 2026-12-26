@@ -21,6 +21,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Added
 - Switch a desktop library category to a 3D shelf and open a selected game's cover with the magnifier or Space to rotate and zoom it.
+- Desktop covers can use library artwork and title graphics when an original cover is unavailable. The shelf and magnifier share the same packaging and show its spine and material details.
 - Install downloadable itch.io HTML5 games from a download or the archive and open the installed page with Play in your default browser.
 - Resize all three columns in Library check and read the complete selected finding in the dialog.
 - Assign a local main-game installer to an existing library game when adding or editing it, or create a separate archive entry.

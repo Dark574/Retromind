@@ -6,25 +6,11 @@ namespace Retromind.Views.Shelf;
 
 public static class ShelfGridBindings
 {
-    public static IMultiValueConverter ShowFlatFallback { get; } = new CoverBinding(Part.Fallback);
-    public static IMultiValueConverter ShowOwnBadges { get; } = new CoverBinding(Part.Badges);
-    public static IMultiValueConverter ShowInspector { get; } = new CoverBinding(Part.Inspector);
+    public static IMultiValueConverter ShowInspector { get; } = new InspectorVisibility();
 
-    private enum Part { Fallback, Badges, Inspector }
-
-    private sealed class CoverBinding(Part part) : IMultiValueConverter
+    private sealed class InspectorVisibility : IMultiValueConverter
     {
-        public object? Convert(IList<object?> values, System.Type targetType, object? parameter, CultureInfo culture)
-        {
-            var shelf = values.Count > 1 && values[1] is true;
-            var path = values.Count > 0 ? values[0] as string : null;
-            var hasPath = !string.IsNullOrWhiteSpace(path);
-            return part switch
-            {
-                Part.Fallback => !hasPath && !shelf,
-                Part.Inspector => values.Count > 0 && values[0] is true && !shelf,
-                _ => !hasPath || shelf
-            };
-        }
+        public object Convert(IList<object?> values, System.Type targetType, object? parameter, CultureInfo culture) =>
+            values.Count > 0 && values[0] is true && (values.Count < 2 || values[1] is not true);
     }
 }

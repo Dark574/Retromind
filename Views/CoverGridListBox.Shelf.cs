@@ -42,14 +42,24 @@ public partial class CoverGridListBox
         });
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (ShowShelf)
+            LoadBoardTexture();
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         CancelShelfMotion();
+        ReleaseBoardTexture();
         base.OnDetachedFromVisualTree(e);
     }
 
     private void ChangeShelfMode()
     {
+        if (ShowShelf)
+            LoadBoardTexture();
         var target = ShowShelf ? 1d : 0d;
         var motion = SceneMotion.GetMode(this);
         if (!IsLoaded || motion == SceneMotionMode.Off || _shelfProgress == target ||
@@ -157,6 +167,8 @@ public partial class CoverGridListBox
     {
         _shelfProgress = ShowShelf ? 1 : 0;
         SetAndRaise(ShelfActiveProperty, ref _shelfActive, ShowShelf);
+        if (!ShowShelf)
+            ReleaseBoardTexture();
         // Include cached and newly realised rows so that none retains a frame from
         // a different viewport or an earlier binding.
         foreach (var row in GetRealizedContainers().OfType<TileRowContainer>())

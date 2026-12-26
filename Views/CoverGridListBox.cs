@@ -37,6 +37,8 @@ public partial class CoverGridListBox : ListBox
         base.OnPropertyChanged(change);
         if (change.Property == ShowShelfProperty)
             ChangeShelfMode();
+        else if (change.Property == ShelfNodeProperty)
+            SetShelfBoard(ShelfNode is { } node ? ShelfBoardStyle.For(node) : ShelfBoardStyle.Default);
     }
 
     protected override bool NeedsContainerOverride(object? item, int index, out object? recycleKey)
@@ -92,11 +94,11 @@ public partial class CoverGridListBox : ListBox
             if (this.FindAncestorOfType<CoverGridListBox>() is not { } grid)
                 return;
             var progress = BoardProgress ?? (grid.ShowShelf ? 1 : 0);
-            if (progress > 0 && _tiles.Children.Count > 0 &&
+            if (progress > 0 && grid.HasShelfBoard && _tiles.Children.Count > 0 &&
                 _tiles.Children[0].FindDescendantOfType<ShelfBoxView>() is { } cover &&
                 cover.TranslatePoint(default, this) is { } origin)
                 ShelfDrawing.DrawBoard(context, Bounds.Width, cover.Bounds.Size, origin.Y,
-                    ActualThemeVariant == ThemeVariant.Dark, progress, SpatialBoard);
+                    ActualThemeVariant == ThemeVariant.Dark, progress, SpatialBoard, grid.BoardKind, grid._boardTexture?.Bitmap);
         }
 
         internal void Prepare(ICoverGridRow row, IDataTemplate template)
@@ -128,8 +130,8 @@ public partial class CoverGridListBox : ListBox
 
         internal void ClearTiles()
         {
-            // Clear while bindings are active. The URL binding releases the
-            // lease and cancels any old load before a tile can bind a new item.
+            // Clear while bindings are active so a tile releases its artwork
+            // and cancels old requests before it can bind to a new item.
             BoardProgress = null;
             RowItem = null;
             foreach (var tile in _tiles.Children)
@@ -142,13 +144,6 @@ public sealed class CoverGridTile : Border
 {
     protected override Type StyleKeyOverride => typeof(Border);
 
-    // The desktop artwork and its visibility bindings use the same resolution
-    // of the current item's cover path.
-    public static readonly StyledProperty<string?> CoverPathProperty =
-        AvaloniaProperty.Register<CoverGridTile, string?>(nameof(CoverPath));
-
-    public string? CoverPath { get => GetValue(CoverPathProperty); set => SetValue(CoverPathProperty, value); }
-
     public static readonly StyledProperty<bool> IsCurrentProperty =
         AvaloniaProperty.Register<CoverGridTile, bool>(nameof(IsCurrent));
 
@@ -158,18 +153,11 @@ public sealed class CoverGridTile : Border
         set => SetValue(IsCurrentProperty, value);
     }
 
-    public static readonly StyledProperty<bool> IsCoverlessProperty =
-        AvaloniaProperty.Register<CoverGridTile, bool>(nameof(IsCoverless));
-
-    public bool IsCoverless { get => GetValue(IsCoverlessProperty); set => SetValue(IsCoverlessProperty, value); }
-
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == IsCurrentProperty)
             PseudoClasses.Set(":current", change.GetNewValue<bool>());
-        else if (change.Property == IsCoverlessProperty)
-            Classes.Set("coverless", change.GetNewValue<bool>());
     }
 
     protected override void OnPointerEntered(PointerEventArgs e)

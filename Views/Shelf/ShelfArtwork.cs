@@ -1,13 +1,13 @@
 using System;
 using System.Runtime.CompilerServices;
+using Avalonia.Media;
 using Retromind.Models;
 
 namespace Retromind.Views.Shelf;
 
-internal enum ShelfPackageKind { Carton, BigBox, Jewel, Landscape }
-
 /// <summary>Optional presentation data supplied by the prototype fixture, outside the library format.</summary>
-internal sealed record ShelfArtwork(ShelfPackageKind Kind, string? Side = null, string? Back = null, string? Box = null)
+internal sealed record ShelfArtwork(ShelfPackageKind Kind, string? Side = null, string? Back = null, string? Box = null,
+    Color? PlasticColor = null, double? Thickness = null, int? Pages = null)
 {
     private static readonly ConditionalWeakTable<MediaItem, ShelfArtwork> Overrides = new();
     private static readonly ShelfArtwork Standard = new(ShelfPackageKind.Carton);

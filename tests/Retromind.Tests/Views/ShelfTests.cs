@@ -38,19 +38,19 @@ public sealed class ShelfTests
     [InlineData(3)]
     public void ShelfBoxesShareTheirFootprintAndCullTheHiddenFaces(int kind)
     {
-        var package = (ShelfPackageKind)kind;
+        var package = ShelfPackageModel.For((ShelfPackageKind)kind);
         var size = new Size(250, 250);
         var artwork = kind == 3 ? new Size(800, 480) : new Size(590, 720);
         var flat = ShelfDrawing.Fit(artwork, new Rect(21, 14, 201, 202));
-        var start = ShelfGeometry.Upright(size, flat, artwork, package, 40, 1, 0);
+        var start = ShelfGeometry.Upright(size, flat, package, 40, 1, 0);
         Assert.Null(start.Spine);
         AssertCoincident(flat.TopLeft, start.Front!.Value.Transform(default));
         AssertCoincident(flat.BottomRight, start.Front.Value.Transform(new(1, 1)));
-        var rest = ShelfGeometry.Upright(size, flat, artwork, package, 40, 1, 1);
+        var rest = ShelfGeometry.Upright(size, flat, package, 40, 1, 1);
         Assert.NotNull(rest.Spine);
         foreach (var (yaw, zoom) in new[] { (40d, 1d), (20d, 1.02), (5d, 1.04), (0d, 1.065) })
         {
-            var box = ShelfGeometry.Upright(size, flat, artwork, package, yaw, zoom, 1);
+            var box = ShelfGeometry.Upright(size, flat, package, yaw, zoom, 1);
             var front = box.Front!.Value;
             Assert.All(new[] { box.BackLeft, box.FrontLeft, box.FrontRight, box.BackRight }, point =>
                 Assert.InRange(point.Y, ShelfGeometry.BoardY(size, -.55), ShelfGeometry.BoardY(size, .46)));
@@ -64,12 +64,13 @@ public sealed class ShelfTests
                 Assert.InRange(Math.Abs((x == 0 ? box.FrontLeft.Y : box.FrontRight.Y) - bottom.Y), 0, .001);
             }
         }
-        var middle = ShelfGeometry.Upright(size, flat, artwork, package, 40, 1, .6);
+        var middle = ShelfGeometry.Upright(size, flat, package, 40, 1, .6);
         Assert.NotEqual(start.Front, middle.Front);
         Assert.NotEqual(rest.Front, middle.Front);
         Assert.Equal(0, ShelfDrawing.ContactOpacity(.73));
         Assert.InRange(ShelfDrawing.ContactOpacity(.8), .2, .4);
         Assert.Equal(1, ShelfDrawing.ContactOpacity(1));
+        Assert.InRange(Math.Abs(rest.FrontAspect - package.Size.X / package.Size.Y), 0, .001);
         var turned = ShelfGeometry.Project(package, size, 206, 7, 1);
         Assert.Contains(turned, face => face.Side == ShelfFace.Back);
         Assert.DoesNotContain(turned, face => face.Side == ShelfFace.Front);
@@ -148,7 +149,7 @@ public sealed class ShelfTests
                 pending[2].SetResult(Allocate());
             });
             await WaitFor(() => box!.FrontArtwork != null);
-            Bitmap? current = null;
+            Avalonia.Media.IImage? current = null;
             await AvaloniaTestDispatcher.InvokeAsync(_ =>
             {
                 current = box!.FrontArtwork;

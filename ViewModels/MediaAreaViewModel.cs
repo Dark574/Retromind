@@ -61,6 +61,9 @@ public partial class MediaAreaViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private MediaNode _node;
 
+    /// <summary>The library category represented by the desktop projection.</summary>
+    public MediaNode SourceNode { get; internal init; }
+
     [ObservableProperty]
     private MediaItem? _selectedMediaItem;
 
@@ -133,7 +136,7 @@ public partial class MediaAreaViewModel : ViewModelBase, IDisposable
     public string EmptyCategoryGuidanceDescription => T(
         "GettingStarted.EmptyCategory.Description",
         "Right-click the empty space or the category on the left. From there you can add files, import a ROM folder or add games from Steam, Epic and GOG.");
-    
+
     public MediaAreaViewModel(
         MediaNode node,
         double initialItemWidth,
@@ -142,6 +145,7 @@ public partial class MediaAreaViewModel : ViewModelBase, IDisposable
         PlayStatus? initialStatus = null)
     {
         Node = node ?? throw new ArgumentNullException(nameof(node));
+        SourceNode = node;
         ItemWidth = initialItemWidth;
 
         _searchText = initialSearchText ?? string.Empty;

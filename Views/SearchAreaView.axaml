@@ -5,6 +5,7 @@
              xmlns:p="clr-namespace:Retromind.Resources"
              xmlns:views="clr-namespace:Retromind.Views"
              xmlns:helpers="clr-namespace:Retromind.Helpers"
+             xmlns:shelf="clr-namespace:Retromind.Views.Shelf"
              x:Class="Retromind.Views.SearchAreaView"
              x:DataType="vm:SearchAreaViewModel"
              KeyDown="OnViewKeyDown"
@@ -316,7 +317,6 @@
                             Height="{Binding DataContext.EffectiveItemWidth, RelativeSource={RelativeSource AncestorType=ListBox}}"
                             HorizontalAlignment="Center"
                             Classes="desktop-cover-tile"
-                            Classes.coverless="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}"
                             Classes.marked="{Binding #TileSelectionCheck.IsChecked}"
                             ClipToBounds="True"
                             PointerPressed="OnItemPointerPressed"
@@ -332,52 +332,12 @@
                         </views:CoverGridTile.IsCurrent>
 
                         <Grid>
-                            <!-- Fallback title if no cover is available -->
-                            <TextBlock Text="{Binding Title}"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       TextWrapping="Wrap"
-                                       TextAlignment="Center"
-                                       Margin="8,28,8,8"
-                                       FontWeight="SemiBold"
-                                       IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
-
-                            <!-- Store badge fallback when there is no cover to overlay. -->
-                            <Grid IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}"
-                                  IsHitTestVisible="False">
-                                <Border Background="#D9111827"
-                                        BorderBrush="White"
-                                        BorderThickness="1"
-                                        CornerRadius="3"
-                                        Padding="5,2"
-                                        Margin="8"
-                                        HorizontalAlignment="Right"
-                                        VerticalAlignment="Top"
-                                        ToolTip.Tip="{Binding StoreProviderId, Converter={x:Static helpers:ObjectConverters.StoreBadgeToolTip}}">
-                                    <Border.IsVisible>
-                                        <MultiBinding Converter="{x:Static helpers:ObjectConverters.StoreBadgeVisible}">
-                                            <Binding Path="StoreProviderId"/>
-                                            <Binding Path="DataContext.ShowStoreBadges"
-                                                     RelativeSource="{RelativeSource AncestorType=Window}" />
-                                        </MultiBinding>
-                                    </Border.IsVisible>
-                                    <TextBlock Text="{Binding StoreProviderId, Converter={x:Static helpers:ObjectConverters.StoreBadgeText}}"
-                                               Foreground="White"
-                                               FontSize="10"
-                                               FontWeight="Bold" />
-                                </Border>
-                            </Grid>
-
                             <!-- Async image loading for smoother scrolling with large result sets -->
                             <Border Classes="desktop-cover-edge desktop-cover-artwork"
                                     HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                    VerticalAlignment="Center">
                                 <Grid>
-                                    <Image helpers:AsyncImageHelper.Url="{Binding PrimaryCoverPath}"
-                                           helpers:AsyncImageHelper.DecodeWidth="300"
-                                           helpers:AsyncImageHelper.DisableCache="{Binding HasTransientAssetPreviews}"
-                                           Stretch="Uniform" />
+                                    <shelf:ShelfFrontImage Stretch="Uniform" />
 
                                     <Border Background="#D9111827"
                                             BorderBrush="White"
@@ -416,22 +376,6 @@
                                     </ContentControl>
                                 </Grid>
                             </Border>
-
-                            <Grid IsVisible="{Binding PrimaryCoverPath, Converter={x:Static StringConverters.IsNullOrEmpty}}">
-                                <ContentControl Theme="{StaticResource StoreUpdateBadge}"
-                                                ToolTip.Tip="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeTooltip}}"
-                                                IsVisible="{Binding StorePresentationState, Converter={x:Static helpers:ObjectConverters.StoreUpdateBadgeVisible}}" />
-                                <ContentControl Theme="{StaticResource GogInstallationReadyBadge}"
-                                                ToolTip.Tip="{x:Static p:DownloadStrings.InstallationReadyBadge}"
-                                                AutomationProperties.Name="{x:Static p:DownloadStrings.InstallationReadyBadge}">
-                                    <ContentControl.IsVisible>
-                                        <MultiBinding Converter="{x:Static helpers:ObjectConverters.GogInstallationReadyBadgeVisible}">
-                                            <Binding Path="StorePresentationState" />
-                                            <Binding Path="$parent[Window].((vm:MainWindowViewModel)DataContext).PendingGogInstallations" />
-                                        </MultiBinding>
-                                    </ContentControl.IsVisible>
-                                </ContentControl>
-                            </Grid>
 
                             <CheckBox x:Name="TileSelectionCheck" HorizontalAlignment="Left"
                                       VerticalAlignment="Top"
