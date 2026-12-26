@@ -109,8 +109,10 @@ public sealed class ShelfTests
         });
     }
 
-    [Fact]
-    public async Task RecycledTileRejectsLateAAndBImagesAndReleasesItsCurrentImageOnDetach()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RecycledTileRejectsLateImagesAndFramesInBothDirections(bool entering)
     {
         AvaloniaTestDispatcher.EnsureStarted();
         var a = new MediaItem("A");
@@ -131,8 +133,17 @@ public sealed class ShelfTests
                     return reply.Task;
                 }) { DataContext = a, Active = true };
                 ChangeAttachment(box, "OnAttachedToVisualTree");
+                var previousProgress = entering ? .3 : .7;
+                var lateProgress = entering ? .7 : .3;
+                box.BeginModeTransition(spatial: false, previousProgress);
+                box.SetModeProgress(previousProgress);
+                Assert.Equal(1 - previousProgress, box.FlatOpacity, precision: 6);
                 box.DataContext = b;
+                box.SetModeProgress(lateProgress);
+                Assert.Equal(0, box.FlatOpacity);
                 box.DataContext = a;
+                box.SetModeProgress(lateProgress);
+                Assert.Equal(0, box.FlatOpacity);
                 Assert.Equal(3, pending.Count);
                 pending[2].SetResult(Allocate());
             });
@@ -148,8 +159,9 @@ public sealed class ShelfTests
             await AvaloniaTestDispatcher.InvokeAsync(_ =>
             {
                 Assert.Same(current, box!.FrontArtwork);
-                ChangeAttachment(box, "OnDetachedFromVisualTree");
+                box.Active = false;
                 Assert.Null(box.FrontArtwork);
+                Assert.Equal(1, box.FlatOpacity);
                 Assert.Equal(3, released);
             });
         }

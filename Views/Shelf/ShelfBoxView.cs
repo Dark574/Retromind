@@ -40,6 +40,7 @@ public sealed class ShelfBoxView : Control
     private CancellationTokenSource? _load;
     private MediaItem? _item;
     private ShelfArtwork? _artwork;
+    private CoverGridListBox? _shelfGrid;
     private bool _attached;
     private bool _hover;
     private bool _hasShelfPose;
@@ -85,6 +86,7 @@ public sealed class ShelfBoxView : Control
     {
         _attached = false;
         Rebind();
+        _shelfGrid = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -118,6 +120,7 @@ public sealed class ShelfBoxView : Control
         if (_hover == over || IsDetail)
             return;
         _hover = over;
+        UpdateShelfPoseTracking();
         if (Active && _item != null)
             UseShelfPose();
     }
@@ -146,28 +149,36 @@ public sealed class ShelfBoxView : Control
         InvalidateVisual();
     }
 
-    internal void EndModeTransition(bool complete, bool clearHover)
+    internal void EndModeTransition(bool complete)
     {
-        var transitioning = _modeProgress != null;
+        if (_modeProgress == null)
+            return;
         _modeProgress = null;
-        if (transitioning)
-            UpdateFlatOpacity();
-        if (clearHover) _hover = false;
+        UpdateFlatOpacity();
         if (complete)
             UseShelfPose();
         else
-        {
-            StopAnimation();
-            var pose = ShelfPose();
-            if (pose != _pose)
-            {
-                _pose = pose;
-                InvalidateVisual();
-            }
-        }
-        if (transitioning)
-            InvalidateVisual();
+            ResetShelfPose();
+        InvalidateVisual();
     }
+
+    internal void ResetShelfPose()
+    {
+        _hover = false;
+        StopAnimation();
+        UpdateShelfPoseTracking();
+        var pose = ShelfPose();
+        if (pose != _pose)
+        {
+            _pose = pose;
+            InvalidateVisual();
+        }
+    }
+
+    // A fully entered hover still needs resetting on scroll after its frame
+    // callback has stopped. Rebinding and detaching retire both kinds of state.
+    private void UpdateShelfPoseTracking() =>
+        _shelfGrid?.TrackShelfPose(this, _attached && _item != null && (_hover || _animating));
 
     private void UpdateFlatOpacity()
     {
@@ -221,10 +232,13 @@ public sealed class ShelfBoxView : Control
         UpdateFlatOpacity();
         _hasShelfPose = false;
         _hover = false;
+        UpdateShelfPoseTracking();
         ShowsOriginal = false;
         _pose = IsDetail ? new(20, 10, 1) : ShelfPose();
         if (_item != null)
         {
+            if (!IsDetail)
+                _shelfGrid ??= this.FindAncestorOfType<CoverGridListBox>();
             _item.PropertyChanged += OnItemChanged;
             WatchFlatImage(null, FlatImage);
         }
@@ -281,14 +295,13 @@ public sealed class ShelfBoxView : Control
         _description = IsDetail && !string.IsNullOrWhiteSpace(item.Description)
             ? ShelfDrawing.Text(item.Description, 14, 176, 76, bold: false) : null;
         _color = ShelfDrawing.Surface(item.Title);
-        _load = new CancellationTokenSource();
-        var token = _load.Token;
         // No file work occurs during rendering. At most the realised tiles and the
         // current inspector issue requests, all through the existing shared cache.
-        int? frontWidth = IsDetail ? null : TopLevel.GetTopLevel(this)?.RenderScaling > 1.5 ? 500 : 300;
-        Add(Surface.Box, art.Box, frontWidth);
+        int? FrontWidth() => IsDetail ? null : TopLevel.GetTopLevel(this)?.RenderScaling > 1.5 ? 500 : 300;
+        if (art.Box != null)
+            Add(Surface.Box, art.Box, FrontWidth());
         if (FlatImage == null)
-            Add(Surface.Front, item.PrimaryCoverPath, frontWidth);
+            Add(Surface.Front, item.PrimaryCoverPath, FrontWidth());
         Add(Surface.Side, art.Side, IsDetail ? null : 100);
         if (IsDetail)
         {
@@ -301,7 +314,7 @@ public sealed class ShelfBoxView : Control
         void Add(Surface surface, string? path, int? width)
         {
             if (!string.IsNullOrWhiteSpace(path))
-                _ = LoadAsync(surface, path, width, item, generation, token);
+                _ = LoadAsync(surface, path, width, item, generation, (_load ??= new CancellationTokenSource()).Token);
         }
     }
 
@@ -472,7 +485,7 @@ public sealed class ShelfBoxView : Control
             return;
         }
         if (SceneMotion.GetMode(this) != SceneMotionMode.Full || TopLevel.GetTopLevel(this) is not { } root ||
-            (!IsDetail && this.FindAncestorOfType<CoverGridListBox>() is { } grid && !grid.IsShelfTileVisible(this)))
+            (_shelfGrid is { } grid && !grid.IsShelfTileVisible(this)))
         {
             StopAnimation();
             _pose = pose;
@@ -487,6 +500,7 @@ public sealed class ShelfBoxView : Control
         {
             _animating = true;
             Interlocked.Increment(ref _animated);
+            UpdateShelfPoseTracking();
         }
         RequestFrame(root);
     }
@@ -522,5 +536,6 @@ public sealed class ShelfBoxView : Control
         if (!_animating) return;
         _animating = false;
         Interlocked.Decrement(ref _animated);
+        UpdateShelfPoseTracking();
     }
 }

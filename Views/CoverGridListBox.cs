@@ -142,6 +142,13 @@ public sealed class CoverGridTile : Border
 {
     protected override Type StyleKeyOverride => typeof(Border);
 
+    // The desktop artwork and its visibility bindings use the same resolution
+    // of the current item's cover path.
+    public static readonly StyledProperty<string?> CoverPathProperty =
+        AvaloniaProperty.Register<CoverGridTile, string?>(nameof(CoverPath));
+
+    public string? CoverPath { get => GetValue(CoverPathProperty); set => SetValue(CoverPathProperty, value); }
+
     public static readonly StyledProperty<bool> IsCurrentProperty =
         AvaloniaProperty.Register<CoverGridTile, bool>(nameof(IsCurrent));
 

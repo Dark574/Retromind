@@ -22,6 +22,7 @@ public partial class CoverGridListBox
     private static readonly SplineEasing ShelfEase = new() { X1 = .2, Y1 = .8, X2 = .2, Y2 = 1 };
     private readonly List<(TileRowContainer Row, ICoverGridRow Item)> _shelfRows = [];
     private readonly List<(ShelfBoxView View, MediaItem Item)> _shelfBoxes = [];
+    private readonly List<ShelfBoxView> _movingShelfBoxes = [];
     private bool _shelfActive;
     private bool _shelfFramePending;
     private double _shelfProgress;
@@ -35,7 +36,8 @@ public partial class CoverGridListBox
     {
         AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
         {
-            if (e.Source == Scroll && (e.OffsetDelta != default || e.ViewportDelta != default))
+            if ((_shelfRows.Count != 0 || _movingShelfBoxes.Count != 0) &&
+                e.Source == Scroll && (e.OffsetDelta != default || e.ViewportDelta != default))
                 CancelShelfMotion();
         });
     }
@@ -134,14 +136,21 @@ public partial class CoverGridListBox
     internal void CancelShelfMotion()
     {
         if (_shelfRows.Count != 0)
-        {
             SettleShelf(complete: false);
-            return;
+        while (_movingShelfBoxes.Count != 0)
+        {
+            var box = _movingShelfBoxes[^1];
+            _movingShelfBoxes.RemoveAt(_movingShelfBoxes.Count - 1);
+            box.ResetShelfPose();
         }
-        if (_shelfActive)
-            foreach (var row in GetRealizedContainers().OfType<TileRowContainer>())
-                foreach (var tile in row.Tiles)
-                    tile.FindDescendantOfType<ShelfBoxView>()?.EndModeTransition(complete: false, clearHover: true);
+    }
+
+    internal void TrackShelfPose(ShelfBoxView box, bool affectedByScroll)
+    {
+        if (!affectedByScroll)
+            _movingShelfBoxes.Remove(box);
+        else if (!_movingShelfBoxes.Contains(box))
+            _movingShelfBoxes.Add(box);
     }
 
     private void SettleShelf(bool complete)
@@ -154,10 +163,10 @@ public partial class CoverGridListBox
         {
             row.BoardProgress = null;
             row.InvalidateVisual();
-            if (!complete || ShowShelf)
-                foreach (var tile in row.Tiles)
-                    tile.FindDescendantOfType<ShelfBoxView>()?.EndModeTransition(complete, clearHover: !complete);
         }
+        foreach (var (box, item) in _shelfBoxes)
+            if (ReferenceEquals(box.DataContext, item))
+                box.EndModeTransition(complete);
         _shelfRows.Clear();
         _shelfBoxes.Clear();
     }
