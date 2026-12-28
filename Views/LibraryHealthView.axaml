@@ -149,7 +149,7 @@
 
         <TextBox x:Name="FullFinding" Grid.Row="5" IsVisible="{Binding HasSelectedIssue}"
                  Text="{Binding SelectedIssue.FullText, Mode=OneWay}" AutomationProperties.Name="{Binding FindingDetailsText}"
-                 IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="108"
+                 IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="164"
                  ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
 
         <StackPanel Grid.Row="6" Spacing="4">

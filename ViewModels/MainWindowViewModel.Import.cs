@@ -78,7 +78,7 @@ public partial class MainWindowViewModel
 
         List<MediaItem> itemsToAdd = [];
         List<MediaItem> importedItems = [];
-        List<(MediaItem Item, List<MediaAsset> Assets)> scanned = [];
+        ImportAssetScan? scan = null;
         using (var progressViewModel = new FolderImportProgressViewModel())
         {
             var progressDialog = new FolderImportProgressView
@@ -110,9 +110,7 @@ public partial class MainWindowViewModel
                 }
 
                 if (itemsToAdd.Count > 0)
-                    scanned = await Task.Run(
-                        () => _fileService.ScanItemsAssets(itemsToAdd, target.Path, progress, progressViewModel.Token),
-                        progressViewModel.Token);
+                    scan = await ScanImportAssetsAsync(target, itemsToAdd, progress, progressViewModel.Token);
                 progressViewModel.Token.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException) when (progressViewModel.Token.IsCancellationRequested)
@@ -147,12 +145,14 @@ public partial class MainWindowViewModel
             var plan = FolderImportPlan.Create(importedItems, targetNode.Items);
             var newCandidates = plan.NewItems.ToHashSet();
             var newItems = new List<MediaItem>();
-            foreach (var (item, assets) in scanned)
+            var usePackaging = scan != null && scan.Rows.Count == newCandidates.Count &&
+                scan.Rows.All(row => newCandidates.Contains(row.Item.Item)) && scan.IsCurrent(RootItems);
+            foreach (var (candidate, assets) in scan?.Rows ?? [])
             {
+                var item = candidate.Item;
                 if (!newCandidates.Contains(item))
                     continue;
-                foreach (var asset in assets)
-                    item.Assets.Add(asset);
+                AddScannedImportAssets(item, assets, usePackaging);
                 newItems.Add(item);
             }
             if (newItems.Count == 0 && plan.DiscAdditions.Count == 0)
@@ -175,6 +175,36 @@ public partial class MainWindowViewModel
     }
 
     private sealed record ImportTarget(List<MediaNode> Chain, List<string> Path);
+
+    private sealed record ImportAssetScan(StartupAssetScanSnapshot[] Library,
+        List<(StartupAssetScanSnapshot.ItemSnapshot Item, List<MediaAsset> Assets)> Rows)
+    {
+        internal bool IsCurrent(ObservableCollection<MediaNode> roots) =>
+            StartupAssetScanSnapshot.IsLibraryCurrent(roots, Library) && Rows.All(row => row.Item.IsCurrent());
+    }
+
+    private async Task<ImportAssetScan> ScanImportAssetsAsync(ImportTarget target, IReadOnlyList<MediaItem> candidates,
+        IProgress<FolderImportProgress>? progress = null, CancellationToken token = default)
+    {
+        var library = StartupAssetScanSnapshot.CaptureLibrary(RootItems, token);
+        var category = library.FirstOrDefault(snapshot => ReferenceEquals(snapshot.Node, target.Chain[^1]));
+        var items = candidates.Select(item => new StartupAssetScanSnapshot.ItemSnapshot(item)).ToArray();
+        return await Task.Run(() =>
+        {
+            var scope = category == null ? null : StartupAssetScanSnapshot.CreatePackagingScope(
+                _fileService, library, category, items, token);
+            var rows = _fileService.ScanItemsAssets(items, item => item.Prefix, target.Path,
+                progress, token, scope, item => item.DismissedPaths);
+            return new ImportAssetScan(library, rows);
+        }, token);
+    }
+
+    private static void AddScannedImportAssets(MediaItem item, List<MediaAsset> assets, bool acceptPackaging)
+    {
+        foreach (var asset in assets)
+            if (acceptPackaging || !AssetNameHelper.IsPackagingImage(asset.Type))
+                item.Assets.Add(asset);
+    }
 
     private ImportTarget? CaptureImportTarget(MediaNode node)
     {
@@ -439,29 +469,15 @@ public partial class MainWindowViewModel
     {
         var targetNode = target.Chain[^1];
 
-        // 2) Scan assets off-thread (filesystem only)
-        var scanned = await Task.Run(() =>
-        {
-            var list = new List<(MediaItem Item, List<MediaAsset> Assets)>(itemsToAdd.Count);
-
-            foreach (var item in itemsToAdd)
-            {
-                var assets = _fileService.ScanItemAssets(item, target.Path);
-                list.Add((item, assets));
-            }
-
-            return list;
-        });
+        var scanned = await ScanImportAssetsAsync(target, itemsToAdd);
 
         var published = await UiThreadHelper.InvokeAsync(() =>
         {
             if (!IsImportTargetCurrent(target))
                 return false;
-            foreach (var (item, assets) in scanned)
-            {
-                foreach (var asset in assets)
-                    item.Assets.Add(asset);
-            }
+            var usePackaging = scanned.IsCurrent(RootItems);
+            foreach (var (candidate, assets) in scanned.Rows)
+                AddScannedImportAssets(candidate.Item, assets, usePackaging);
             ApplyEffectiveParentalProtection(targetNode, itemsToAdd);
             InsertMediaItemsOptimized(targetNode.Items, itemsToAdd);
             return true;
@@ -540,6 +556,8 @@ public partial class MainWindowViewModel
         await SaveData();
     }
 
+    private MediaItem? _assetEditorItem;
+
     private async Task EditMediaAsync(MediaItem? item)
     {
         if (item == null || CurrentWindow is not { } owner) return;
@@ -594,7 +612,10 @@ public partial class MainWindowViewModel
         var dialog = new EditMediaView { DataContext = editVm };
         
         // bool? so that "X" (no result) remains clearly identifiable
-        var result = await dialog.ShowDialog<bool?>(owner);
+        bool? result;
+        _assetEditorItem = item;
+        try { result = await dialog.ShowDialog<bool?>(owner); }
+        finally { _assetEditorItem = null; }
         
         if (result == true)
         {
@@ -835,11 +856,33 @@ public partial class MainWindowViewModel
         var changed = false;
         try
         {
-            var roots = await Dispatcher.UIThread.InvokeAsync(() => RootItems.ToArray(),
+            var (library, version) = await Dispatcher.UIThread.InvokeAsync(() =>
+                    (StartupAssetScanSnapshot.CaptureLibrary(RootItems, cancellationToken), _libraryTracker.DirtyVersion),
                 DispatcherPriority.Background, cancellationToken).GetTask().ConfigureAwait(false);
-            foreach (var root in roots)
-                await RescanNodeRecursive(root).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
+            var scans = await Task.Run(() =>
+            {
+                var scope = StartupAssetScanSnapshot.CreatePackagingScope(_fileService, library, null, [], cancellationToken);
+                return library.Select(snapshot => (Snapshot: snapshot, Rows: _fileService.ScanItemsAssets(snapshot.Items,
+                    item => item.Prefix, snapshot.NodePath, cancellationToken: cancellationToken,
+                    packagingScope: scope, getDismissedPaths: item => item.DismissedPaths))).ToArray();
+            }, cancellationToken).ConfigureAwait(false);
+
+            var acceptPackaging = await Dispatcher.UIThread.InvokeAsync(() =>
+                    _libraryTracker.DirtyVersion == version && StartupAssetScanSnapshot.IsLibraryCurrent(RootItems, library),
+                DispatcherPriority.Background, cancellationToken).GetTask().ConfigureAwait(false);
+            foreach (var (snapshot, rows) in scans)
+            {
+                for (var start = 0; start < rows.Count; start += StartupAssetScanSnapshot.ApplyBatchSize)
+                {
+                    var applied = await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_libraryTracker.DirtyVersion != version)
+                            return false;
+                        return snapshot.ApplyBatch(RootItems, rows, start, cancellationToken, acceptPackaging, _assetEditorItem);
+                    }, DispatcherPriority.Background, cancellationToken).GetTask().ConfigureAwait(false);
+                    changed |= applied;
+                }
+            }
         }
         finally
         {
@@ -852,33 +895,5 @@ public partial class MainWindowViewModel
                 }, DispatcherPriority.Background);
         }
 
-        async Task RescanNodeRecursive(MediaNode node)
-        {
-            var (snapshot, version) = await Dispatcher.UIThread.InvokeAsync(() =>
-                (StartupAssetScanSnapshot.Capture(RootItems, node, cancellationToken), _libraryTracker.DirtyVersion),
-                DispatcherPriority.Background, cancellationToken).GetTask().ConfigureAwait(false);
-            if (snapshot == null)
-                return;
-
-            if (snapshot.Items.Length > 0)
-            {
-                var scanned = await Task.Run(() => _fileService.ScanItemsAssets(snapshot.Items,
-                    static item => item.Prefix, snapshot.NodePath, cancellationToken: cancellationToken),
-                    cancellationToken).ConfigureAwait(false);
-                for (var start = 0; start < scanned.Count; start += StartupAssetScanSnapshot.ApplyBatchSize)
-                {
-                    var applied = await Dispatcher.UIThread.InvokeAsync(() =>
-                    {
-                        if (_libraryTracker.DirtyVersion != version)
-                            return false;
-                        return snapshot.ApplyBatch(RootItems, scanned, start, cancellationToken);
-                    }, DispatcherPriority.Background, cancellationToken).GetTask().ConfigureAwait(false);
-                    changed |= applied;
-                }
-            }
-
-            foreach (var child in snapshot.Children)
-                await RescanNodeRecursive(child).ConfigureAwait(false);
-        }
     }
 }

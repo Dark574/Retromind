@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Resources;
 using Retromind.Services;
@@ -140,7 +141,8 @@ public sealed class DesktopSettingsWorkflow
         {
             var healthDialog = new LibraryHealthView();
             healthDialog.DataContext = new LibraryHealthViewModel(_libraryHealthService, getRootItems(), () => _settings.Downloads,
-                openGogArchive == null ? null : () => openGogArchive(healthDialog));
+                openGogArchive == null ? null : () => openGogArchive(healthDialog),
+                () => ParentalControlHelper.IsFilterActive(_settings));
             await healthDialog.ShowDialog(dialog);
         };
         dialog.Closed += (_, _) =>

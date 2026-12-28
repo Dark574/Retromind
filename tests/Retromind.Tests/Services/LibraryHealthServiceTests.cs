@@ -6,6 +6,62 @@ namespace Retromind.Tests.Services;
 
 public sealed class LibraryHealthServiceTests
 {
+    [Theory]
+    [InlineData(AssetType.Box3D)]
+    [InlineData(AssetType.CoverSpine)]
+    [InlineData(AssetType.CoverBack)]
+    public async Task PackagingFindingsAreUniqueReadOnlyAndRespectProtectedOwners(AssetType type)
+    {
+        using var temp = new TemporaryDirectory();
+        var library = temp.CreateDirectory("Library");
+        var service = new LibraryHealthService(temp.RootPath, library);
+        var first = new MediaItem("Original") { Id = "12345678-first" };
+        var second = new MediaItem("Original") { Id = "12345678-second", IsProtected = true };
+        var other = new MediaItem("Other");
+        var category = new MediaNode("Games") { Items = [first, second, other] };
+        var ambiguous = temp.CreateFile($"Library/Games/{type}/Original__12345678_{type}_01.png", "candidate");
+        var mismatch = temp.CreateFile($"Library/Games/{type}/Unknown__12345678_Cover_01.png", "mismatch");
+        var reverseMismatch = temp.CreateFile($"Library/Games/Cover/Unknown__12345678_{type}_01.png", "mismatch");
+        var orphan = temp.CreateFile($"Library/Games/{type}/unmatched.png", "orphan");
+        var shared = temp.CreateFile($"Library/Games/{type}/shared.png", "same bytes");
+        var missing = temp.GetPath($"Library/Games/{type}/missing.png");
+        temp.CreateFile($"Library/Games/{type}/.retromind-asset-example.tmp");
+        var relativeShared = Path.GetRelativePath(temp.RootPath, shared);
+        first.Assets.Add(new MediaAsset { Type = type, RelativePath = relativeShared });
+        second.Assets.Add(new MediaAsset { Type = type, RelativePath = shared });
+        other.Assets.Add(new MediaAsset { Type = type, RelativePath = missing });
+        other.Assets.Add(new MediaAsset { Type = type, RelativePath = missing });
+        other.Assets.Add(new MediaAsset { Type = type, RelativePath = missing });
+        var savedIds = category.Items.SelectMany(item => item.Assets.Select(asset => asset.Id)).ToArray();
+
+        var report = await service.ScanAsync([category]);
+        var finding = Assert.Single(report.Issues, issue => issue.Location == ambiguous);
+        Assert.Equal(LibraryHealthIssueReason.AmbiguousPackagingImage, finding.Reason);
+        Assert.Equal(type, finding.PackagingType);
+        Assert.Equal(new[] { first.Id, second.Id }, finding.Candidates.Select(owner => owner.Id));
+        Assert.All(finding.Candidates, owner => Assert.Equal("Games", owner.NodePath));
+        Assert.Equal(LibraryHealthIssueReason.PackagingTypeMismatch,
+            Assert.Single(report.Issues, issue => issue.Location == mismatch).Reason);
+        Assert.Equal(LibraryHealthIssueReason.PackagingTypeMismatch,
+            Assert.Single(report.Issues, issue => issue.Location == reverseMismatch).Reason);
+        Assert.Equal(LibraryHealthIssueReason.OrphanedAssetFile,
+            Assert.Single(report.Issues, issue => issue.Location == orphan).Reason);
+        Assert.Equal(2, report.Issues.Count(issue => issue.Location == missing));
+        Assert.DoesNotContain(report.Issues, issue => issue.Location == shared || issue.Location.EndsWith(".tmp"));
+        Assert.Equal(savedIds, category.Items.SelectMany(item => item.Assets.Select(asset => asset.Id)));
+        Assert.Equal("same bytes", File.ReadAllText(shared));
+        Assert.False(File.Exists(missing));
+
+        report = await service.ScanAsync([category], filterProtected: true);
+        finding = Assert.Single(report.Issues, issue => issue.Location == ambiguous);
+        Assert.True(finding.HasProtectedCandidates);
+        Assert.Equal(first.Id, Assert.Single(finding.Candidates).Id);
+
+        first.Assets.Add(new MediaAsset { Type = type, RelativePath = Path.GetRelativePath(temp.RootPath, ambiguous) });
+        report = await service.ScanAsync([category]);
+        Assert.DoesNotContain(report.Issues, issue => issue.Location == ambiguous);
+    }
+
     [Fact]
     public async Task ScanAsync_ReportsMissingAndOrphanedAssetsWithoutChangingLibrary()
     {

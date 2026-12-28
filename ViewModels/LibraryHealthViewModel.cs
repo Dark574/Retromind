@@ -15,7 +15,7 @@ using Retromind.Services.Stores.Gog;
 
 namespace Retromind.ViewModels;
 
-public sealed record LibraryHealthFilterOption(LibraryHealthIssueKind? Kind, string Label);
+public sealed record LibraryHealthFilterOption(LibraryHealthIssueKind? Kind, string Label, LibraryHealthIssueReason? Reason = null);
 
 public sealed record LibraryHealthIssueRow(
     LibraryHealthIssue Issue,
@@ -23,9 +23,11 @@ public sealed record LibraryHealthIssueRow(
     string OwnerText,
     string NodePathText,
     string LocationText,
-    string SizeText)
+    string SizeText,
+    string CandidateText = "")
 {
-    public string FullText => string.Join("\n", TypeText, OwnerText, LocationText);
+    public string FullText => string.Join("\n", new[] { TypeText, OwnerText, NodePathText, LocationText, CandidateText }
+        .Where(text => !string.IsNullOrEmpty(text)));
 }
 
 public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
@@ -34,6 +36,7 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
     private readonly IReadOnlyList<MediaNode> _rootNodes;
     private readonly Func<DownloadSettings?>? _getDownloadSettings;
     private readonly Action? _openArchive;
+    private readonly Func<bool>? _filterProtected;
     private readonly List<LibraryHealthIssueRow> _allRows = new();
     private CancellationTokenSource? _scanCts;
     private LibraryHealthReport? _report;
@@ -139,12 +142,14 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         LibraryHealthService service,
         IEnumerable<MediaNode> rootNodes,
         Func<DownloadSettings?>? getDownloadSettings = null,
-        Action? openArchive = null)
+        Action? openArchive = null,
+        Func<bool>? filterProtected = null)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _rootNodes = rootNodes?.ToArray() ?? throw new ArgumentNullException(nameof(rootNodes));
         _getDownloadSettings = getDownloadSettings;
         _openArchive = openArchive;
+        _filterProtected = filterProtected;
         FilterOptions =
         [
             new(null, T("LibraryHealth.Filter.All", "All findings")),
@@ -152,6 +157,8 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
             new(LibraryHealthIssueKind.OrphanedAsset, T("LibraryHealth.Filter.OrphanedAssets", "Orphaned media")),
             new(LibraryHealthIssueKind.MissingLaunchFile, T("LibraryHealth.Filter.MissingLaunchFiles", "Missing launch files")),
             new(LibraryHealthIssueKind.InconsistentEntry, T("LibraryHealth.Filter.InconsistentEntries", "Inconsistent entries")),
+            new(LibraryHealthIssueKind.InconsistentEntry, T("LibraryHealth.Filter.AmbiguousPackaging", "Ambiguous packaging images"),
+                LibraryHealthIssueReason.AmbiguousPackagingImage),
             new(LibraryHealthIssueKind.GogArchive, GogArchiveStrings.LocalCheck)
         ];
         _selectedFilter = FilterOptions[0];
@@ -200,7 +207,8 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
 
         try
         {
-            _report = await _service.ScanAsync(_rootNodes, _scanCts.Token, _getDownloadSettings?.Invoke());
+            _report = await _service.ScanAsync(_rootNodes, _scanCts.Token, _getDownloadSettings?.Invoke(),
+                _filterProtected?.Invoke() == true);
             BuildRows(_report);
             HasReport = true;
             StatusText = string.Format(
@@ -233,11 +241,12 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         _allRows.Clear();
         _allRows.AddRange((report?.Issues ?? []).Select(issue => new LibraryHealthIssueRow(
             issue,
-            issue.ArchiveFinding is { } finding ? GogArchiveStrings.LocalFinding(finding) : GetIssueText(issue.Reason),
+            DescribeIssue(issue),
             string.IsNullOrWhiteSpace(issue.Owner) ? "–" : issue.Owner,
             string.IsNullOrWhiteSpace(issue.NodePath) ? "–" : issue.NodePath,
             string.IsNullOrWhiteSpace(issue.Location) ? "–" : issue.Location,
-            issue.SizeBytes.HasValue ? FormatSize(issue.SizeBytes.Value) : "–")));
+            issue.SizeBytes.HasValue ? FormatSize(issue.SizeBytes.Value) : "–",
+            DescribeCandidates(issue))));
 
         ApplyFilter();
         OnPropertyChanged(nameof(MissingAssetCount));
@@ -254,7 +263,8 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
     private void ApplyFilter()
     {
         var rows = SelectedFilter.Kind.HasValue
-            ? _allRows.Where(row => row.Issue.Kind == SelectedFilter.Kind.Value)
+            ? _allRows.Where(row => row.Issue.Kind == SelectedFilter.Kind.Value &&
+                (SelectedFilter.Reason == null || row.Issue.Reason == SelectedFilter.Reason))
             : _allRows;
         SelectedIssue = null;
         VisibleIssues = rows.ToArray();
@@ -276,6 +286,14 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         builder.AppendLine();
         foreach (var row in _allRows)
         {
+            if (row.Issue.PackagingType.HasValue)
+            {
+                builder.AppendLine(row.FullText);
+                if (row.Issue.SizeBytes.HasValue)
+                    builder.AppendLine(row.SizeText);
+                builder.AppendLine();
+                continue;
+            }
             builder.Append(row.TypeText).Append(" | ")
                 .Append(row.NodePathText).Append(" | ")
                 .Append(row.OwnerText).Append(" | ")
@@ -304,8 +322,36 @@ public sealed partial class LibraryHealthViewModel : ViewModelBase, IDisposable
         LibraryHealthIssueReason.MissingItemId => T("LibraryHealth.Reason.MissingItemId", "Item ID is missing"),
         LibraryHealthIssueReason.DuplicateItemId => T("LibraryHealth.Reason.DuplicateItemId", "Item ID is duplicated"),
         LibraryHealthIssueReason.AssetFolderUnreadable => T("LibraryHealth.Reason.AssetFolderUnreadable", "Media folder could not be scanned safely"),
+        LibraryHealthIssueReason.AmbiguousPackagingImage => T("LibraryHealth.Reason.AmbiguousPackagingImage", "Filename matches multiple items"),
+        LibraryHealthIssueReason.PackagingTypeMismatch => T("LibraryHealth.Reason.PackagingTypeMismatch", "Folder and filename specify different image types"),
         _ => reason.ToString()
     };
+
+    private string DescribeIssue(LibraryHealthIssue issue)
+    {
+        if (issue.ArchiveFinding is { } archive)
+            return GogArchiveStrings.LocalFinding(archive);
+        var reason = GetIssueText(issue.Reason);
+        if (issue.PackagingType is not { } packaging)
+            return reason;
+        var folderLabel = ShelfStrings.ArtworkName(issue.FolderType ?? packaging);
+        return issue.FilenameType is { } named
+            ? string.Format(CultureInfo.CurrentCulture, T("LibraryHealth.PackagingMismatchFormat", "{0} · Folder {1} · Filename {2}"),
+                reason, folderLabel, ShelfStrings.ArtworkName(named))
+            : reason + " · " + folderLabel;
+    }
+
+    private string DescribeCandidates(LibraryHealthIssue issue)
+    {
+        if (issue.Candidates.Count == 0 && !issue.HasProtectedCandidates)
+            return string.Empty;
+        var candidates = new StringBuilder(T("LibraryHealth.PackagingCandidates", "Possible items"));
+        foreach (var owner in issue.Candidates)
+            candidates.AppendLine().Append(owner.Title).Append(" · ").Append(owner.NodePath).Append(" · ").Append(owner.Id);
+        if (issue.HasProtectedCandidates)
+            candidates.AppendLine().Append(T("LibraryHealth.ProtectedPackagingCandidates", "Protected items are hidden."));
+        return candidates.ToString();
+    }
 
     private static string FormatSize(long bytes)
     {

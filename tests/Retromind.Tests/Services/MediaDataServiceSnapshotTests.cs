@@ -84,6 +84,7 @@ public sealed class MediaDataServiceSnapshotTests
             nameof(MediaItem.Id),
             nameof(MediaItem.Title),
             nameof(MediaItem.ShelfPackaging),
+            nameof(MediaItem.DismissedPackagingPaths),
             nameof(MediaItem.Files),
             nameof(MediaItem.MediaType),
             nameof(MediaItem.Description),
@@ -187,6 +188,7 @@ public sealed class MediaDataServiceSnapshotTests
             Id = "item-id",
             Title = "Item title",
             ShelfPackaging = new("jewel", "#8ba6db", .15),
+            DismissedPackagingPaths = ["Library/Games/Box3D/retired.png"],
             Files =
             [
                 new MediaFileRef
@@ -391,6 +393,7 @@ public sealed class MediaDataServiceSnapshotTests
         item.GogDlcInstallations[0].Incomplete = false;
         item.GogDlcInstallations[0].LocalInstallPathHash = new string('C', 64);
         item.Assets[0].RelativePath = "changed/item-asset.png";
+        item.DismissedPackagingPaths![0] = "changed/dismissed.png";
     }
 
     private static void AssertJsonEqual(string expected, string actual)

@@ -11,6 +11,49 @@ namespace Retromind.Tests.ViewModels;
 public sealed class EditMediaViewModelAssetTests
 {
     [Theory]
+    [InlineData(AssetType.Box3D)]
+    [InlineData(AssetType.CoverSpine)]
+    [InlineData(AssetType.CoverBack)]
+    public async Task RemovingEveryOwnerStillKeepsAnExplicitlyDismissedPackagingPathOutOfTheScan(AssetType type)
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var path = $"Library/Games/{type}/Game__12345678_{type}_01.png";
+        temp.CreateFile(path, "old assignment");
+        var item = new MediaItem("Game") { Id = "12345678-owner" };
+        item.Assets.Add(new MediaAsset { Type = type, RelativePath = path });
+        var parent = new MediaNode("Games") { Items = [item] };
+        var roots = new ObservableCollection<MediaNode> { parent };
+        var data = new MediaDataService();
+        var tracker = new LibraryChangeTracker(data, (_, _) => { });
+        try
+        {
+            await UiThreadHelper.InvokeAsync(async () =>
+            {
+                tracker.Initialize(roots);
+                using var editor = CreateViewModel(item, parent: parent, roots: roots);
+                editor.PersistArtworkEdit = edit => tracker.CommitShelfEditAsync(() =>
+                    new(new Dictionary<MediaItem, ShelfPackaging?>(), Artwork: edit));
+                editor.RemovePackagingImageCommand.Execute(Assert.Single(editor.Assets));
+                await editor.SaveAndCloseCommand.ExecuteAsync(null);
+                Assert.True(editor.ArtworkEditPersisted);
+            });
+        }
+        finally { await UiThreadHelper.InvokeAsync(tracker.StopTracking); }
+
+        var loaded = await data.LoadAsync();
+        var saved = Assert.Single(loaded.Single().Items);
+        Assert.Equal(path, Assert.Single(saved.DismissedPackagingPaths!));
+        Assert.Equal("old assignment", File.ReadAllText(temp.GetPath(path)));
+        var scanner = new FileManagementService(AppPaths.LibraryRoot, new RecordingErrorService());
+        Assert.Empty(scanner.ScanItemAssets(saved, ["Games"]));
+        var newPath = $"Library/Games/{type}/Game__12345678_{type}_02.png";
+        temp.CreateFile(newPath);
+        Assert.Equal(newPath, Assert.Single(scanner.ScanItemAssets(saved, ["Games"])).RelativePath);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PackagingArtworkAndModelShareTheSameLibraryWrite(bool failWrite)

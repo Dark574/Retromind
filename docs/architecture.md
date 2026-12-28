@@ -106,9 +106,12 @@ and the RetroAchievements and Steam Web API keys) are stored through `ISecretSto
 - Desktop startup rescans each node through the shared asset scanner using captured item prefixes and folder names.
   The worker enumerates files once per node. Background-priority dispatcher callbacks apply up to 500 items
   at a time after checking cancellation, library version, node membership and current item and asset state.
-  Original 3D box images, spines and back covers are managed by the media editor. The existing
-  scanner keeps these stored references and leaves discovery of unassigned packaging files to the
-  separate reconciliation workflow.
+  Original 3D box images, spines and back covers use additive reconciliation. One snapshot contains
+  the library-wide references and all candidate prefixes, including new items in the target category.
+  Scanning resolves category folders and validates the managed file type, portable path and exact
+  prefix on a worker. It keeps existing assignments and skips files with more than one candidate.
+  Explicit editor removals retain the dismissed relative paths with the saved item, including when a
+  second item or a failed cleanup leaves the original file in place.
 - complete library-save pipelines are serialized so snapshot serialization cannot reorder writes
 - bound collections are snapshotted on the UI thread and serialized in the background
 - dirty state is cleared only after a successful write; save failures remain dirty and are surfaced to the user
@@ -1394,6 +1397,9 @@ separate statistics database or persisted aggregate state.
 `LibraryHealthService` performs a read-only, cancelable comparison of the loaded library tree with
 the filesystem. It reports missing or invalid asset references, missing launch files, duplicate identities or
 asset references, and unreferenced files in the immediate managed asset folders of existing nodes.
+The packaging matcher is shared with reconciliation. Ambiguous filenames and conflicting file types have
+their own findings. For a locked library, protected candidates still participate in matching while their
+identities and protected-only references are omitted from the report.
 
 The orphan scan deliberately does not recurse indiscriminately through `Library/`: game installations, Wine/Proton
 prefixes, GOG staging data, themes, caches, and backups are outside its scope. Shared asset paths remain live as long

@@ -752,6 +752,9 @@ public static class AppPaths
     /// Returns false when the path escapes DataRoot (e.g. via "..") or is otherwise invalid.
     /// </summary>
     public static bool TryResolveDataPathInsideRoot(string? path, out string fullPath)
+        => TryResolveDataPathInsideRoot(path, DataRoot, out fullPath);
+
+    internal static bool TryResolveDataPathInsideRoot(string? path, string dataRoot, out string fullPath)
     {
         fullPath = string.Empty;
         if (string.IsNullOrWhiteSpace(path))
@@ -761,9 +764,9 @@ public static class AppPaths
         {
             var candidate = Path.IsPathRooted(path)
                 ? Path.GetFullPath(path)
-                : Path.GetFullPath(Path.Combine(DataRoot, path));
+                : Path.GetFullPath(Path.Combine(dataRoot, path));
 
-            if (!IsPathInsideDataRoot(candidate))
+            if (!IsPathInsideDataRoot(candidate, dataRoot))
                 return false;
 
             fullPath = candidate;
@@ -782,14 +785,17 @@ public static class AppPaths
     /// link or other reparse point.
     /// </summary>
     public static bool TryResolveDataPathForMutation(string? path, out string fullPath)
+        => TryResolveDataPathWithoutLinks(path, DataRoot, out fullPath);
+
+    internal static bool TryResolveDataPathWithoutLinks(string? path, string dataRoot, out string fullPath)
     {
         fullPath = string.Empty;
-        if (!TryResolveDataPathInsideRoot(path, out var candidate))
+        if (!TryResolveDataPathInsideRoot(path, dataRoot, out var candidate))
             return false;
 
         try
         {
-            var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(DataRoot));
+            var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataRoot));
             var relativePath = Path.GetRelativePath(normalizedRoot, candidate);
             if (relativePath == ".")
             {
@@ -845,13 +851,16 @@ public static class AppPaths
     /// or located under DataRoot.
     /// </summary>
     public static bool IsPathInsideDataRoot(string candidatePath)
+        => IsPathInsideDataRoot(candidatePath, DataRoot);
+
+    private static bool IsPathInsideDataRoot(string candidatePath, string dataRoot)
     {
         if (string.IsNullOrWhiteSpace(candidatePath))
             return false;
 
         try
         {
-            var normalizedRoot = Path.GetFullPath(DataRoot);
+            var normalizedRoot = Path.GetFullPath(dataRoot);
             var normalizedCandidate = Path.GetFullPath(candidatePath);
 
             var rootWithSeparator = normalizedRoot.EndsWith(Path.DirectorySeparatorChar)

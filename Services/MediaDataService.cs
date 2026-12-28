@@ -466,6 +466,7 @@ public class MediaDataService
         var clone = new MediaItem
         {
             ShelfPackaging = item.ShelfPackaging,
+            DismissedPackagingPaths = item.DismissedPackagingPaths?.ToList(),
             Id = item.Id,
             Title = item.Title,
             Files = CloneFiles(item.Files),

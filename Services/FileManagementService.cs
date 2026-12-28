@@ -25,7 +25,7 @@ public partial class FileManagementService
     // Group 1: Prefix (e.g., "Super_Mario__A1B2C3D4")
     // Group 2: Type (e.g., "Wallpaper", "Manual")
     // Group 3: Number (e.g., "01")
-    private static readonly Regex AssetRegex = new Regex(
+    internal static readonly Regex AssetRegex = new Regex(
         @"^(.+)_(Wallpaper|Cover|Logo|Video|Marquee|Music|Banner|Bezel|ControlPanel|Manual|Screenshot|Box3D|CoverSpine|CoverBack)_(\d+)\..*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -264,14 +264,34 @@ public partial class FileManagementService
         List<string> nodePathStack,
         IProgress<FolderImportProgress>? progress = null,
         CancellationToken cancellationToken = default)
-        => ScanItemsAssets(items, BuildItemAssetPrefix, nodePathStack, progress, cancellationToken);
+        => ScanItemsAssets(items, BuildItemAssetPrefix, nodePathStack, progress, cancellationToken,
+            CreatePackagingScanScope([(nodePathStack, items.Select(BuildItemAssetPrefix))],
+                items.SelectMany(item => item.Assets.Select(asset => asset.RelativePath)), cancellationToken),
+            item => item.DismissedPackagingPaths);
+
+    internal PackagingAssetScanScope CreatePackagingScanScope(
+        IEnumerable<(List<string> Path, IEnumerable<string> Prefixes)> categories, IEnumerable<string> references,
+        CancellationToken token)
+    {
+        var folders = new List<(string Folder, string Prefix)>();
+        foreach (var (path, prefixes) in categories)
+        {
+            token.ThrowIfCancellationRequested();
+            var folder = Path.GetFullPath(ResolveNodeFolder(path));
+            folders.AddRange(prefixes.Select(prefix => (folder, prefix)));
+        }
+        return new(folders.ToLookup(entry => entry.Folder, FileSystemPathIdentity.Comparer),
+            PackagingAssetMatcher.ResolveReferences(AppPaths.DataRoot, references, token));
+    }
 
     internal List<(T Item, List<MediaAsset> Assets)> ScanItemsAssets<T>(
         IReadOnlyList<T> items,
         Func<T, string> getPrefix,
         List<string> nodePathStack,
         IProgress<FolderImportProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        PackagingAssetScanScope? packagingScope = null,
+        Func<T, IReadOnlyList<string>?>? getDismissedPaths = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var results = items
@@ -280,7 +300,7 @@ public partial class FileManagementService
         if (items.Count == 0)
             return results;
 
-        var nodeFolder = ResolveNodeFolder(nodePathStack);
+        var nodeFolder = Path.GetFullPath(ResolveNodeFolder(nodePathStack));
         if (!Directory.Exists(nodeFolder))
         {
             progress?.Report(new FolderImportProgress(FolderImportStage.MatchingAssets));
@@ -356,6 +376,48 @@ public partial class FileManagementService
                     });
                 }
 
+            }
+        }
+
+        if (packagingScope != null)
+        {
+            var dataRoot = AppPaths.DataRoot;
+            foreach (var type in PackagingAssetMatcher.Types)
+            {
+                var folder = Path.Combine(nodeFolder, type.ToString());
+                if (!AppPaths.TryResolveDataPathWithoutLinks(folder, dataRoot, out _) || !Directory.Exists(folder))
+                    continue;
+
+                var matches = new List<(PackagingAssetFile File, int Index, string RelativePath)>();
+                try
+                {
+                    foreach (var path in Directory.EnumerateFiles(folder))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        filesScanned++;
+                        if (PackagingAssetMatcher.ReadFile(path, type) is not { } file ||
+                            !packagingScope.CanAssign(nodeFolder, file) ||
+                            !itemIndexesByPrefix.TryGetValue(file.Prefix, out var indexes) || indexes.Count != 1 ||
+                            !PackagingAssetMatcher.IsSafeFile(path))
+                            continue;
+
+                        var index = indexes[0];
+                        var relative = Path.GetRelativePath(dataRoot, path);
+                        if (getDismissedPaths?.Invoke(items[index])?.Contains(relative, FileSystemPathIdentity.Comparer) != true)
+                            matches.Add((file, index, relative));
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A partially enumerated packaging folder cannot supply a reliable result.
+                    continue;
+                }
+                foreach (var match in matches.OrderBy(entry => entry.File.Number)
+                             .ThenBy(entry => entry.RelativePath, StringComparer.Ordinal))
+                {
+                    results[match.Index].Assets.Add(new MediaAsset { Type = type, RelativePath = match.RelativePath });
+                    matchingFileCount++;
+                }
             }
         }
 

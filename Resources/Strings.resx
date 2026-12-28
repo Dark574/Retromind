@@ -6479,4 +6479,10 @@ Remaining download size: {4}</value>
   <data name="Shelf.ArtworkRecovery" xml:space="preserve">
     <value>The library could not be restored after a write error. Retromind kept the original and prepared artwork files for recovery.</value>
   </data>
+    <data name="LibraryHealth.Filter.AmbiguousPackaging" xml:space="preserve"><value>Ambiguous packaging images</value></data>
+    <data name="LibraryHealth.Reason.AmbiguousPackagingImage" xml:space="preserve"><value>Filename matches multiple items</value></data>
+    <data name="LibraryHealth.Reason.PackagingTypeMismatch" xml:space="preserve"><value>Folder and filename specify different image types</value></data>
+    <data name="LibraryHealth.PackagingMismatchFormat" xml:space="preserve"><value>{0} · Folder {1} · Filename {2}</value></data>
+    <data name="LibraryHealth.PackagingCandidates" xml:space="preserve"><value>Possible items</value></data>
+    <data name="LibraryHealth.ProtectedPackagingCandidates" xml:space="preserve"><value>Protected items are hidden.</value></data>
 </root>

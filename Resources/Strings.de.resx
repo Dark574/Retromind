@@ -6481,4 +6481,10 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="Shelf.ArtworkRecovery" xml:space="preserve">
     <value>Die Bibliothek konnte nach einem Schreibfehler nicht wiederhergestellt werden. Retromind hat die Originaldateien und die vorbereiteten Bilddateien zur Wiederherstellung behalten.</value>
   </data>
+    <data name="LibraryHealth.Filter.AmbiguousPackaging" xml:space="preserve"><value>Mehrdeutige Verpackungsbilder</value></data>
+    <data name="LibraryHealth.Reason.AmbiguousPackagingImage" xml:space="preserve"><value>Dateiname passt zu mehreren Medien</value></data>
+    <data name="LibraryHealth.Reason.PackagingTypeMismatch" xml:space="preserve"><value>Ordner und Dateiname nennen unterschiedliche Bildtypen</value></data>
+    <data name="LibraryHealth.PackagingMismatchFormat" xml:space="preserve"><value>{0} · Ordner {1} · Dateiname {2}</value></data>
+    <data name="LibraryHealth.PackagingCandidates" xml:space="preserve"><value>Mögliche Medien</value></data>
+    <data name="LibraryHealth.ProtectedPackagingCandidates" xml:space="preserve"><value>Geschützte Medien sind ausgeblendet.</value></data>
 </root>

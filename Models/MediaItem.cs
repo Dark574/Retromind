@@ -134,6 +134,10 @@ public partial class MediaItem : ObservableObject
 
     private ObservableCollection<MediaAsset> _assets = new();
 
+    // Explicit editor removals must survive even if a managed file remains on disk.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? DismissedPackagingPaths { get; set; }
+
     public ObservableCollection<MediaAsset> Assets
     {
         get => _assets;
@@ -511,9 +515,7 @@ public partial class MediaItem : ObservableObject
     public void NotifyAssetPathsChanged()
     {
         OnPropertyChanged(nameof(PrimaryCoverPath));
-        OnPropertyChanged(nameof(PrimaryBox3DPath));
-        OnPropertyChanged(nameof(PrimaryCoverSpinePath));
-        OnPropertyChanged(nameof(PrimaryCoverBackPath));
+        NotifyPackagingPathsChanged();
         OnPropertyChanged(nameof(PrimaryWallpaperPath));
         OnPropertyChanged(nameof(PrimaryScreenshotPath));
         OnPropertyChanged(nameof(PrimaryLogoPath));
@@ -524,6 +526,13 @@ public partial class MediaItem : ObservableObject
         OnPropertyChanged(nameof(PrimaryControlPanelPath));
         OnPropertyChanged(nameof(ItemLogoPath));
         OnPropertyChanged(nameof(ManualAssets));
+    }
+
+    internal void NotifyPackagingPathsChanged()
+    {
+        OnPropertyChanged(nameof(PrimaryBox3DPath));
+        OnPropertyChanged(nameof(PrimaryCoverSpinePath));
+        OnPropertyChanged(nameof(PrimaryCoverBackPath));
     }
 
     private void NotifyPrimaryAssetPathChanged(AssetType type)

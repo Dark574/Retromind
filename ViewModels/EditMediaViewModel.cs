@@ -1346,7 +1346,16 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
             var packaging = ShelfEditor is { } editor
                 ? editor.BuildPatch().ApplyTo(_originalItem.ShelfPackaging)
                 : _originalItem.ShelfPackaging;
-            var edit = new MediaArtworkEdit(_originalItem, committedAssets, packaging, ApplyEditorMetadata);
+            var dismissed = new HashSet<string>(_originalItem.DismissedPackagingPaths ?? [], FileSystemPathIdentity.Comparer);
+            foreach (var asset in deletedAssets.Where(asset => AssetNameHelper.IsPackagingImage(asset.Type)))
+                if (AppPaths.TryResolveDataPathInsideRoot(asset.RelativePath, out var path))
+                    dismissed.Add(Path.GetRelativePath(AppPaths.DataRoot, path));
+            foreach (var asset in committedAssets.Where(asset => AssetNameHelper.IsPackagingImage(asset.Type)))
+                if (AppPaths.TryResolveDataPathInsideRoot(asset.RelativePath, out var path))
+                    dismissed.Remove(Path.GetRelativePath(AppPaths.DataRoot, path));
+
+            var edit = new MediaArtworkEdit(_originalItem, committedAssets, packaging, ApplyEditorMetadata,
+                dismissed.Count == 0 ? null : dismissed.Order(StringComparer.Ordinal).ToList());
 
             if (PersistArtworkEdit is { } persist)
             {

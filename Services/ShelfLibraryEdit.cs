@@ -14,7 +14,7 @@ internal sealed class ArtworkLibraryRecoveryException(Exception writeFailure, Ex
 internal sealed record ShelfCategoryEdit(MediaNode Node, ShelfPackaging? Packaging, ShelfBoardPreference? Board, bool? PreferOriginal);
 
 internal sealed record MediaArtworkEdit(MediaItem Item, IReadOnlyList<MediaAsset> Assets, ShelfPackaging? Packaging,
-    Action<MediaItem> ApplyMetadata)
+    Action<MediaItem> ApplyMetadata, List<string>? DismissedPackagingPaths = null)
 {
     internal void Apply(MediaItem target)
     {
@@ -22,6 +22,7 @@ internal sealed record MediaArtworkEdit(MediaItem Item, IReadOnlyList<MediaAsset
             asset.RelativePath == target.GetActiveAssetPath(asset.Type)).Select(asset => asset.Id).ToHashSet();
         ApplyMetadata(target);
         target.ShelfPackaging = Packaging;
+        target.DismissedPackagingPaths = DismissedPackagingPaths?.ToList();
         target.Assets = new ObservableCollection<MediaAsset>(Assets.Select(asset => new MediaAsset
         {
             Id = asset.Id, Type = asset.Type, RelativePath = asset.RelativePath
