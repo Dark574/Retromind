@@ -213,7 +213,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     private static async Task<(AppSettings Settings, DownloadJob Job, string InstalledRevision)> SeedAsync(
         TemporaryDirectory temp, HttpClient http, string scenario, bool repair, bool archive,
         string gameId = GameId, string gameTitle = GameTitle, List<GogDlcInstallationState>? dlcs = null,
-        bool allowCleanupAtEnqueue = false)
+        bool allowCleanupAtEnqueue = false, MediaItem? additionalItem = null)
     {
         var settings = new AppSettings
         {
@@ -245,7 +245,10 @@ public sealed partial class DesktopGogQueuedInstallationTests
             GogInstallDirectorySafety.WriteMarker(path, item);
         }
         var library = new MediaDataService();
-        await library.SaveJsonAsync(library.Serialize([new MediaNode("GOG") { Items = [item] }]));
+        var node = new MediaNode("GOG") { Items = [item] };
+        if (additionalItem != null)
+            node.Items.Add(additionalItem);
+        await library.SaveJsonAsync(library.Serialize([node]));
 
         using var provider = await CreateServicesAsync(temp, settings, http, new RecordingErrorService());
         var installer = provider.GetRequiredService<GogInstallService>();
@@ -323,7 +326,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
     }
 
     private sealed class DesktopSession(TemporaryDirectory temp, ServiceProvider provider, LibraryChangeTracker tracker,
-        MediaItem item, RecordingErrorService errors) : IAsyncDisposable
+        ObservableCollection<MediaNode> roots, MediaItem item, RecordingErrorService errors) : IAsyncDisposable
     {
         private DesktopDownloadWorkflow _downloads = null!;
         private DesktopGogWorkflow _gog = null!;
@@ -332,6 +335,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             () => Task.FromResult("{}"), errors, _ => Task.FromResult(false));
         private readonly DownloadManagerService _manager = provider.GetRequiredService<DownloadManagerService>();
         internal LibraryChangeTracker Tracker => tracker;
+        internal ObservableCollection<MediaNode> Roots => roots;
         internal MediaItem Item => item;
         internal RecordingErrorService Errors => errors;
         internal int Publications { get; private set; }
@@ -360,7 +364,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         internal static async Task<DesktopSession> StartAsync(TemporaryDirectory temp, AppSettings settings, HttpClient http,
             bool accept, bool failAfterSave = false, Action<int>? beforeLibrarySave = null,
             Action<int>? libraryPublished = null, Action<DownloadQueueCheckpoint>? queueCheckpoint = null,
-            TimeProvider? clock = null, bool authenticated = true, bool clean = false)
+            TimeProvider? clock = null, bool authenticated = true, bool clean = false, string? itemId = null,
+            Action<ObservableCollection<MediaNode>>? observePublication = null)
         {
             var errors = new RecordingErrorService();
             var provider = await CreateServicesAsync(temp, settings, http, errors, clock, queueCheckpoint, authenticated);
@@ -368,13 +373,15 @@ public sealed partial class DesktopGogQueuedInstallationTests
             var roots = await library.LoadAsync();
             var root = Assert.Single(roots);
             var tracker = new LibraryChangeTracker(library, (_, _) => { });
-            var desktop = new DesktopSession(temp, provider, tracker, Assert.Single(root.Items), errors);
-            await UiThreadHelper.InvokeAsync(() => desktop.Start(settings, roots, accept, failAfterSave, beforeLibrarySave, libraryPublished, clean));
+            var item = itemId == null ? Assert.Single(root.Items) : Assert.Single(root.Items, item => item.Id == itemId);
+            var desktop = new DesktopSession(temp, provider, tracker, roots, item, errors);
+            await UiThreadHelper.InvokeAsync(() => desktop.Start(settings, accept, failAfterSave, beforeLibrarySave,
+                libraryPublished, clean, observePublication));
             return desktop;
         }
 
-        private void Start(AppSettings settings, ObservableCollection<MediaNode> roots, bool accept, bool failAfterSave,
-            Action<int>? beforeLibrarySave, Action<int>? libraryPublished, bool clean)
+        private void Start(AppSettings settings, bool accept, bool failAfterSave, Action<int>? beforeLibrarySave,
+            Action<int>? libraryPublished, bool clean, Action<ObservableCollection<MediaNode>>? observePublication)
         {
             _windows = new ManagedTestWindows(window =>
             {
@@ -446,11 +453,12 @@ public sealed partial class DesktopGogQueuedInstallationTests
             _gog = gog;
             tracker.Initialize(roots);
             tracker.SuspendSaveRetry();
-            tracker.LibraryPublished += (_, _) =>
+            tracker.LibraryPublished += (_, snapshot) =>
             {
                 Publications++;
                 PersistenceEvents.Add("published");
                 libraryPublished?.Invoke(Publications);
+                observePublication?.Invoke(snapshot);
             };
             tracker.LibraryPublished += _downloads.OnLibraryPublished;
             tracker.SaveFailed += _ =>
