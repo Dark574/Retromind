@@ -55,6 +55,10 @@ public sealed class HelpGuidesViewModel : ViewModelBase
                 Each category has its own presentation settings. See Assign BigMode themes for the steps.
                 """)),
         new(
+            T("Help.Workflow.Shelf.Title", "Use the 3D shelf and magnifier"),
+            T("Help.Workflow.Shelf.Description", "Browse covers in 3D, choose packaging and add artwork."),
+            T("Help.Workflow.Shelf.Details", "")),
+        new(
             T("Help.Workflow.Search.Title", "Search the library and save filters"),
             T("Help.Workflow.Search.Description", "Find media in the current category or across several parts of your library."),
             T(

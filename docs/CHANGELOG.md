@@ -12,6 +12,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Fixed
+- The shelf magnifier opens smoothly from the selected cover, with the background dimming in step with it.
 - Read fitted titles and local game logos on generated spines. Original spine artwork fills the surrounding strips with colors sampled from its edges.
 - Open the magnifier from the 3D shelf in the view you see there, and switch between the 3D cover and the rotatable box using two dedicated controls.
 - See the effective packaging defaults in game-system settings, including the shell color, and open the format list even when the editor needs a scrollbar.
@@ -24,6 +25,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Store managed itch.io packages directly under the provider folder. A separate tool previews and moves older packages with a rollback journal.
 
 ### Added
+- The desktop help explains the 3D shelf, magnifier, packaging and shelf textures.
 - Select 3D covers, spines and back covers from supported scrapers, and pick individual images before importing. IGDB now supplies game logos to the existing logo import option.
 - Retromind picks up unassigned packaging images whose filenames match a single item. The library check lists ambiguous matches and mismatched image folders so you can resolve them in the media editor.
 - Add original 3D box images, spines and back covers from the media editor. The shelf can show the original box art, and the magnifier lets you switch between the original and the rotatable model.

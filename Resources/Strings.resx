@@ -76,6 +76,13 @@ Back up the data folder separately to protect games, media, themes, prefixes and
 4. Apply default emulator to existing items switches eligible native entries with no custom launch configuration to the inherited emulator. You can include child categories.
 
 Each category has its own presentation settings. See Assign BigMode themes for the steps.</value></data>
+    <data name="Help.Workflow.Shelf.Title" xml:space="preserve"><value>Use the 3D shelf and magnifier</value></data>
+    <data name="Help.Workflow.Shelf.Description" xml:space="preserve"><value>Browse covers in 3D, choose packaging and add artwork.</value></data>
+    <data name="Help.Workflow.Shelf.Details" xml:space="preserve"><value>1. Select a category and switch to the 3D shelf above the grid. The category remembers its view. Select an item and open the magnifier with its icon or Space. Use the mouse wheel or Plus and Minus to zoom. Press Esc to return to the shelf.
+2. A 3D cover is a finished package image with its own perspective. When one is available, choose 3D cover or Rotatable box in the magnifier. Drag the rotatable box or use the arrow keys to turn it. Choose Flip to see its back.
+3. In Settings → General → Appearance → 3D shelf → Configure game systems, choose packaging, format, plastic color and thickness by system. Override individual properties in the category or media settings. An item inherits each property from the closest applicable category or its game-system default. The preview shows the effective combination.
+4. In Settings → General → Appearance → 3D shelf, choose the default shelf board and use Manage textures to import an image. In the category settings, inherit the board or choose a separate one.
+5. In the media editor, open Packaging → Packaging images to add a 3D cover, a spine or a back cover. The 3D cover can replace the shelf model. The spine and back cover supply those faces of the rotatable box.</value></data>
     <data name="Help.Workflow.Search.Title" xml:space="preserve"><value>Search the library and save filters</value></data>
     <data name="Help.Workflow.Search.Description" xml:space="preserve"><value>Find media in the current category or across several parts of your library.</value></data>
     <data name="Help.Workflow.Search.Details" xml:space="preserve"><value>1. Select a category on the left and type a title or part of it in the search box. To search several categories, open the magnifying glass next to Library. In Global search, use Select nodes... to choose the categories to include.

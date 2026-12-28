@@ -655,7 +655,8 @@ public sealed class ShelfBoxView : Control
         var original = ImageFor(Surface.Side);
         var logo = ImageFor(Surface.SpineLogo);
         if (original == null && logo == null && ShelfDrawing.AssemblyTitleVisible(face.Projection))
-            _spineTitle ??= ShelfDrawing.SpineTitle(_item!.Title, _package);
+            _spineTitle ??= _shelfGrid?.SpineTitleFor(_item!.Title, _package) ??
+                ShelfDrawing.SpineTitle(_item!.Title, _package);
         ShelfDrawing.DrawFace(dc, face, _package, _color, original, frontTitle, frontAspect, progress,
             logo, _spineLogoSource, _spineTitle, _spineEdges);
     }

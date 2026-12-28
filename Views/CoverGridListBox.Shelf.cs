@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using Avalonia;
 using Avalonia.Animation.Easings;
@@ -23,6 +24,7 @@ public partial class CoverGridListBox
     private readonly List<(TileRowContainer Row, ICoverGridRow Item)> _shelfRows = [];
     private readonly List<(ShelfBoxView View, MediaItem Item)> _shelfBoxes = [];
     private readonly List<ShelfBoxView> _movingShelfBoxes = [];
+    private OrderedDictionary<(string Title, ShelfMaterial Material, float Aspect, string Culture), ShelfSpineTitle>? _spineTitles;
     private bool _shelfActive;
     private bool _shelfFramePending;
     private double _shelfProgress;
@@ -53,7 +55,23 @@ public partial class CoverGridListBox
     {
         CancelShelfMotion();
         ReleaseBoardTexture();
+        _spineTitles = null;
         base.OnDetachedFromVisualTree(e);
+    }
+
+    internal ShelfSpineTitle SpineTitleFor(string title, ShelfPackageModel package)
+    {
+        const int capacity = 192;
+        var key = (title, package.Material, package.Size.Z / package.Size.Y, CultureInfo.CurrentUICulture.Name);
+        var titles = _spineTitles ??= new();
+        if (titles.TryGetValue(key, out var existing))
+            return existing;
+
+        var layout = ShelfDrawing.SpineTitle(title, package);
+        if (titles.Count == capacity)
+            titles.RemoveAt(0);
+        titles.Add(key, layout);
+        return layout;
     }
 
     private void ChangeShelfMode()

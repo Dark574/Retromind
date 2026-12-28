@@ -12,7 +12,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.Threading;
 using Retromind.Extensions;
 using Retromind.Models;
 using Retromind.Resources;
@@ -36,9 +35,11 @@ internal sealed class ShelfInspectorOverlay : Border
     private readonly TranslateTransform _translation = new();
     private readonly ScaleTransform _scale = new();
     private readonly Point? _origin;
+    private readonly SceneMotionMode _openingMode;
     private IPointer? _pointer;
     private Point _lastPosition;
     private bool _closing;
+    private bool _waitingForLayout;
 
     internal ShelfInspectorOverlay(TopLevel owner, OverlayLayer layer, MediaItem item, Point? origin, SceneMotionMode mode, Action closed,
         DesktopShelfPreferences? shelfPreferences = null, string? originalPath = null)
@@ -51,6 +52,11 @@ internal sealed class ShelfInspectorOverlay : Border
         layer.SizeChanged += OnLayerSizeChanged;
         ClipToBounds = true;
         _origin = origin;
+        _openingMode = mode;
+        _waitingForLayout = mode != SceneMotionMode.Off;
+        // The panel and the scrim can be composed before Loaded is dispatched.
+        if (_waitingForLayout)
+            Opacity = 0;
         SceneMotion.SetMode(this, mode);
         Background = new SolidColorBrush(Color.FromArgb(200, 13, 15, 20));
         HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -104,21 +110,29 @@ internal sealed class ShelfInspectorOverlay : Border
         };
         _panel.SetValue(TextBlock.ForegroundProperty, dark ? Brushes.WhiteSmoke : Brushes.Black);
         Child = _panel;
+        if (_waitingForLayout)
+            LayoutUpdated += StartOpening;
         Loaded += (_, _) =>
         {
-            _box.Focus();
-            if (mode == SceneMotionMode.Off) return;
-            Opacity = .15;
-            ApplyOrigin(mode == SceneMotionMode.Full);
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (_closing || !_layer.Children.Contains(this)) return;
-                ChangeVisuals(mode == SceneMotionMode.Full ? 280 : 100);
-                Opacity = 1;
-                _translation.X = _translation.Y = 0;
-                _scale.ScaleX = _scale.ScaleY = 1;
-            }, DispatcherPriority.Render);
+            if (!_closing && _layer.Children.Contains(this))
+                _box.Focus();
         };
+    }
+
+    private void StartOpening(object? sender, EventArgs e)
+    {
+        if (_closing || !_waitingForLayout || !_layer.Children.Contains(this) ||
+            Bounds.Width <= 0 || Bounds.Height <= 0 || _panel.Bounds.Width <= 0 || _panel.Bounds.Height <= 0)
+            return;
+
+        _waitingForLayout = false;
+        LayoutUpdated -= StartOpening;
+        var spatial = _openingMode == SceneMotionMode.Full;
+        ApplyOrigin(spatial);
+        ChangeVisuals(spatial ? 280 : 100);
+        Opacity = 1;
+        _translation.X = _translation.Y = 0;
+        _scale.ScaleX = _scale.ScaleY = 1;
     }
 
     internal void RefreshShelfAppearance(SceneMotionMode mode)
@@ -176,13 +190,14 @@ internal sealed class ShelfInspectorOverlay : Border
         _closing = true;
         ReleasePointer();
         var mode = SceneMotion.GetMode(this);
-        if (immediately || mode == SceneMotionMode.Off) Remove();
+        if (immediately || _waitingForLayout || mode == SceneMotionMode.Off) Remove();
         else _ = FinishCloseAsync(mode);
     }
 
     private async Task FinishCloseAsync(SceneMotionMode mode)
     {
         var duration = mode == SceneMotionMode.Full ? 240 : 100;
+        FreezeVisuals();
         ChangeVisuals(duration);
         ApplyOrigin(mode == SceneMotionMode.Full);
         Opacity = 0;
@@ -193,6 +208,7 @@ internal sealed class ShelfInspectorOverlay : Border
     private void Remove()
     {
         if (!_layer.Children.Remove(this)) return;
+        LayoutUpdated -= StartOpening;
         _layer.SizeChanged -= OnLayerSizeChanged;
         if (OpenWindows.TryGetValue(_owner, out var current) && ReferenceEquals(current, this))
             OpenWindows.Remove(_owner);
@@ -216,6 +232,19 @@ internal sealed class ShelfInspectorOverlay : Border
         _translation.X = from.X - Bounds.Width / 2;
         _translation.Y = from.Y - Bounds.Height / 2;
         _scale.ScaleX = _scale.ScaleY = .28;
+    }
+
+    private void FreezeVisuals()
+    {
+        var opacity = Opacity;
+        var (x, y) = (_translation.X, _translation.Y);
+        var (scaleX, scaleY) = (_scale.ScaleX, _scale.ScaleY);
+        Transitions = null;
+        _translation.Transitions = null;
+        _scale.Transitions = null;
+        Opacity = opacity;
+        (_translation.X, _translation.Y) = (x, y);
+        (_scale.ScaleX, _scale.ScaleY) = (scaleX, scaleY);
     }
 
     private void ChangeVisuals(int duration)
