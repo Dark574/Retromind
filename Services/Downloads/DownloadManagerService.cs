@@ -32,6 +32,7 @@ public sealed partial class DownloadManagerService
     private readonly HashSet<string> _automaticUpdateExclusions = new(StringComparer.Ordinal);
     private readonly HashSet<GameplaySession> _gameplaySessions = [];
     private readonly HashSet<Guid> _gogArchiveRetries = [];
+    private readonly GogStagingConfirmationAccess _gogStagingConfirmation = new();
     private bool _exclusiveInstallAccess;
     private List<DownloadJob> _jobs = [];
     private ImmutableHashSet<(string ItemId, string? StoreGameId)> _pendingGogInstallations =
@@ -323,14 +324,49 @@ public sealed partial class DownloadManagerService
     }
 
     internal async Task<bool> RetryDirectGogArchiveAsync(GogQueuedStagingRelease pending,
-        Func<GogQueuedStagingRelease, DownloadSettings, Func<bool>, Task<GogQueuedStagingArchive>> publish)
+        Func<GogQueuedStagingRelease, DownloadSettings, Func<bool>, Task<GogQueuedStagingArchive>> publish,
+        CancellationToken ct = default)
     {
         if (pending.Direct is not { Published: true } direct || pending.AwaitingArchive == null)
             return false;
+
+        Task<GogQueuedStagingRelease?>? backgroundConfirmation;
+        lock (_gate) backgroundConfirmation = _gogStagingConfirmation.TryBeginRetry();
+        if (backgroundConfirmation == null)
+            throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy);
+
+        // Let any selected receipt check release its archive lease before doing archive work.
+        // The worker stays free to run other tasks until this retry releases its reservation.
+        try
+        {
+            if (await backgroundConfirmation.WaitAsync(ct).ConfigureAwait(false) == pending)
+                return true;
+            return await RetryDirectGogArchiveCoreAsync(pending, direct, publish, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _gogStagingConfirmation.EndRetry();
+                WakeWorker();
+            }
+        }
+    }
+
+    private async Task<bool> RetryDirectGogArchiveCoreAsync(GogQueuedStagingRelease pending, GogDirectStagingSource direct,
+        Func<GogQueuedStagingRelease, DownloadSettings, Func<bool>, Task<GogQueuedStagingArchive>> publish,
+        CancellationToken ct)
+    {
         DownloadSettings initial;
-        lock (_gate) initial = _settings;
-        if (await Task.Run(() => TryReconcilePublishedGogArchive(pending, initial)).ConfigureAwait(false))
+        lock (_gate)
+        {
+            if (!_loaded || _stopping || _persistenceFailed)
+                return false;
+            initial = _settings;
+        }
+        if (await Task.Run(() => TryReconcilePublishedGogArchive(pending, initial), ct).ConfigureAwait(false))
             return true;
+        ct.ThrowIfCancellationRequested();
         using var access = TryBeginExclusiveInstallAccess(direct.ItemId);
         if (access == null)
             throw new GogArchivePublicationDeferred(DownloadReason.ArchiveBusy);
@@ -344,8 +380,8 @@ public sealed partial class DownloadManagerService
             if (!Current())
                 return false;
             var target = GogArchiveTarget.Capture(settings);
-            if (pending.AwaitingArchive != target && !pending.AwaitingArchive.IsConfirmed && target.IsConfirmed &&
-                (pending.AwaitingArchive.Directory == null || pending.AwaitingArchive.Directory == target.Directory))
+            if (pending.AwaitingArchive is { IsConfirmed: false } awaiting && awaiting != target && target.IsConfirmed &&
+                (awaiting.Directory == null || awaiting.Directory == target.Directory))
             {
                 // The user confirmed the previously unconfirmed archive in settings.
                 // Persist that identity before any bytes can be published.
@@ -1435,6 +1471,8 @@ public sealed partial class DownloadManagerService
                             gogConfirmation = _pendingGogStaging.FirstOrDefault(release => release.AwaitingArchive == archiveTarget &&
                                 (release.Direct == null || release.Direct.Published) && !CanReleaseGogStaging(release) &&
                                 !_gogStagingLeaseRetry.ContainsKey(release.Path));
+                        if (gogConfirmation != null && !_gogStagingConfirmation.TryBeginBackgroundConfirmation())
+                            gogConfirmation = null;
                         if (gogStaging == null && gogConfirmation == null && !retireItch)
                         {
                             var selected = SelectJob(settings);
@@ -1452,8 +1490,18 @@ public sealed partial class DownloadManagerService
                     await ProcessItchArchiveRetirementAsync(settings).ConfigureAwait(false);
                 else if (gogConfirmation != null)
                 {
-                    if (!TryReconcilePublishedGogArchive(gogConfirmation, settings))
-                        lock (_gate) _gogStagingLeaseRetry.TryAdd(gogConfirmation.Path, (0, null));
+                    GogQueuedStagingRelease? confirmed = null;
+                    try
+                    {
+                        if (TryReconcilePublishedGogArchive(gogConfirmation, settings))
+                            confirmed = gogConfirmation;
+                        else
+                            lock (_gate) _gogStagingLeaseRetry.TryAdd(gogConfirmation.Path, (0, null));
+                    }
+                    finally
+                    {
+                        lock (_gate) _gogStagingConfirmation.EndBackgroundConfirmation(confirmed);
+                    }
                 }
                 else if (gogStaging != null)
                 {
@@ -2461,9 +2509,14 @@ public sealed partial class DownloadManagerService
 
     private void Notify()
     {
+        WakeWorker();
+        PublishChanged();
+    }
+
+    private void WakeWorker()
+    {
         if (_wake.CurrentCount == 0)
             _wake.Release();
-        PublishChanged();
     }
 
     private void PublishChanged()

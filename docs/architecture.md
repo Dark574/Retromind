@@ -1899,6 +1899,9 @@ using their own current handles, package receipts and approval documents.
   A historical provider-verified release can reconstruct its exact package fingerprint from the installed version,
   language and the staged file digests. Insufficient evidence requires matching provider metadata or leaves the files
   protected. The action publishes or confirms the exact generation and hands it to the same persisted release protocol.
+  In the same Download Manager, a direct retry lets the selected background receipt check finish before starting
+  archive work and defers further receipt checks until the retry returns. Other archive users still compete for
+  the filesystem lease.
   It does not create a download or installation job. Any independent legacy directory leaves a free implicit archive
   target available. An occupied target requires a confirmed assignment or explicit new directory selection, and a
   new directory is created exclusively after the publication lease rechecks the plan.

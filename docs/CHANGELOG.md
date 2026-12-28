@@ -23,6 +23,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Desktop covers now slide onto the 3D shelf as its boards appear, and glide back into the cover grid. Boxes stay upright on each board as you point at them, select them, or zoom.
 - Covers in the 3D shelf and magnifier use color-matched inserts when the artwork and case have different proportions.
 - Retromind keeps an older GOG installer when GOG offers it again, including after an account switch or a failed later check. Restricted download offers no longer appear as confirmed updates.
+- Retrying GOG DLC archiving waits for Retromind’s own background receipt check, avoiding a spurious “archive busy” error.
 - Replace manual itch.io packages, including HTML5 games, with a compatible local file when the archive is offline. Reinstall an unlinked manual game from its existing library entry and choose the runner for a Windows package after its start file is known.
 - Find archived itch.io browser games under the HTML5 platform filter. Keep pending archive packages out of the list of unrecorded files.
 - Keep linked local installers in their archive groups without listing them as independent games in the installer editor. Restore only compatible assignments and get the exact missing BIN filename for an incomplete ZIP installer set.

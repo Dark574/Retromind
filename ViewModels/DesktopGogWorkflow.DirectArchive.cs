@@ -107,7 +107,7 @@ internal sealed partial class DesktopGogWorkflow
                             string.Format(T("Gog.Archive.NewFolderRetryFormat",
                                 "The archive folder for this game is occupied. Create a new folder instead?\n{0}\nYou can also assign an existing installer in the game archive and retry later."), folder),
                             preferCancel: true, confirmLabel: T("Gog.Archive.CreateRetryFolder", "Create archive folder"),
-                            cancelLabel: T("Gog.Archive.RetryLater", "Archive later"))).Unwrap(), ct)));
+                            cancelLabel: T("Gog.Archive.RetryLater", "Archive later"))).Unwrap(), ct), ct), ct);
                 messages.Add(title + " · " + (success
                     ? T("Gog.Archive.RetrySucceeded", "The retained installer was archived.")
                     : GogArchiveVolume.Message(DownloadReason.GogArchiveStagingProtected)));
