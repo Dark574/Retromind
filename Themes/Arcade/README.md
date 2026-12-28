@@ -7,7 +7,7 @@ Retromind's BigMode (controller-friendly UI).
 
 This theme currently includes the following media files:
 
-- `Images/cabinet.png`
+- `Images/cabinet.webp`
 - `Images/background.jpg`
 - `Videos/bkg_anim.mp4`
 

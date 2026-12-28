@@ -63,6 +63,7 @@ internal static class SystemResourceCatalog
             if (count > MaxDefinitionBytes)
                 return null;
             var definition = JsonSerializer.Deserialize<Definition>(bytes.AsSpan(0, count));
+            var stockFormats = StockThemeArtwork.GetSystemFormats(id, definition?.LegacyLayoutSha256);
             if (definition is not { Version: 1, Surface: { } surface, Screen: { } screen } ||
                 surface.Width is <= 0 or > MaxAxis || surface.Height is <= 0 or > MaxAxis ||
                 !Fits(screen, surface) ||
@@ -71,14 +72,18 @@ internal static class SystemResourceCatalog
                 !Color.TryParse(definition.Accent, out var accent) ||
                 !Color.TryParse(definition.Ambient, out var ambient) ||
                 (definition.Hardware?.Length ?? 0) + (definition.Frame?.Length ?? 0) > MaxLayers ||
-                IsCustomizedLayout(themesRoot, id, definition.LegacyLayoutSha256))
+                IsCustomizedLayout(themesRoot, id, definition.LegacyLayoutSha256, stockFormats))
                 return null;
 
             var hardware = new List<SystemHardwareImage>();
             foreach (var layer in definition.Hardware ?? [])
             {
-                if (layer is not { Bounds: { } bounds } || !Fits(bounds, surface) ||
-                    ResolveAsset(layer.Path, resourceRoot, themesRoot, legacyRoot) is not { } path)
+                if (layer is not { Bounds: { } bounds } || !Fits(bounds, surface))
+                    return null;
+
+                var path = ResolveAsset(layer.Path, resourceRoot, themesRoot, legacyRoot) ??
+                           ResolveAsset(stockFormats?.OtherImageFormat(layer.Path), resourceRoot, themesRoot, legacyRoot);
+                if (path == null)
                     return null;
                 hardware.Add(new(path, bounds, layer.InFrontOfScreen));
             }
@@ -136,14 +141,19 @@ internal static class SystemResourceCatalog
             ? resolved : null;
     }
 
-    private static bool IsCustomizedLayout(string themesRoot, string id, string? expectedHash)
+    private static bool IsCustomizedLayout(string themesRoot, string id, string? expectedHash,
+        StockThemeArtwork.SystemFormats? stockFormats)
     {
         if (string.IsNullOrEmpty(expectedHash) || !ThemePathResolver.TryResolveThemeFilePath(
                 themesRoot, Path.Combine("System", id, "theme.axaml"), out var path))
             return false;
 
         using var stream = File.OpenRead(path);
-        return stream.Length > ThemeLoader.MaxThemeXamlBytes ||
-               !string.Equals(Convert.ToHexString(SHA256.HashData(stream)), expectedHash, StringComparison.OrdinalIgnoreCase);
+        if (stream.Length > ThemeLoader.MaxThemeXamlBytes)
+            return true;
+
+        var actualHash = Convert.ToHexString(SHA256.HashData(stream));
+        return !string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase) &&
+               stockFormats?.MatchesLayout(actualHash) != true;
     }
 }

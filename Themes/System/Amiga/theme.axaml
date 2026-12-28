@@ -114,7 +114,7 @@
 
                         <Image Source="{Binding $parent[UserControl],
                                                 Converter={StaticResource ThemeAssetConverter},
-                                                ConverterParameter=Images/amiga-1084-monitor-frame.png}"
+                                                ConverterParameter=Images/amiga-1084-monitor-frame.webp}"
                                Canvas.Left="0"
                                Canvas.Top="0"
                                Width="1402"
@@ -142,7 +142,7 @@
                 <Image Grid.Column="1"
                        Source="{Binding $parent[UserControl],
                                         Converter={StaticResource ThemeAssetConverter},
-                                        ConverterParameter=Images/amiga-500-keyboard.png}"
+                                        ConverterParameter=Images/amiga-500-keyboard.webp}"
                        Stretch="Uniform"
                        HorizontalAlignment="Left"
                        VerticalAlignment="Bottom"

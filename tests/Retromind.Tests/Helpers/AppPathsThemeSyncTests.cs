@@ -130,6 +130,42 @@ public sealed class AppPathsThemeSyncTests
         Assert.Equal("user customization", File.ReadAllText(Path.Combine(targetDir, "theme.axaml")));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ArtworkSyncPreservesEditsEvenWhenMetadataMatches(bool changeImage, bool oldManifest)
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var shipped = temp.CreateDirectory("Shipped", "Themes", "Arcade");
+        var target = Path.Combine(AppPaths.ThemesRoot, "Arcade");
+        File.WriteAllText(Path.Combine(shipped, "theme.axaml"), "stock");
+        File.WriteAllText(Path.Combine(shipped, "cabinet.png"), "image");
+        AppPaths.EnsurePortableThemeDirectory(shipped, target);
+
+        if (oldManifest)
+        {
+            var manifest = Path.Combine(target, ".retromind-theme.json");
+            var content = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+            Assert.True(content.Remove("InstalledContentHash"));
+            File.WriteAllText(manifest, content.ToJsonString());
+        }
+
+        var modified = Path.Combine(target, changeImage ? "cabinet.png" : "theme.axaml");
+        var timestamp = File.GetLastWriteTimeUtc(modified);
+        File.WriteAllText(modified, "edits");
+        File.SetLastWriteTimeUtc(modified, timestamp);
+        File.WriteAllText(Path.Combine(shipped, "theme.axaml"), "updated layout");
+        File.Move(Path.Combine(shipped, "cabinet.png"), Path.Combine(shipped, "cabinet.webp"));
+
+        AppPaths.EnsurePortableThemeDirectory(shipped, target);
+
+        Assert.Equal("edits", File.ReadAllText(modified));
+        Assert.True(File.Exists(Path.Combine(target, "cabinet.png")));
+        Assert.False(File.Exists(Path.Combine(target, "cabinet.webp")));
+    }
+
     [Fact]
     public void DefaultThemeSync_UsesContentsEvenWhenTimestampsChange()
     {

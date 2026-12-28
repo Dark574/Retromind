@@ -2,7 +2,7 @@
 
 ## Original handheld-inspired hardware asset
 
-- File: `Images/gba-inspired-handheld-frame.png`
+- File: `Images/gba-inspired-handheld-frame.webp`
 - Creation: generated with OpenAI's built-in image generation tool from original,
   brand-neutral prompts. A user-supplied internet image was used during the final edit
   solely as a reference for the shape and placement of the Start/Select-style controls;

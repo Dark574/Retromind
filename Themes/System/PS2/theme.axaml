@@ -165,7 +165,7 @@
 
                         <Image Source="{Binding $parent[UserControl],
                                                 Converter={StaticResource ThemeAssetConverter},
-                                                ConverterParameter=Images/ps2-inspired-console-controller.png}"
+                                                ConverterParameter=Images/ps2-inspired-console-controller.webp}"
                                Canvas.Left="510"
                                Canvas.Top="676"
                                Width="970"

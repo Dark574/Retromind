@@ -2,8 +2,8 @@
 
 ## Original 32-bit-inspired hardware assets
 
-- Files: `Images/ps1-inspired-crt-frame.png`,
-  `Images/ps1-inspired-console-controllers.png`
+- Files: `Images/ps1-inspired-crt-frame.webp`,
+  `Images/ps1-inspired-console-controllers.webp`
 - Creation: generated from original, brand-neutral prompts with OpenAI image generation;
   no external reference images were used.
 - Design: the artwork intentionally recalls a first-generation European 32-bit disc

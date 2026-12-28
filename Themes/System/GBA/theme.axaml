@@ -136,7 +136,7 @@
 
                         <Image Source="{Binding $parent[UserControl],
                                                 Converter={StaticResource ThemeAssetConverter},
-                                                ConverterParameter=Images/gba-inspired-handheld-frame.png}"
+                                                ConverterParameter=Images/gba-inspired-handheld-frame.webp}"
                                Canvas.Left="0"
                                Canvas.Top="0"
                                Width="1536"

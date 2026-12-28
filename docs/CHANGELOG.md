@@ -11,6 +11,9 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ## [0.2.6-alpha] - unreleased
 
+### Changed
+- The Linux AppImage takes less space while retaining the original image quality of its built-in themes.
+
 ### Fixed
 - The shelf magnifier opens smoothly from the selected cover, with the background dimming in step with it.
 - Read fitted titles and local game logos on generated spines. Original spine artwork fills the surrounding strips with colors sampled from its edges.

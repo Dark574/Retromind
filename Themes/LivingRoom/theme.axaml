@@ -39,7 +39,7 @@
                 <!-- Background: living room scene -->
                 <Image Source="{Binding $parent[UserControl],
                                         Converter={StaticResource ThemeAssetConverter},
-                                        ConverterParameter=Images/livingroom.png}"
+                                        ConverterParameter=Images/livingroom.webp}"
                        Width="1536"
                        Height="1024"
                        Stretch="Fill"

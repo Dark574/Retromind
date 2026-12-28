@@ -118,7 +118,7 @@
                     <!-- Opaque monitor body with transparent outer area and screen opening. -->
                     <Image Source="{Binding $parent[UserControl],
                                             Converter={StaticResource ThemeAssetConverter},
-                                            ConverterParameter=Images/commodore-1702-monitor-frame.png}"
+                                            ConverterParameter=Images/commodore-1702-monitor-frame.webp}"
                            Canvas.Left="0"
                            Canvas.Top="0"
                            Width="942"
@@ -148,7 +148,7 @@
             <Image Grid.Column="1"
                    Source="{Binding $parent[UserControl],
                                     Converter={StaticResource ThemeAssetConverter},
-                                    ConverterParameter=Images/commodore-64-public-domain.png}"
+                                    ConverterParameter=Images/commodore-64-public-domain.webp}"
                    Stretch="Uniform"
                    HorizontalAlignment="Left"
                    VerticalAlignment="Bottom"

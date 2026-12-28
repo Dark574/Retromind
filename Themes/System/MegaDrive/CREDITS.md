@@ -2,8 +2,8 @@
 
 ## Original 16-bit-inspired hardware assets
 
-- Files: `Images/mega-drive-inspired-crt-frame.png`,
-  `Images/mega-drive-inspired-console-controllers.png`
+- Files: `Images/mega-drive-inspired-crt-frame.webp`,
+  `Images/mega-drive-inspired-console-controllers.webp`
 - Creation: generated with OpenAI's built-in image generation tool from original,
   brand-neutral prompts. A user-supplied internet photograph of an original European
   Mega Drive was used during the final console edit solely as a reference for the

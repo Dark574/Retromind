@@ -2,8 +2,8 @@
 
 ## Original 16-bit-inspired hardware assets
 
-- Files: `Images/snes-inspired-crt-frame.png`,
-  `Images/snes-inspired-console-controllers.png`
+- Files: `Images/snes-inspired-crt-frame.webp`,
+  `Images/snes-inspired-console-controllers.webp`
 - Creation: generated with OpenAI image generation. The monitor was created from an
   original brand-neutral prompt.
 - Console geometry reference: [`Wikipedia SNES PAL.jpg`](https://commons.wikimedia.org/wiki/File:Wikipedia_SNES_PAL.jpg)

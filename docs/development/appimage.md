@@ -87,6 +87,20 @@ The version is read from `InformationalVersion` in `Retromind.csproj`. The build
 - `dist/Retromind-<version>-x86_64.AppImage.zsync`
 - `dist/Retromind-<version>-x86_64.AppImage.manifest.tsv`
 
+The pinned appimagetool builds SquashFS with Zstandard level 19 and 512 KiB blocks.
+The build manifest records these settings. A change in block size or compression can
+reduce reuse of bytes from an older AppImage. When changing these settings, check a
+local HTTP Range update against the last published AppImage and verify the resulting
+SHA-256 alongside the download size.
+
+The bundled hardware scenes use lossless WebP. When replacing shipped artwork, keep
+the theme and system definition references aligned and verify the decoded RGBA pixels,
+including transparent pixels. Legacy PNG themes remain usable in portable profiles.
+The legacy system layout and its system resource pack update independently, so the
+catalog recognizes both stock revisions of the converted layouts. For the artwork
+migration, Retromind also checks older managed directories against the published
+stock content before replacing them.
+
 The tracked `build/appimage-environment.env` is the reviewed build-environment lock. It pins the Debian 12
 Bookworm OCI digest, separate Debian and Debian Security snapshot imports, and the exact official .NET 10 SDK
 archive with its SHA-512. The SDK archive contains the runtime used for publishing, so the downloaded SDK and

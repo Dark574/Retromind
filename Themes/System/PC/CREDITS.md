@@ -2,8 +2,8 @@
 
 ## Modern PC hardware assets
 
-- Files: `Images/pc-modern-monitor-frame.png`, `Images/pc-modern-tower.png`,
-  `Images/pc-modern-keyboard-mouse.png`
+- Files: `Images/pc-modern-monitor-frame.webp`, `Images/pc-modern-tower.webp`,
+  `Images/pc-modern-keyboard-mouse.webp`
 - Creation: generated from original, brand-neutral prompts with OpenAI image generation;
   no external reference images were used.
 - Modification: flat chroma-key backgrounds and the monitor screen contents were removed

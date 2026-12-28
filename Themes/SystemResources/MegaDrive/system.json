@@ -6,15 +6,15 @@
   "VideoStretch": "UniformToFill",
   "Accent": "#F36B72",
   "Ambient": "#552932",
-  "LegacyLayoutSha256": "235bd343b3226c4f4301241bd130acf6f225c3f03cf9efa3518490c969949179",
+  "LegacyLayoutSha256": "2A693D8FD2B61A6E98BB05BC935867F710A09137DB009716EBD1AFCEB947C423",
   "Hardware": [
     {
-      "Path": "Images/mega-drive-inspired-crt-frame.png",
+      "Path": "Images/mega-drive-inspired-crt-frame.webp",
       "Bounds": { "X": 620, "Y": 0, "Width": 1536, "Height": 1024 },
       "InFrontOfScreen": true
     },
     {
-      "Path": "Images/mega-drive-inspired-console-controllers.png",
+      "Path": "Images/mega-drive-inspired-console-controllers.webp",
       "Bounds": { "X": 40, "Y": 440, "Width": 900, "Height": 600 },
       "InFrontOfScreen": true
     }

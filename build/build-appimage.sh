@@ -153,6 +153,9 @@ APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb3
 APPIMAGE_RUNTIME_COMMIT="fedfad51acc2860b2916a1eef32ba4a500ff31ef"
 APPIMAGE_RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
 APPIMAGE_RUNTIME_SHA256="617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
+APPIMAGE_SQUASHFS_COMPRESSION=zstd
+APPIMAGE_SQUASHFS_BLOCK_SIZE=512K
+APPIMAGE_SQUASHFS_ZSTD_LEVEL=19
 
 RETROMIND_VERSION="$(
   sed -n 's:.*<InformationalVersion>\([^<]*\)</InformationalVersion>.*:\1:p' \
@@ -517,6 +520,9 @@ fi
 manifest_record component dockerfile-frontend "$DOCKERFILE_FRONTEND" "immutable OCI digest"
 manifest_record component appimagetool "$APPIMAGETOOL_VERSION" "SHA-256 $APPIMAGETOOL_SHA256"
 manifest_record component appimage-runtime "$APPIMAGE_RUNTIME_COMMIT" "SHA-256 $APPIMAGE_RUNTIME_SHA256"
+manifest_record packaging squashfs-compression "$APPIMAGE_SQUASHFS_COMPRESSION"
+manifest_record packaging squashfs-block-size "$APPIMAGE_SQUASHFS_BLOCK_SIZE"
+manifest_record packaging squashfs-zstd-level "$APPIMAGE_SQUASHFS_ZSTD_LEVEL"
 
 RCHEEVOS_VERSION="$(sed -n 's/.*return "\([0-9][0-9.]*\)";.*/\1/p' "$PROJECT_ROOT/native/rcheevos/retromind_rhash.c" | head -n 1)"
 LIBCHDR_VERSION="$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$PROJECT_ROOT/native/libchdr/CHANGELOG.md" | head -n 1)"
@@ -561,6 +567,9 @@ ARCH=x86_64 VERSION="$RETROMIND_VERSION" APPIMAGE_EXTRACT_AND_RUN=1 \
   "$APPIMAGETOOL" \
   --runtime-file "$APPIMAGE_RUNTIME" \
   --updateinformation "$APPIMAGE_UPDATE_INFORMATION" \
+  --comp "$APPIMAGE_SQUASHFS_COMPRESSION" \
+  --mksquashfs-opt=-b --mksquashfs-opt="$APPIMAGE_SQUASHFS_BLOCK_SIZE" \
+  --mksquashfs-opt=-Xcompression-level --mksquashfs-opt="$APPIMAGE_SQUASHFS_ZSTD_LEVEL" \
   "$APPDIR" "$STAGED_APPIMAGE"
 
 # appimagetool writes the zsync file to its current working directory even

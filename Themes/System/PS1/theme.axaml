@@ -134,7 +134,7 @@
 
                         <Image Source="{Binding $parent[UserControl],
                                                 Converter={StaticResource ThemeAssetConverter},
-                                                ConverterParameter=Images/ps1-inspired-crt-frame.png}"
+                                                ConverterParameter=Images/ps1-inspired-crt-frame.webp}"
                                Canvas.Left="100"
                                Canvas.Top="0"
                                Width="1337"
@@ -144,7 +144,7 @@
 
                         <Image Source="{Binding $parent[UserControl],
                                                 Converter={StaticResource ThemeAssetConverter},
-                                                ConverterParameter=Images/ps1-inspired-console-controllers.png}"
+                                                ConverterParameter=Images/ps1-inspired-console-controllers.webp}"
                                Canvas.Left="250.5"
                                Canvas.Top="1048"
                                Width="1035"

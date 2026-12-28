@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Retromind.Services;
 using Retromind.Services.Stores;
 
@@ -43,6 +44,8 @@ public static class AppPaths
         public int SchemaVersion { get; set; } = 1;
         public string? SourceHash { get; set; }
         public string? InstalledHash { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? InstalledContentHash { get; set; }
         public DateTime InstalledUtc { get; set; }
     }
 
@@ -301,6 +304,13 @@ public static class AppPaths
             var shippedHash = ComputeDirectoryHash(shippedDir);
             if (string.Equals(shippedHash, verifiedManifest.SourceHash, StringComparison.OrdinalIgnoreCase))
                 return; // No shipped updates.
+
+            // Metadata in older manifests cannot prove that the PNGs and layouts
+            // still match the distributed files before a directory is replaced.
+            if (StockThemeArtwork.GetPreviousContentHash(shippedDir) is { } previousContentHash &&
+                !string.Equals(ComputeThemeContentHash(targetDir),
+                    verifiedManifest.InstalledContentHash ?? previousContentHash, StringComparison.OrdinalIgnoreCase))
+                return;
 
             PublishPortableThemeDirectory(shippedDir, targetDir);
         }
@@ -649,6 +659,8 @@ public static class AppPaths
             SchemaVersion = contentHash == null ? 1 : DefaultThemeContentManifestVersion,
             SourceHash = shippedHash,
             InstalledHash = installedHash,
+            InstalledContentHash = StockThemeArtwork.GetPreviousContentHash(shippedDir) == null
+                ? null : ComputeThemeContentHash(themeDir),
             InstalledUtc = DateTime.UtcNow
         };
 
@@ -686,6 +698,23 @@ public static class AppPaths
 
         sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
         return Convert.ToHexString(sha.Hash ?? Array.Empty<byte>());
+    }
+
+    private static string ComputeThemeContentHash(string directory)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var file in GetRegularThemeFiles(directory).Order(StringComparer.Ordinal))
+        {
+            var relative = Path.GetRelativePath(directory, file).Replace('\\', '/');
+            if (relative == ThemeManifestFileName)
+                continue;
+
+            using var stream = File.OpenRead(file);
+            hash.AppendData(Encoding.UTF8.GetBytes(relative + '\0'));
+            hash.AppendData(SHA256.HashData(stream));
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private static IEnumerable<string> GetRegularThemeFiles(string directory)

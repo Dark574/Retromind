@@ -2,7 +2,7 @@
 
 ## Original early-2000s-inspired hardware asset
 
-- File: `Images/ps2-inspired-console-controller.png`
+- File: `Images/ps2-inspired-console-controller.webp`
 - Creation: generated with OpenAI's built-in image generation tool from an original,
   brand-neutral prompt. A user-supplied photograph of an original console was used only
   as a loose reference for the upright console, blue stand, and foreground-controller

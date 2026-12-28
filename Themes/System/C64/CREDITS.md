@@ -2,7 +2,7 @@
 
 ## Commodore 64 hardware image
 
-- File: `Images/commodore-64-public-domain.png`
+- File: `Images/commodore-64-public-domain.webp`
 - Original title: `Commodore-64-Computer-FL.png`
 - Creator: Evan-Amos
 - Source: https://commons.wikimedia.org/wiki/File:Commodore-64-Computer-FL.png
@@ -11,7 +11,7 @@
 
 ## Commodore 1702 monitor frame
 
-- File: `Images/commodore-1702-monitor-frame.png`
+- File: `Images/commodore-1702-monitor-frame.webp`
 - Reference title: `Commodore 1702 Video Monitor.jpg`
 - Reference creator: Shane Doucette
 - Reference source: https://commons.wikimedia.org/wiki/File:Commodore_1702_Video_Monitor.jpg

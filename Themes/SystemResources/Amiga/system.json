@@ -6,15 +6,15 @@
   "VideoStretch": "Uniform",
   "Accent": "#F29A3F",
   "Ambient": "#204F89",
-  "LegacyLayoutSha256": "0e23cbcb8c571aead66c3f1503cdfdb93e7a1aa8ee7f5526ec0f269399b267d8",
+  "LegacyLayoutSha256": "9FF96354A11CFA6653F1B4240DC1C801A0FBD45FC7243846680FA200D4183406",
   "Hardware": [
     {
-      "Path": "Images/amiga-1084-monitor-frame.png",
+      "Path": "Images/amiga-1084-monitor-frame.webp",
       "Bounds": { "X": 440, "Y": 0, "Width": 1402, "Height": 1122 },
       "InFrontOfScreen": true
     },
     {
-      "Path": "Images/amiga-500-keyboard.png",
+      "Path": "Images/amiga-500-keyboard.webp",
       "Bounds": { "X": 0, "Y": 665, "Width": 780, "Height": 520 },
       "InFrontOfScreen": true
     }

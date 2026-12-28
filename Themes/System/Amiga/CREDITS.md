@@ -10,7 +10,7 @@
 
 ## Theme hardware assets
 
-- Files: `Images/amiga-1084-monitor-frame.png`, `Images/amiga-500-keyboard.png`
+- Files: `Images/amiga-1084-monitor-frame.webp`, `Images/amiga-500-keyboard.webp`
 - Modification: created as clean, logo-free hardware views with OpenAI image generation,
   using the Amiga 500 system photo above as visual reference; outer backgrounds and the
   monitor screen aperture were removed with local chroma-key processing.

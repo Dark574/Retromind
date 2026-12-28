@@ -36,7 +36,7 @@
              ext:ThemeProperties.AttractModeSound="sounds/attract_spin.wav">
 
     <UserControl.Resources>
-        <!-- Converter to load theme-local images (e.g. Images/cabinet.png, Images/pointer.png) -->
+        <!-- Converter to load theme-local images (e.g. Images/cabinet.webp, Images/pointer.png) -->
         <helpers:ThemeAssetToBitmapConverter x:Key="ThemeAssetConverter" />
         <!-- Logo scale converter: local zoom for the ArcadeLogoList -->
         <helpers:BoolToScaleConverter x:Key="LogoScaleConverter"
@@ -158,7 +158,7 @@
                             <!-- Cabinet-PNG -->
                             <Image Source="{Binding $parent[UserControl],
                                                 Converter={StaticResource ThemeAssetConverter},
-                                                ConverterParameter=Images/cabinet.png}"
+                                                ConverterParameter=Images/cabinet.webp}"
                                    Stretch="Uniform"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"

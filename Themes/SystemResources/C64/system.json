@@ -6,15 +6,15 @@
   "VideoStretch": "UniformToFill",
   "Accent": "#A7B2FF",
   "Ambient": "#3A4276",
-  "LegacyLayoutSha256": "a464f5733e23f089ca57b71cdb83ec60716df43d3dd0ca69af68cf414787a95a",
+  "LegacyLayoutSha256": "6D8F3A57D6AB4BF0B85D11EE8E186CC56DEEF8C007C53112470440319B06B044",
   "Hardware": [
     {
-      "Path": "Images/commodore-1702-monitor-frame.png",
+      "Path": "Images/commodore-1702-monitor-frame.webp",
       "Bounds": { "X": 511, "Y": 3, "Width": 848, "Height": 820 },
       "InFrontOfScreen": true
     },
     {
-      "Path": "Images/commodore-64-public-domain.png",
+      "Path": "Images/commodore-64-public-domain.webp",
       "Bounds": { "X": 0, "Y": 448, "Width": 730, "Height": 412 },
       "InFrontOfScreen": true
     }

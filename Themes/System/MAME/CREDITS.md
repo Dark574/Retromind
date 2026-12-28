@@ -2,7 +2,7 @@
 
 ## Original arcade cabinet artwork
 
-- File: `Images/arcade-cabinet-frame.png`
+- File: `Images/arcade-cabinet-frame.webp`
 - Creation: generated with OpenAI's built-in image generation tool from an original
   prompt; no external reference images were used.
 - Design: a classic dark two-player upright cabinet with cyan and amber trim, red

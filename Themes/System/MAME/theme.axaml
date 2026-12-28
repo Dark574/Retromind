@@ -122,7 +122,7 @@
 
                         <Image Source="{Binding $parent[UserControl],
                                                 Converter={StaticResource ThemeAssetConverter},
-                                                ConverterParameter=Images/arcade-cabinet-frame.png}"
+                                                ConverterParameter=Images/arcade-cabinet-frame.webp}"
                                Canvas.Left="0"
                                Canvas.Top="0"
                                Width="1024"

@@ -6,10 +6,10 @@
   "VideoStretch": "Uniform",
   "Accent": "#29CBDB",
   "Ambient": "#1B4F59",
-  "LegacyLayoutSha256": "a81491322a1d2d8d452739d4c3cfda93c38a577f480cef426fd615ba232d81cf",
+  "LegacyLayoutSha256": "D516AFE6F5400DDE0056428C7FE71C3B24D0A87F29CB9CB16B4F3BA44C5BCC2A",
   "Hardware": [
     {
-      "Path": "Images/arcade-cabinet-frame.png",
+      "Path": "Images/arcade-cabinet-frame.webp",
       "Bounds": { "X": 0, "Y": 0, "Width": 1024, "Height": 1536 },
       "InFrontOfScreen": true
     }

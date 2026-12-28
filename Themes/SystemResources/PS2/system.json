@@ -6,10 +6,10 @@
   "VideoStretch": "UniformToFill",
   "Accent": "#789AFF",
   "Ambient": "#1C2D70",
-  "LegacyLayoutSha256": "751b57b7f02a829989f45573df3494099afff91ea1bf67739ef634776fc45f6a",
+  "LegacyLayoutSha256": "087C2BE98B3344F23B0EF68D186DF5B786A867CFA70C5E476B0641208AAA4682",
   "Hardware": [
     {
-      "Path": "Images/ps2-inspired-console-controller.png",
+      "Path": "Images/ps2-inspired-console-controller.webp",
       "Bounds": { "X": 1060, "Y": 170, "Width": 1155, "Height": 770 },
       "InFrontOfScreen": true
     }

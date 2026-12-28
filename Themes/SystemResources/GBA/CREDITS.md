@@ -1,6 +1,6 @@
 # Game Boy Advance system preview artwork
 
-`Images/gba-indigo-frame.png` is an original, brand-neutral 1536 × 1024
+`Images/gba-indigo-frame.webp` is an original, brand-neutral 1536 × 1024
 render created with OpenAI's built-in image generation tool from a text
 prompt. The asset uses PNG alpha for the outer contour. Retromind places
 its live preview inside the illustrated screen using the geometry in

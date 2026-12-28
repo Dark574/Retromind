@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Media;
+using Retromind.Helpers;
 using Retromind.Services;
 using Retromind.Tests.TestInfrastructure;
+using SkiaSharp;
 
 namespace Retromind.Tests.Services;
 
@@ -24,7 +26,13 @@ public sealed class SystemResourceCatalogTests
         Assert.NotNull(resources);
         Assert.Equal(stretch, resources.VideoStretch);
         Assert.Equal(images, resources.Hardware.Count);
-        Assert.All(resources.Hardware, image => Assert.True(File.Exists(image.Path)));
+        Assert.All(resources.Hardware, image =>
+        {
+            Assert.EndsWith(".webp", image.Path);
+            using var bitmap = SKBitmap.Decode(image.Path);
+            Assert.NotNull(bitmap);
+            Assert.True(bitmap.Width > 0 && bitmap.Height > 0);
+        });
     }
 
     [Fact]
@@ -132,26 +140,49 @@ public sealed class SystemResourceCatalogTests
         Assert.Null(SystemResourceCatalog.Load(temp.RootPath, "Default"));
     }
 
-    [Fact]
-    public void ConvertedStockLayoutLoadsUsingThePortableHardwareUntilCustomized()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void StockLayoutsAndDefinitionsCanUpdateIndependently(bool oldLayout, bool oldDefinition)
     {
         using var temp = new TemporaryDirectory();
         var source = Path.Combine(AppContext.BaseDirectory, "Themes");
-        foreach (var file in new[]
-                 {
-                     "SystemResources/PS1/system.json", "System/PS1/theme.axaml",
-                     "System/PS1/Images/ps1-inspired-crt-frame.png",
-                     "System/PS1/Images/ps1-inspired-console-controllers.png"
-                 })
+        const string layoutPath = "System/C64/theme.axaml";
+        const string definitionPath = "SystemResources/C64/system.json";
+        var definition = File.ReadAllText(Path.Combine(source, definitionPath));
+        using var document = System.Text.Json.JsonDocument.Parse(definition);
+        var definitionHash = document.RootElement.GetProperty("LegacyLayoutSha256").GetString()!;
+        var formats = Assert.IsType<StockThemeArtwork.SystemFormats>(
+            StockThemeArtwork.GetSystemFormats("C64", definitionHash));
+        var layout = File.ReadAllText(Path.Combine(source, layoutPath));
+        if (oldLayout)
+            layout = layout.Replace(".webp", ".png");
+        if (oldDefinition)
+            definition = definition.Replace(".webp", ".png").Replace(definitionHash, formats.PngLayoutHash);
+        var installedLayout = temp.CreateFile(layoutPath, layout);
+        temp.CreateFile(definitionPath, definition);
+        var images = new[]
         {
-            var destination = temp.GetPath(file);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(Path.Combine(source, file), destination);
-        }
+            "Images/commodore-1702-monitor-frame",
+            "Images/commodore-64-public-domain"
+        };
+        var expected = images.Select(image => temp.CreateFile(
+            "System/C64/" + image + (oldLayout ? ".png" : ".webp"), "portable artwork")).ToArray();
 
-        Assert.NotNull(SystemResourceCatalog.Load(temp.RootPath, "PS1"));
-        File.AppendAllText(temp.GetPath("System", "PS1", "theme.axaml"), "<!-- local customization -->");
-        Assert.Null(SystemResourceCatalog.Load(temp.RootPath, "PS1"));
+        var resources = Assert.IsType<SystemResources>(SystemResourceCatalog.Load(temp.RootPath, "C64"));
+        Assert.Equal(expected, resources.Hardware.Select(image => image.Path));
+        File.AppendAllText(installedLayout, "<!-- local customization -->");
+        Assert.Null(SystemResourceCatalog.Load(temp.RootPath, "C64"));
+    }
+
+    [Fact]
+    public void StockGbaDefinitionLoadsItsDedicatedResourceImage()
+    {
+        var themes = Path.Combine(AppContext.BaseDirectory, "Themes");
+        var resources = Assert.IsType<SystemResources>(SystemResourceCatalog.Load(themes, "GBA"));
+        Assert.Equal(Path.Combine(themes, "SystemResources", "GBA", "Images", "gba-indigo-frame.webp"),
+            Assert.Single(resources.Hardware).Path);
     }
 
     private static string Definition(int version, int width, string path) =>
