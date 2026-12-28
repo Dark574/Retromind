@@ -257,6 +257,71 @@ public sealed class ScreenScraperProviderTests
         Assert.Empty((await SearchWithMediaAsync("{}")).Documents);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PackagingKeepsFourRolesSeparateInSearchAndFileIdentification(bool legacy, bool onlyBox)
+    {
+        const string box = "https://media.example/3d-eu.png";
+        const string front = "https://media.example/front-de.png";
+        var medias = legacy
+            ? onlyBox
+                ? """{"media_boitiers":{"media_boitiers_3d":{"media_boitier_3d_eu":"https://media.example/3d-eu.png"}}}"""
+                : """
+                  {"media_boitiers":{
+                    "media_boitiers_2d":{"media_boitier_2d_us":"https://media.example/front-us.png",
+                                         "media_boitier_2d_de":"https://media.example/front-de.png"},
+                    "media_boitiers_3d":{"media_boitier_3d_eu":"https://media.example/3d-eu.png",
+                                         "media_boitier_3d_us":"https://media.example/3d-us.png"},
+                    "media_boitiers_2d_side":{"media_boitier_2d_side_de":"https://media.example/spine-de.png"},
+                    "media_boitiers_2d_back":{"media_boitier_2d_back_eu":"https://media.example/back-eu.png"},
+                    "media_boitiers_texture":{"media_boitier_texture_de":"https://media.example/whole.png"}
+                  }}
+                  """
+            : onlyBox
+                ? """[{"type":"box-3D","region":"eu","url":"https://media.example/3d-eu.png"}]"""
+                : """
+                  [
+                    {"type":"box-3D","region":"us","url":"https://media.example/3d-us.png"},
+                    {"type":"box-3D","region":"eu","url":"https://media.example/3d-eu.png"},
+                    {"type":"box-2D","region":"us","url":"https://media.example/front-us.png"},
+                    {"type":"box-2D","region":"de","version":"2","url":"https://media.example/front-de.png"},
+                    {"type":"box-2D-side","region":"de","version":"1","url":"https://media.example/spine-alternate.png"},
+                    {"type":"box-2D-side","region":"de","version":"2","url":"https://media.example/spine-de.png"},
+                    {"type":"box-2D-back","region":"eu","url":"https://media.example/back-eu.png"},
+                    {"type":"box-texture","region":"de","url":"https://media.example/whole.png"}
+                  ]
+                  """;
+        var game = "{\"id\":\"7\",\"nom\":\"Game\",\"medias\":" + medias + "}";
+        var calls = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var endpoint = request.RequestUri!.Segments[^1];
+            calls.Add(endpoint);
+            return JsonResponse(endpoint == "jeuRecherche.php"
+                ? "{\"response\":{\"jeux\":[" + game + "]}}"
+                : "{\"response\":{\"jeu\":" + game + "}}");
+        }));
+        var provider = new ScreenScraperProvider(new ScraperConfig { Language = "de-DE" }, client,
+            new ScreenScraperApplicationCredentials("fixture", "fixture"), new StubFingerprintService(
+                new GameFileFingerprint(1, DateTime.UnixEpoch, "00000000", new string('1', 32), new string('2', 40))));
+
+        var search = Assert.Single(await provider.SearchAsync("Game"));
+        var info = Assert.IsType<ScraperSearchResult>(await provider.IdentifyGameFileAsync("nintendo.snes", "/game.sfc"));
+        Assert.Equal(new[] { "jeuRecherche.php", "jeuInfos.php" }, calls);
+        foreach (var result in new[] { search, info })
+        {
+            Assert.Equal(box, result.Box3DUrl);
+            Assert.Equal(onlyBox ? null : front, result.CoverUrl);
+            Assert.Equal(onlyBox ? null : "https://media.example/spine-de.png", result.CoverSpineUrl);
+            Assert.Equal(onlyBox ? null : "https://media.example/back-eu.png", result.CoverBackUrl);
+            Assert.Equal(onlyBox ? "eu" : "de", result.PackagingRegion);
+            Assert.Equal("eu", result.PackagingRegions[AssetType.Box3D]);
+        }
+    }
+
     private static async Task<ScraperSearchResult> SearchWithMediaAsync(string mediaJson)
     {
         using var client = new HttpClient(new StubHandler(_ => JsonResponse(

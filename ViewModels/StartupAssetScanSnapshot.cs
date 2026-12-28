@@ -188,6 +188,8 @@ internal sealed class StartupAssetScanSnapshot
 
         internal MediaItem Item { get; }
         internal string Prefix { get; }
+        internal IEnumerable<MediaAsset> StoredAssets => _assets.Select(entry => new MediaAsset
+            { Id = entry.Id, Type = entry.Type, RelativePath = entry.Path });
         internal IEnumerable<string> ReferencePaths => _assets.Select(asset => asset.Path);
 
         internal bool IsCurrent()

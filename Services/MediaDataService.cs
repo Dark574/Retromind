@@ -461,7 +461,7 @@ public class MediaDataService
         return clone;
     }
 
-    private static MediaItem CloneItem(MediaItem item, ShelfLibraryEdit? shelfEdit)
+    internal static MediaItem CloneItem(MediaItem item, ShelfLibraryEdit? shelfEdit = null)
     {
         var clone = new MediaItem
         {

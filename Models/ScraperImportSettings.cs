@@ -30,6 +30,9 @@ public class ScraperImportSettings
 
     // Artwork / assets
     public bool ImportCover { get; set; } = true;
+    public bool ImportBox3D { get; set; }
+    public bool ImportCoverSpine { get; set; }
+    public bool ImportCoverBack { get; set; }
     public bool ImportWallpaper { get; set; } = true;
     public bool ImportScreenshot { get; set; } = true;
     public bool ImportLogo { get; set; } = true;

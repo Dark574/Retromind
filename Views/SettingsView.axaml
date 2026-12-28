@@ -528,6 +528,9 @@
                                             <TextBlock Text="{Binding ScraperAssetFieldsText}"
                                                        FontWeight="Bold" />
                                             <CheckBox Content="{x:Static p:Strings.Button_Cover}" IsChecked="{Binding ScraperImportCover}" />
+                                            <CheckBox Content="{x:Static p:ShelfStrings.Box3D}" IsChecked="{Binding ScraperImportBox3D}" />
+                                            <CheckBox Content="{x:Static p:ShelfStrings.CoverSpine}" IsChecked="{Binding ScraperImportCoverSpine}" />
+                                            <CheckBox Content="{x:Static p:ShelfStrings.CoverBack}" IsChecked="{Binding ScraperImportCoverBack}" />
                                             <CheckBox Content="{x:Static p:Strings.NodeSettings_ArtworkWallpaperLabel}" IsChecked="{Binding ScraperImportWallpaper}" />
                                             <CheckBox Content="{x:Static p:Strings.Button_Screenshot}" IsChecked="{Binding ScraperImportScreenshot}" />
                                             <CheckBox Content="{x:Static p:Strings.Button_Logo}" IsChecked="{Binding ScraperImportLogo}" />

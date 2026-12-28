@@ -320,6 +320,7 @@ public class LibraryChangeTracker
                 }
                 if (roots == null || edit.Category is { } category && !_trackedNodes.Contains(category.Node) ||
                     edit.Artwork is { } artwork && !_trackedItems.Contains(artwork.Item) ||
+                    edit.Scrape is { } scrape && !_trackedItems.Contains(scrape.Item) ||
                     !edit.Items.Keys.All(_trackedItems.Contains))
                     return (Edit: edit, Roots: roots, Snapshot: (ObservableCollection<MediaNode>?)null, Version: 0);
 
@@ -330,7 +331,7 @@ public class LibraryChangeTracker
                 return;
 
             var json = await Task.Run(() => _dataService.Serialize(prepared.Snapshot)).ConfigureAwait(false);
-            if (prepared.Edit.Artwork != null)
+            if (prepared.Edit.Artwork != null || prepared.Edit.Scrape != null)
                 await _dataService.SaveArtworkEditAsync(json).ConfigureAwait(false);
             else
                 await _dataService.SaveJsonAsync(json).ConfigureAwait(false);
@@ -349,6 +350,8 @@ public class LibraryChangeTracker
                             prepared.Edit.Apply(item, item);
                     if (prepared.Edit.Artwork is { } artwork && _trackedItems.Contains(artwork.Item))
                         artwork.Publish();
+                    if (prepared.Edit.Scrape is { } scrape && _trackedItems.Contains(scrape.Item))
+                        scrape.Apply(scrape.Item);
                 }
                 finally
                 {

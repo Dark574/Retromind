@@ -103,6 +103,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
     public IRelayCommand ClearArtworkSelectionCommand { get; }
 
     public event Func<ScraperSearchResult, Task>? OnResultSelectedAsync;
+    internal Func<ScraperSearchResult, CancellationToken, Task>? ImportSelectionAsync { get; set; }
     public event Action? RequestClose;
 
     public ScrapeDialogViewModel(
@@ -316,6 +317,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
     {
         _applyCts?.Cancel();
         CancelPreviewEnrichment();
+        _allArtworkSelected = null;
         IsPreviewBusy = false;
         var details = value == null ? null : _enrichedResults.GetValueOrDefault(value);
         RebuildImportChoices(details ?? value);
@@ -343,13 +345,14 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         string scraperId,
         CancellationTokenSource cts)
     {
+        ScraperSearchResult? details = null;
         try
         {
             var provider = await _metadataService.GetProviderAsync(scraperId, cts.Token);
             if (provider is not IMetadataResultEnricher enricher)
                 return;
 
-            var details = result.CopyForEnrichment();
+            details = result.CopyForEnrichment();
             await enricher.EnrichAsync(details, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
 
@@ -368,8 +371,13 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex)
         {
-            if (!_disposed && ReferenceEquals(_previewEnrichmentCts, cts))
+            if (!_disposed && ReferenceEquals(_previewEnrichmentCts, cts) &&
+                ReferenceEquals(SelectedResult, result))
+            {
+                if (details != null && _metadataService.GetProvider(scraperId) is IgdbProvider)
+                    _enrichedResults[result] = details;
                 StatusMessage = string.Format(Strings.Metadata_Search_FailedFormat, ex.Message);
+            }
         }
         finally
         {
@@ -393,7 +401,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
     private async Task ApplyAsync()
     {
         if (_disposed || IsBusy || IsPreviewBusy || _applyCts != null || SelectedResult is not { } result ||
-            OnResultSelectedAsync is not { } handler)
+            ImportSelectionAsync == null && OnResultSelectedAsync == null)
             return;
 
         var scraper = SelectedScraper;
@@ -438,20 +446,25 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
             if (!IsCurrent())
                 return;
             var filteredResult = BuildSelectedResult(details ?? result);
-            // From here the callback owns the model change and its save. It is not cancelled mid-write.
             committingStarted = true;
-            IsCommitting = true;
-            try
+            if (ImportSelectionAsync is { } import)
+                await import(filteredResult, token);
+            else if (OnResultSelectedAsync is { } handler)
             {
-                foreach (Func<ScraperSearchResult, Task> callback in handler.GetInvocationList())
-                    await callback(filteredResult);
+                // Legacy callers own their entire save operation.
+                IsCommitting = true;
+                try
+                {
+                    foreach (Func<ScraperSearchResult, Task> callback in handler.GetInvocationList())
+                        await callback(filteredResult);
+                }
+                finally { IsCommitting = false; }
             }
-            finally { IsCommitting = false; }
 
             if (!_disposed)
                 RequestClose?.Invoke();
         }
-        catch (OperationCanceledException) when (!committingStarted && !IsCurrent())
+        catch (OperationCanceledException) when (!IsCurrent())
         {
             // The dialog is closing or a provider operation was cancelled.
         }
@@ -469,12 +482,13 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
 
     private sealed record ImportSelection(
         ILookup<(ScrapeMetadataField Field, string? Key), (bool Selected, bool Explicit)> Metadata,
-        ILookup<(AssetType Type, string Url), (bool Selected, bool Explicit)> Artwork);
+        ILookup<(AssetType Type, string? Url), (bool Selected, bool Explicit)> Artwork);
 
     private ImportSelection CaptureSelection() => new(
         MetadataChoices.ToLookup(choice => (choice.Field, choice.CustomFieldKey),
             choice => (choice.IsSelected, choice.IsExplicit)),
-        ArtworkChoices.ToLookup(choice => (choice.Type, choice.Url), choice => (choice.IsSelected, choice.IsExplicit)));
+        ArtworkChoices.ToLookup(choice => (choice.Type, choice.Document == null ? null : choice.Url),
+            choice => (choice.IsSelected, choice.IsExplicit)));
 
     private bool RebuildImportChoices(ScraperSearchResult? result, ImportSelection? selection = null, bool applying = false)
     {
@@ -515,7 +529,10 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                 pair.Key);
         }
 
-        AddArtworkChoice(AssetType.Cover, T("Button.Cover", "Cover"), result.CoverUrl, settings.ImportCover);
+        AddArtworkChoice(AssetType.Cover, T("Button.Cover", "Cover"), result.CoverUrl, settings.ImportCover, result);
+        AddArtworkChoice(AssetType.Box3D, ShelfStrings.Box3D, result.Box3DUrl, settings.ImportBox3D, result);
+        AddArtworkChoice(AssetType.CoverSpine, ShelfStrings.CoverSpine, result.CoverSpineUrl, settings.ImportCoverSpine, result);
+        AddArtworkChoice(AssetType.CoverBack, ShelfStrings.CoverBack, result.CoverBackUrl, settings.ImportCoverBack, result);
         AddArtworkChoice(AssetType.Wallpaper, T("NodeSettings_ArtworkWallpaperLabel", "Wallpaper"), result.WallpaperUrl, settings.ImportWallpaper);
         AddArtworkChoice(AssetType.Screenshot, T("Button.Screenshot", "Screenshot"), result.ScreenshotUrl, settings.ImportScreenshot);
         AddArtworkChoice(AssetType.Logo, T("Button.Logo", "Logo"), result.LogoUrl, settings.ImportLogo);
@@ -530,7 +547,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                 document.GetDisplayLabel(T("ScrapeDialog.Manual", "Manual")),
                 document.Url,
                 T("ScrapeDialog.DocumentAvailableStatus", "PDF document; no preview. Existing documents are retained; identical files are skipped."),
-                settings.ImportManuals,
+                _allArtworkSelected ?? settings.ImportManuals,
                 document));
         }
         var hasNewChoices = false;
@@ -539,7 +556,8 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
             foreach (var choice in MetadataChoices)
                 RestoreSelection(selection.Metadata[(choice.Field, choice.CustomFieldKey)], choice.SetSelection);
             foreach (var choice in ArtworkChoices)
-                RestoreSelection(selection.Artwork[(choice.Type, choice.Url)], choice.SetSelection);
+                RestoreSelection(selection.Artwork[(choice.Type, choice.Document == null ? null : choice.Url)],
+                    choice.SetSelection);
         }
         RefreshChoiceCommandStates();
         return hasNewChoices;
@@ -640,7 +658,8 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                ImportSettings.ExistingDataMode == ScraperExistingDataMode.OverwriteAlways;
     }
 
-    private void AddArtworkChoice(AssetType type, string label, string? url, bool enabledByDefault)
+    private void AddArtworkChoice(AssetType type, string label, string? url, bool enabledByDefault,
+        ScraperSearchResult? packaging = null)
     {
         if (string.IsNullOrWhiteSpace(url))
             return;
@@ -649,6 +668,16 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
         var status = hasExisting
             ? T("ScrapeDialog.ArtworkExistingStatus", "Existing media is retained; this file will be added.")
             : T("ScrapeDialog.ArtworkMissingStatus", "No media of this type exists yet.");
+
+        if (packaging?.PackagingRegions.TryGetValue(type, out var region) == true)
+        {
+            var reference = packaging.PackagingRegion;
+            var regionalText = reference != null && !string.Equals(region, reference, StringComparison.OrdinalIgnoreCase)
+                ? string.Format(T("ScrapeDialog.PackagingRegionMismatch", "Region {0} differs from the packaging region {1}."),
+                    region.ToUpperInvariant(), reference.ToUpperInvariant())
+                : string.Format(T("ScrapeDialog.PackagingRegion", "Region {0}."), region.ToUpperInvariant());
+            status = regionalText + " " + status;
+        }
 
         if (type == AssetType.Video)
         {
@@ -664,7 +693,7 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
             label,
             url,
             status,
-            enabledByDefault && (!hasExisting || ImportSettings.AppendAssetsDuringBulkScrape)));
+            _allArtworkSelected ?? (enabledByDefault && (!hasExisting || ImportSettings.AppendAssetsDuringBulkScrape))));
     }
 
     private static string DisplayValue(string? value)
@@ -676,8 +705,11 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
             choice.SetSelection(selected, explicitly: true);
     }
 
+    private bool? _allArtworkSelected;
+
     private void SetArtworkSelection(bool selected)
     {
+        _allArtworkSelected = selected;
         foreach (var choice in ArtworkChoices)
             choice.SetSelection(selected, explicitly: true);
     }
@@ -736,6 +768,9 @@ public partial class ScrapeDialogViewModel : ViewModelBase, IDisposable
                 .Select(choice => choice.Document!)
                 .ToList(),
             CoverUrl = selectedArtwork.Contains(AssetType.Cover) ? source.CoverUrl : null,
+            Box3DUrl = selectedArtwork.Contains(AssetType.Box3D) ? source.Box3DUrl : null,
+            CoverSpineUrl = selectedArtwork.Contains(AssetType.CoverSpine) ? source.CoverSpineUrl : null,
+            CoverBackUrl = selectedArtwork.Contains(AssetType.CoverBack) ? source.CoverBackUrl : null,
             WallpaperUrl = selectedArtwork.Contains(AssetType.Wallpaper) ? source.WallpaperUrl : null,
             ScreenshotUrl = selectedArtwork.Contains(AssetType.Screenshot) ? source.ScreenshotUrl : null,
             LogoUrl = selectedArtwork.Contains(AssetType.Logo) ? source.LogoUrl : null,

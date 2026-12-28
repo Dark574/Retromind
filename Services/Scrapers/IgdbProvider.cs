@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -10,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Models;
 using Retromind.Helpers;
+using Retromind.Resources;
 
 namespace Retromind.Services.Scrapers;
 
@@ -17,7 +19,7 @@ namespace Retromind.Services.Scrapers;
 /// IGDB metadata provider implementing IMetadataProvider.
 /// Handles authentication and search for game metadata.
 /// </summary>
-public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider, IGameSystemPlatformMatcher
+public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider, IGameSystemPlatformMatcher, IMetadataResultEnricher
 {
     private readonly ScraperConfig _config;
     // Use a shared static HttpClient to prevent socket exhaustion
@@ -31,7 +33,7 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider, IGam
         new(TimeSpan.FromMilliseconds(275));
 
     private const string TwitchTokenUrl = "https://id.twitch.tv/oauth2/token";
-    private const string IgdbApiUrl = "https://api.igdb.com/v4/games";
+    private const string IgdbApiUrl = "https://api.igdb.com/v4/";
     private const int TokenExpiryBufferSeconds = 60; // Buffer to avoid edge-case expirations
     private const int MaxRetries = 3;
     private const int MaxSearchResults = 40;
@@ -180,8 +182,10 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider, IGam
         {
             var escapedQuery = EscapeIgdbSearchQuery(query);
             var igdbQuery = BuildIgdbQuery(escapedQuery, IgdbExtendedFields, platformIds);
-            using var response = await SendIgdbQueryAsync(igdbQuery, creds.ClientId, cancellationToken)
+            using var response = await SendIgdbQueryAsync("games", igdbQuery, creds.ClientId, cancellationToken)
                 .ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                throw new MetadataQuotaExceededException(ShelfStrings.Text("IgdbRequestLimit"));
             response.EnsureSuccessStatusCode();
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -318,15 +322,96 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider, IGam
         {
             throw;
         }
+        catch (MetadataQuotaExceededException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             throw new Exception($"IGDB search error: {ex.Message}", ex);
         }
     }
 
-    /// <summary>
-    /// Helper for fixing IGDB image URLs to high-res with protocol.
-    /// </summary>
+    public Task EnrichAsync(ScraperSearchResult result, CancellationToken cancellationToken = default) =>
+        EnrichAsync(result, MetadataEnrichmentRequest.All, cancellationToken);
+
+    public async Task EnrichAsync(ScraperSearchResult result, MetadataEnrichmentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!request.Logo || !string.IsNullOrWhiteSpace(result.LogoUrl) ||
+            !long.TryParse(result.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var gameId) || gameId <= 0)
+            return;
+
+        try
+        {
+            if (!await ConnectAsync(cancellationToken).ConfigureAwait(false))
+                throw new HttpRequestException();
+            var body = FormattableString.Invariant(
+                $"fields game,alpha_channel,animated,image_id,image_type.name,url,width,height; where game = {gameId}; limit 100;");
+            using var response = await SendIgdbQueryAsync("logos", body, GetCredentials().ClientId, cancellationToken)
+                .ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                throw new MetadataQuotaExceededException(ShelfStrings.Text("IgdbLogoRateLimit"));
+            response.EnsureSuccessStatusCode();
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (JsonNode.Parse(json) is not JsonArray logos)
+                throw new System.Text.Json.JsonException();
+            result.LogoUrl = logos.OfType<JsonObject>()
+                .Where(logo => long.TryParse(logo["game"]?.ToString(), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out var associatedGame) && associatedGame == gameId)
+                .Select(logo => (Logo: logo, Url: GetLogoUrl(logo)))
+                .Where(entry => entry.Url != null)
+                .OrderBy(entry => IsTruthy(entry.Logo["animated"]))
+                .ThenByDescending(entry => IsTruthy(entry.Logo["alpha_channel"]))
+                .ThenByDescending(entry => IsColorLogo(entry.Logo["image_type"]))
+                .ThenByDescending(entry => LogoResolution(entry.Logo))
+                .Select(entry => entry.Url)
+                .FirstOrDefault();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (MetadataQuotaExceededException) { throw; }
+        catch (Exception ex)
+        {
+            if (ex is HttpRequestException { StatusCode: { } status })
+                throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture,
+                    ShelfStrings.Text("IgdbLogoHttpError"), (int)status));
+            throw new InvalidOperationException(ShelfStrings.Text("IgdbLogoError"));
+        }
+    }
+
+    private static bool IsColorLogo(JsonNode? imageType)
+    {
+        var type = (imageType as JsonObject)?["name"]?.ToString() ?? imageType?.ToString() ?? "";
+        return type.Contains("color", StringComparison.OrdinalIgnoreCase) ||
+               type.Contains("colour", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static long LogoResolution(JsonObject logo) =>
+        Dimension(logo["width"], 1920) * Dimension(logo["height"], 1080);
+
+    private static long Dimension(JsonNode? value, int maximum) =>
+        int.TryParse(value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var size)
+            ? Math.Min(size, maximum) : 0;
+
+    private static string? GetLogoUrl(JsonObject logo)
+    {
+        var imageId = logo["image_id"]?.ToString();
+        if (imageId is not { Length: > 0 })
+        {
+            var url = logo["url"]?.ToString();
+            if (url?.StartsWith("//", StringComparison.Ordinal) == true)
+                url = "https:" + url;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
+                !uri.Host.Equals("images.igdb.com", StringComparison.OrdinalIgnoreCase))
+                return null;
+            imageId = System.IO.Path.GetFileNameWithoutExtension(uri.AbsolutePath);
+        }
+
+        // Request PNG explicitly so an alpha channel is never flattened by a JPG URL.
+        return imageId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') && imageId.Length != 0
+            ? $"https://images.igdb.com/igdb/image/upload/t_1080p/{imageId}.png" : null;
+    }
+
     private string FixIgdbImageUrl(string url, string size)
     {
         if (url.StartsWith("//")) url = "https:" + url;
@@ -345,13 +430,18 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider, IGam
             await _requestRateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             var response = await sendAction(cancellationToken).ConfigureAwait(false);
 
-            if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests &&
+            if (response.StatusCode == HttpStatusCode.TooManyRequests &&
                 retry < MaxRetries)
             {
+                var retryAfter = response.Headers.RetryAfter?.Delta ??
+                    response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow;
+                var delay = TimeSpan.FromSeconds(Math.Pow(2, retry));
+                if (retryAfter is { } wait && wait > delay)
+                    delay = wait;
+                if (delay > TimeSpan.FromSeconds(30))
+                    return response;
                 response.Dispose();
-                await Task.Delay(
-                        TimeSpan.FromSeconds(Math.Pow(2, retry)),
-                        cancellationToken)
+                await Task.Delay(delay, cancellationToken)
                     .ConfigureAwait(false);
                 continue;
             }
@@ -362,11 +452,11 @@ public class IgdbProvider : IMetadataProvider, IGameSystemMetadataProvider, IGam
         return null;
     }
 
-    private async Task<HttpResponseMessage> SendIgdbQueryAsync(string body, string clientId, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendIgdbQueryAsync(string endpoint, string body, string clientId, CancellationToken cancellationToken)
     {
         var response = await SendWithRetryAsync(async token =>
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, IgdbApiUrl);
+            using var request = new HttpRequestMessage(HttpMethod.Post, IgdbApiUrl + endpoint);
             request.Headers.Add("Client-ID", clientId);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
             request.Content = new StringContent(body, Encoding.UTF8, "text/plain");

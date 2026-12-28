@@ -5,6 +5,7 @@ using System.Linq;
 using System.IO;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.Scrapers;
 
 namespace Retromind.Services;
 
@@ -48,13 +49,25 @@ internal sealed record MediaArtworkEdit(MediaItem Item, IReadOnlyList<MediaAsset
     }
 }
 
+internal sealed record ScrapedMediaEdit(MediaItem Item, IReadOnlyList<MediaAsset> Additions,
+    ScraperSearchResult Result, ScraperImportSettings Settings)
+{
+    internal void Apply(MediaItem target)
+    {
+        ScrapedMetadataApplier.Apply(target, Result, Settings);
+        foreach (var asset in Additions)
+            target.Assets.Add(new MediaAsset { Id = asset.Id, Type = asset.Type, RelativePath = asset.RelativePath });
+    }
+}
+
 /// <summary>Changes to overlay on the library snapshot and publish only after its atomic write.</summary>
 internal sealed record ShelfLibraryEdit(
     IReadOnlyDictionary<MediaItem, ShelfPackaging?> Items,
     ShelfCategoryEdit? Category = null,
-    MediaArtworkEdit? Artwork = null)
+    MediaArtworkEdit? Artwork = null,
+    ScrapedMediaEdit? Scrape = null)
 {
-    internal bool HasChanges => Items.Count != 0 || Category != null || Artwork != null;
+    internal bool HasChanges => Items.Count != 0 || Category != null || Artwork != null || Scrape != null;
 
     internal void Apply(MediaNode original, MediaNode snapshot)
     {
@@ -72,5 +85,7 @@ internal sealed record ShelfLibraryEdit(
             snapshot.ShelfPackaging = packaging;
         if (Artwork is { } artwork && ReferenceEquals(artwork.Item, original))
             artwork.Apply(snapshot);
+        if (Scrape is { } scrape && ReferenceEquals(scrape.Item, original))
+            scrape.Apply(snapshot);
     }
 }

@@ -17,6 +17,9 @@ public sealed record MetadataEnrichmentRequest
         Platform = true,
         Publisher = true,
         Cover = true,
+        Box3D = true,
+        CoverSpine = true,
+        CoverBack = true,
         Wallpaper = true,
         Screenshot = true,
         Logo = true,
@@ -32,6 +35,9 @@ public sealed record MetadataEnrichmentRequest
     public bool Publisher { get; init; }
 
     public bool Cover { get; init; }
+    public bool Box3D { get; init; }
+    public bool CoverSpine { get; init; }
+    public bool CoverBack { get; init; }
     public bool Wallpaper { get; init; }
     public bool Screenshot { get; init; }
     public bool Logo { get; init; }
@@ -41,7 +47,8 @@ public sealed record MetadataEnrichmentRequest
     public bool ControlPanel { get; init; }
 
     public bool HasAnyMetadata => Developer || Genre || Platform || Publisher;
-    public bool HasAnyArtwork => Cover || Wallpaper || Screenshot || Logo || Video || Marquee || Bezel || ControlPanel;
+    internal bool HasStandardArtwork => Cover || Wallpaper || Screenshot || Logo || Video || Marquee || Bezel || ControlPanel;
+    public bool HasAnyArtwork => HasStandardArtwork || Box3D || CoverSpine || CoverBack;
     public bool HasAny => HasAnyMetadata || HasAnyArtwork;
 
     public static MetadataEnrichmentRequest ForBulk(
@@ -67,6 +74,9 @@ public sealed record MetadataEnrichmentRequest
             Platform = NeedsMetadata(settings.ImportPlatform, item.Platform),
             Publisher = NeedsMetadata(settings.ImportPublisher, item.Publisher),
             Cover = NeedsArtwork(settings.ImportCover, AssetType.Cover),
+            Box3D = NeedsArtwork(settings.ImportBox3D, AssetType.Box3D),
+            CoverSpine = NeedsArtwork(settings.ImportCoverSpine, AssetType.CoverSpine),
+            CoverBack = NeedsArtwork(settings.ImportCoverBack, AssetType.CoverBack),
             Wallpaper = NeedsArtwork(settings.ImportWallpaper, AssetType.Wallpaper),
             Screenshot = NeedsArtwork(settings.ImportScreenshot, AssetType.Screenshot),
             Logo = NeedsArtwork(settings.ImportLogo, AssetType.Logo),

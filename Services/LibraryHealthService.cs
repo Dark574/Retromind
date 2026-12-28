@@ -377,6 +377,8 @@ public sealed class LibraryHealthService
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         var normalized = Path.GetFullPath(file);
+                        if (FileManagementService.IsPendingScrapePath(normalized) && !referencedAssets.Contains(normalized))
+                            continue;
                         if (packaging && (PackagingAssetMatcher.IsTemporary(file) || !PackagingAssetMatcher.IsSafeFile(file)))
                             continue;
                         assetFileCount++;

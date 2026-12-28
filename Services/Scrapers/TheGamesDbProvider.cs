@@ -251,12 +251,8 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
 
                     if (!string.IsNullOrWhiteSpace(id) && boxartData != null && boxartData[id] is JsonArray artArray)
                     {
-                        result.CoverUrl = SelectBoxartUrl(artArray, boxartBaseUrl,
-                            a => string.Equals(a["type"]?.ToString(), "boxart", StringComparison.OrdinalIgnoreCase) &&
-                                 string.Equals(a["side"]?.ToString(), "front", StringComparison.OrdinalIgnoreCase))
-                                         ?? SelectBoxartUrl(artArray, boxartBaseUrl,
-                                             a => string.Equals(a["type"]?.ToString(), "boxart", StringComparison.OrdinalIgnoreCase))
-                                         ?? SelectBoxartUrl(artArray, boxartBaseUrl, _ => true);
+                        result.CoverUrl = SelectBoxartSide(artArray, boxartBaseUrl, "front");
+                        result.CoverBackUrl = SelectBoxartSide(artArray, boxartBaseUrl, "back");
 
                         result.WallpaperUrl = SelectBoxartUrl(artArray, boxartBaseUrl,
                             a => string.Equals(a["type"]?.ToString(), "fanart", StringComparison.OrdinalIgnoreCase))
@@ -346,6 +342,7 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
         ScraperSearchResult result,
         MetadataEnrichmentRequest request) =>
         (request.Cover && string.IsNullOrWhiteSpace(result.CoverUrl)) ||
+        (request.CoverBack && string.IsNullOrWhiteSpace(result.CoverBackUrl)) ||
         (request.Wallpaper && string.IsNullOrWhiteSpace(result.WallpaperUrl)) ||
         (request.Screenshot && string.IsNullOrWhiteSpace(result.ScreenshotUrl)) ||
         (request.Logo && string.IsNullOrWhiteSpace(result.LogoUrl)) ||
@@ -383,6 +380,12 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
 
         return $"{baseUrl}/{fileName.TrimStart('/')}";
     }
+
+    private static string? SelectBoxartSide(JsonArray images, string baseUrl, string side) =>
+        SelectBoxartUrl(images, baseUrl, image => image is JsonObject &&
+            string.Equals(image["type"]?.ToString(), "boxart", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(image["side"]?.ToString(), side, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(image["filename"]?.ToString()));
 
     private static bool TypeEqualsOrContains(string? actualType, string expected)
     {
@@ -461,8 +464,18 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
                           ?? data["base_url"]?["medium"]?.ToString()
                           ?? string.Empty;
 
+            var rawImages = data["images"] ?? data;
+            var gameImages = rawImages is JsonObject keyedImages ? keyedImages[gameId] as JsonArray : rawImages as JsonArray;
+            if (gameImages != null)
+            {
+                if (request.Cover && string.IsNullOrWhiteSpace(result.CoverUrl))
+                    result.CoverUrl = SelectBoxartSide(gameImages, baseUrl, "front");
+                if (request.CoverBack && string.IsNullOrWhiteSpace(result.CoverBackUrl))
+                    result.CoverBackUrl = SelectBoxartSide(gameImages, baseUrl, "back");
+            }
+
             var candidates = new List<string>();
-            CollectImageCandidates(data["images"] ?? data, candidates);
+            CollectImageCandidates(gameImages ?? rawImages, candidates);
             if (candidates.Count == 0)
                 return;
 
@@ -476,12 +489,6 @@ public class TheGamesDbProvider : IMetadataProvider, IBulkMetadataProvider, IMet
             {
                 result.LogoUrl = resolved.FirstOrDefault(p =>
                     ContainsAny(p, "clearlogo", "/logo/", "_logo", "logo/"));
-            }
-
-            if (request.Cover && string.IsNullOrWhiteSpace(result.CoverUrl))
-            {
-                result.CoverUrl = resolved.FirstOrDefault(p =>
-                    ContainsAny(p, "boxart/front", "boxart") && !ContainsAny(p, "back"));
             }
 
             if (request.Wallpaper && string.IsNullOrWhiteSpace(result.WallpaperUrl))

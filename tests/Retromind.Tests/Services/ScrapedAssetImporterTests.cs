@@ -1,4 +1,5 @@
 using System.Net;
+using System.Collections.ObjectModel;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
@@ -10,6 +11,135 @@ namespace Retromind.Tests.Services;
 
 public sealed class ScrapedAssetImporterTests
 {
+    [Fact]
+    public async Task PackagingValidatesOriginalBytesAndDeduplicatesAcrossRepeatedImports()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
+        var image = MakePng(SKColors.OrangeRed);
+        using var handler = new RecordingHttpHandler(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = request.RequestUri!.AbsolutePath == "/bad" ? new StringContent("<html>invalid</html>") :
+                new ByteArrayContent(image)
+        });
+        using var client = new HttpClient(handler);
+        var errors = new RecordingErrorService();
+        var importer = new ScrapedAssetImporter(client, new FileManagementService(AppPaths.LibraryRoot, errors), errors);
+        var item = new MediaItem("Fixture") { Id = "12345678-fixture" };
+        var settings = new ScraperImportSettings { ImportBox3D = true, ImportCoverSpine = true, ImportCoverBack = true };
+        var result = new ScraperSearchResult
+        {
+            Box3DUrl = "https://images.example/file.jpg",
+            CoverSpineUrl = "https://images.example/bad?token=fixture-only",
+            CoverBackUrl = "https://images.example/download.php"
+        };
+        var failures = new List<string>();
+        var outcome = await importer.ImportAsync(item, result, ["Games"], settings, true, onImageError: failures.Add);
+        Assert.True(outcome.Changed);
+        Assert.Single(failures);
+        Assert.DoesNotContain("fixture-only", failures[0]);
+        Assert.Equal(new[] { AssetType.Box3D, AssetType.CoverBack }, item.Assets.Select(asset => asset.Type));
+        Assert.All(item.Assets, asset => Assert.EndsWith(".png", asset.RelativePath));
+        Assert.Equal(image, File.ReadAllBytes(item.Assets[0].AbsolutePath));
+        Assert.True(SearchQueryMatcher.Create("missing:cover").Matches(item));
+        var ids = item.Assets.Select(asset => asset.Id).ToArray();
+
+        result.CoverSpineUrl = null;
+        result.Box3DUrl = "https://images.example/another-url.webp";
+        Assert.False((await importer.ImportAsync(item, result, ["Games"], settings, true)).Changed);
+        Assert.Equal(5, handler.RequestCount);
+        Assert.Equal(ids, item.Assets.Select(asset => asset.Id));
+    }
+
+    [Fact]
+    public async Task FailedLibraryWriteLeavesOnlyPreviouslyAssignedBytesAndReferences()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
+        var errors = new RecordingErrorService();
+        var fileService = new FileManagementService(AppPaths.LibraryRoot, errors);
+        var data = new MediaDataService();
+        byte[] image = MakePng(SKColors.Turquoise);
+        using var handler = new RecordingHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent(image) });
+        using var client = new HttpClient(handler);
+        var importer = new ScrapedAssetImporter(client, fileService, errors);
+        var item = new MediaItem("Fixture")
+        {
+            Id = "12345678-fixture", Description = "Original", ShelfPackaging = new("dvd", null, .17),
+            DismissedPackagingPaths = ["Library/Games/CoverBack/suppressed.png"]
+        };
+        const string legacy = "Library/Games/Cover/Fixture__12345678_Cover_01.png";
+        temp.CreateFile(legacy, "shared");
+        var front = new MediaAsset { Type = AssetType.Cover, RelativePath = legacy };
+        item.Assets.Add(front);
+        var second = new MediaItem("Other") { Assets = [new MediaAsset { Type = AssetType.Cover, RelativePath = legacy }] };
+        var roots = new ObservableCollection<MediaNode> { new("Games") { Items = [item, second] } };
+        var tracker = new LibraryChangeTracker(data, (_, _) => { });
+        var result = new ScraperSearchResult { Description = "Imported", Box3DUrl = "https://images.example/box" };
+        var settings = new ScraperImportSettings { ImportBox3D = true, ExistingDataMode = ScraperExistingDataMode.OverwriteAlways };
+        await UiThreadHelper.InvokeAsync(() => tracker.Initialize(roots));
+        try
+        {
+            await data.SaveJsonAsync(data.Serialize(roots));
+            var file = temp.GetPath("retromind_tree.json");
+            var previous = File.ReadAllBytes(file);
+            var tempPath = temp.CreateDirectory("retromind_tree.tmp");
+            try
+            {
+                await Assert.ThrowsAnyAsync<Exception>(() => import()).WaitAsync(TimeSpan.FromSeconds(15));
+            }
+            finally { Directory.Delete(tempPath); }
+            Assert.Equal(previous, File.ReadAllBytes(file));
+            Assert.Same(front, Assert.Single(item.Assets));
+            Assert.Equal("Original", item.Description);
+            Assert.Single(Directory.EnumerateFiles(AppPaths.LibraryRoot, "*", SearchOption.AllDirectories));
+            var saved = Assert.Single((await data.LoadAsync()).Single().Items, row => row.Id == item.Id);
+            Assert.DoesNotContain(fileService.ScanItemAssets(saved, ["Games"]), asset => asset.Type == AssetType.Box3D);
+            Assert.True((await import()).Changed);
+            Assert.Equal("Imported", item.Description);
+            Assert.Same(front, item.Assets[0]);
+            Assert.Equal(AssetType.Box3D, item.Assets[1].Type);
+            Assert.Single(item.DismissedPackagingPaths!);
+            Assert.Equal("shared", File.ReadAllText(temp.GetPath(legacy)));
+        }
+        finally { await UiThreadHelper.InvokeAsync(tracker.StopTracking); }
+
+        Task<(bool Changed, string? DocumentImportError)> import() => importer.ImportAsync(item, result, ["Games"], settings, false,
+            persist: (assets, _) => tracker.CommitShelfEditAsync(() =>
+                new(new Dictionary<MediaItem, ShelfPackaging?>(), Scrape: new(item, assets, result, settings))));
+    }
+
+    [Fact]
+    public async Task PendingCopyNeverBecomesAnUnassignedStartupMatch()
+    {
+        using var temp = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")));
+        var files = new FileManagementService(AppPaths.LibraryRoot, new RecordingErrorService());
+        var item = new MediaItem("Fixture") { Id = "12345678-fixture" };
+        var source = temp.CreateFile("original.png");
+        using var transaction = await files.PrepareAssetTransactionAsync(item, ["Games"],
+            [new(source, AssetType.Box3D), new(source, AssetType.Cover)], [], protectScrapedPaths: true);
+        Assert.All(transaction.ImportedAssets, asset => Assert.True(File.Exists(asset.AbsolutePath)));
+        var restarted = new FileManagementService(AppPaths.LibraryRoot, new RecordingErrorService());
+        Assert.Empty(restarted.ScanItemAssets(item, ["Games"]));
+        item.Assets.Add(transaction.ImportedAssets.Single(asset => asset.Type == AssetType.Cover));
+        Assert.Equal(item.Assets[0].Id, Assert.Single(restarted.ScanItemAssets(item, ["Games"])).Id);
+        item.Assets.Clear();
+        transaction.Rollback();
+        Assert.Empty(Directory.EnumerateFiles(AppPaths.LibraryRoot, "*", SearchOption.AllDirectories));
+    }
+
+    private static byte[] MakePng(SKColor color)
+    {
+        using var image = new SKBitmap(32, 24);
+        image.Erase(color);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
+    }
+
     [Fact]
     public async Task ImportAsync_SavesOriginalArtworkEvenWhenASmallerPreviewIsCached()
     {

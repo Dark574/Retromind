@@ -6485,4 +6485,17 @@ Remaining download size: {4}</value>
     <data name="LibraryHealth.PackagingMismatchFormat" xml:space="preserve"><value>{0} · Folder {1} · Filename {2}</value></data>
     <data name="LibraryHealth.PackagingCandidates" xml:space="preserve"><value>Possible items</value></data>
     <data name="LibraryHealth.ProtectedPackagingCandidates" xml:space="preserve"><value>Protected items are hidden.</value></data>
+    <data name="Shelf.IgdbLogoRateLimit" xml:space="preserve"><value>IGDB’s request limit was reached while loading logos.</value></data>
+    <data name="Shelf.IgdbLogoHttpError" xml:space="preserve"><value>The IGDB logo request returned HTTP {0}.</value></data>
+    <data name="Shelf.IgdbLogoError" xml:space="preserve"><value>The IGDB logos could not be loaded.</value></data>
+    <data name="ScrapeDialog.PackagingRegionMismatch" xml:space="preserve"><value>Region {0} differs from the packaging region {1}.</value></data>
+    <data name="ScrapeDialog.PackagingRegion" xml:space="preserve"><value>Region {0}.</value></data>
+    <data name="ScrapeDialog.MediaUnavailable" xml:space="preserve"><value>{0}: The provider no longer has this file.</value></data>
+    <data name="ScrapeDialog.MediaHttpError" xml:space="preserve"><value>{0}: The provider returned HTTP {1}.</value></data>
+    <data name="ScrapeDialog.MediaInvalid" xml:space="preserve"><value>{0}: The download is invalid, incomplete or too large.</value></data>
+    <data name="ScrapeDialog.MediaDownloadError" xml:space="preserve"><value>{0}: Could not download or read the file.</value></data>
+    <data name="ScrapeDialog.PartialMediaSaved" xml:space="preserve"><value>The remaining selected changes were saved.</value></data>
+    <data name="ScrapeDialog.ArtworkSaveFailed" xml:space="preserve"><value>The import could not be saved. Check the library folder and file permissions.</value></data>
+    <data name="ScrapeDialog.ArtworkSaveInProgress" xml:space="preserve"><value>The scraper is saving this item. Open the editor again after it completes.</value></data>
+    <data name="Shelf.IgdbRequestLimit" xml:space="preserve"><value>IGDB’s request limit was reached.</value></data>
 </root>

@@ -37,61 +37,137 @@ public sealed class ScrapedAssetImporter
         List<string> nodePath,
         ScraperImportSettings settings,
         bool appendAssetsWhenTypeExists,
-        Action<AssetType>? onAssetImportFailed = null)
+        Action<AssetType>? onAssetImportFailed = null,
+        Func<IReadOnlyList<MediaAsset>, CancellationToken, Task<bool>>? persist = null,
+        Action<string>? onImageError = null,
+        CancellationToken cancellationToken = default)
     {
-        var changed = false;
+        var owner = new MediaItem(item.Title) { Id = item.Id };
+        var existing = item.Assets.Select(asset => new MediaAsset
+            { Type = asset.Type, RelativePath = asset.RelativePath }).ToArray();
+        var directory = await Task.Run(() => Directory.CreateTempSubdirectory("retromind-scraped-assets-"), cancellationToken)
+            .ConfigureAwait(false);
+        try
+        {
+            var prepared = await Task.Run(() => DownloadSelectedAsync(directory.FullName, existing, result, settings,
+                appendAssetsWhenTypeExists, onAssetImportFailed, onImageError, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
 
-        if (await TryImportScrapedAssetAsync(item, nodePath, AssetType.Cover, result.CoverUrl, settings.ImportCover, appendAssetsWhenTypeExists, onAssetImportFailed))
-            changed = true;
+            using var transaction = prepared.Imports.Count == 0 ? null : await Task.Run(() =>
+                _fileService.PrepareAssetTransactionAsync(owner, nodePath, prepared.Imports, [],
+                    protectScrapedPaths: persist != null, cancellationToken: cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
+            var assets = transaction?.ImportedAssets ?? Array.Empty<MediaAsset>();
+            cancellationToken.ThrowIfCancellationRequested();
 
-        if (await TryImportScrapedAssetAsync(item, nodePath, AssetType.Wallpaper, result.WallpaperUrl, settings.ImportWallpaper, appendAssetsWhenTypeExists, onAssetImportFailed))
-            changed = true;
+            if (persist == null)
+            {
+                if (assets.Count > 0)
+                    await UiThreadHelper.InvokeAsync(() =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        foreach (var asset in assets)
+                            item.Assets.Add(asset);
+                    }).ConfigureAwait(false);
+                transaction?.Commit();
+                return (assets.Count > 0, prepared.DocumentError);
+            }
 
-        if (await TryImportScrapedAssetAsync(item, nodePath, AssetType.Screenshot, result.ScreenshotUrl, settings.ImportScreenshot, appendAssetsWhenTypeExists, onAssetImportFailed))
-            changed = true;
+            try
+            {
+                var changed = await persist(assets, cancellationToken).ConfigureAwait(false);
+                if (changed)
+                    transaction?.CommitAfterLibrarySave();
+                return (changed, prepared.DocumentError);
+            }
+            catch (ArtworkLibraryRecoveryException)
+            {
+                // A failed rollback of the library file leaves its references uncertain.
+                transaction?.CommitAfterLibrarySave(retainPendingMarkers: true);
+                throw;
+            }
+        }
+        finally
+        {
+            try { directory.Delete(recursive: true); }
+            catch { /* The temporary files are outside all managed asset folders. */ }
+        }
+    }
 
-        if (await TryImportScrapedAssetAsync(item, nodePath, AssetType.Logo, result.LogoUrl, settings.ImportLogo, appendAssetsWhenTypeExists, onAssetImportFailed))
-            changed = true;
+    private async Task<(List<FileManagementService.AssetImportRequest> Imports, string? DocumentError)> DownloadSelectedAsync(
+        string directory, IReadOnlyList<MediaAsset> existing, ScraperSearchResult result, ScraperImportSettings settings,
+        bool append, Action<AssetType>? onAssetImportFailed, Action<string>? onImageError, CancellationToken token)
+    {
+        var imports = new List<FileManagementService.AssetImportRequest>();
+        (AssetType Type, string? Url, bool Enabled)[] images =
+        [
+            (AssetType.Cover, result.CoverUrl, settings.ImportCover),
+            (AssetType.Box3D, result.Box3DUrl, settings.ImportBox3D),
+            (AssetType.CoverSpine, result.CoverSpineUrl, settings.ImportCoverSpine),
+            (AssetType.CoverBack, result.CoverBackUrl, settings.ImportCoverBack),
+            (AssetType.Wallpaper, result.WallpaperUrl, settings.ImportWallpaper),
+            (AssetType.Screenshot, result.ScreenshotUrl, settings.ImportScreenshot),
+            (AssetType.Logo, result.LogoUrl, settings.ImportLogo),
+            (AssetType.Video, result.VideoUrl, settings.ImportVideo),
+            (AssetType.Marquee, result.MarqueeUrl, settings.ImportMarquee),
+            (AssetType.Bezel, result.BezelUrl, settings.ImportBezel),
+            (AssetType.ControlPanel, result.ControlPanelUrl, settings.ImportControlPanel)
+        ];
+        foreach (var (type, url, enabled) in images)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!enabled || string.IsNullOrWhiteSpace(url) || !append && existing.Any(asset => asset.Type == type))
+                continue;
+            try
+            {
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
+                    uri.UserInfo.Length != 0)
+                    throw new InvalidDataException();
+                var path = Path.Combine(directory, type + (type == AssetType.Video ? GetScrapedAssetExtension(url, type) : ".download"));
+                await DownloadScrapedAssetAsync(url, path, type, token).ConfigureAwait(false);
+                if (type != AssetType.Video)
+                {
+                    var extension = ValidateImage(path, token);
+                    var renamed = Path.ChangeExtension(path, extension);
+                    File.Move(path, renamed);
+                    path = renamed;
+                }
+                if (!await ScrapedDocumentImporter.HasIdenticalAssetAsync(path,
+                    ScrapedDocumentImporter.ExistingPaths(existing, type), token).ConfigureAwait(false))
+                    imports.Add(new(path, type));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+            {
+                onAssetImportFailed?.Invoke(type);
+                onImageError?.Invoke(DescribeImageFailure(type, ex));
+                Debug.WriteLine($"[Scraper] Could not download {type}: {ex.GetType().Name}");
+            }
+        }
 
-        if (await TryImportScrapedAssetAsync(item, nodePath, AssetType.Video, result.VideoUrl, settings.ImportVideo, appendAssetsWhenTypeExists, onAssetImportFailed))
-            changed = true;
-
-        if (await TryImportScrapedAssetAsync(item, nodePath, AssetType.Marquee, result.MarqueeUrl, settings.ImportMarquee, appendAssetsWhenTypeExists, onAssetImportFailed))
-            changed = true;
-
-        if (await TryImportScrapedAssetAsync(item, nodePath, AssetType.Bezel, result.BezelUrl, settings.ImportBezel, appendAssetsWhenTypeExists, onAssetImportFailed))
-            changed = true;
-
-        if (await TryImportScrapedAssetAsync(item, nodePath, AssetType.ControlPanel, result.ControlPanelUrl, settings.ImportControlPanel, appendAssetsWhenTypeExists, onAssetImportFailed))
-            changed = true;
-
-        string? documentImportError = null;
+        string? documentError = null;
         if (settings.ImportManuals)
         {
+            var documents = ScrapedDocumentImporter.ExistingPaths(existing, AssetType.Manual).ToList();
             foreach (var document in result.Documents)
             {
+                token.ThrowIfCancellationRequested();
                 try
                 {
-                    var existing = await UiThreadHelper.InvokeAsync(() => item.Assets.ToList());
-                    var imported = await _documentImporter.ImportAsync(document,
-                        document.GetDisplayLabel(GetText("ScrapeDialog.Manual", "Manual")), item, nodePath, existing);
-                    if (imported.Asset != null)
-                    {
-                        await UiThreadHelper.InvokeAsync(() => item.Assets.Add(imported.Asset));
-                        changed = true;
-                    }
-                    else if (!imported.IsDuplicate)
-                    {
-                        // FileManagementService has already diagnosed the failed publication.
-                        documentImportError ??= GetText("ScrapeDialog.DocumentSaveFailed", "The document could not be saved.");
-                    }
+                    var documentDirectory = Path.Combine(directory, Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(documentDirectory);
+                    var path = await _documentImporter.PrepareAsync(document,
+                        document.GetDisplayLabel(GetText("ScrapeDialog.Manual", "Manual")), documentDirectory, token)
+                        .ConfigureAwait(false);
+                    if (await ScrapedDocumentImporter.HasIdenticalAssetAsync(path, documents, token).ConfigureAwait(false))
+                        continue;
+                    documents.Add(path);
+                    imports.Add(new(path, AssetType.Manual));
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
                 {
-                    documentImportError ??= DescribeDocumentImportFailure(ex);
+                    documentError ??= DescribeDocumentImportFailure(ex);
                     try
                     {
-                        // HTTP exceptions can contain credential-bearing download URLs.
                         _errorService.Report(new ErrorReport("Scraper.DocumentImportFailed", ErrorSeverity.Warning,
                             nameof(ScrapedAssetImporter), "A scraper PDF document could not be downloaded or imported.",
                             Context: ScrapedDocumentImporter.GetFailureContext(ex)));
@@ -100,8 +176,53 @@ public sealed class ScrapedAssetImporter
                 }
             }
         }
+        return (imports, documentError);
+    }
 
-        return (changed, documentImportError);
+    private static string ValidateImage(string path, CancellationToken token)
+    {
+        using var codec = SkiaSharp.SKCodec.Create(path) ?? throw new InvalidDataException();
+        var info = codec.Info;
+        if (info.Width <= 0 || info.Height <= 0 || info.Width > AsyncImageHelper.MaximumImageDimension ||
+            info.Height > AsyncImageHelper.MaximumImageDimension ||
+            (long)info.Width * info.Height > AsyncImageHelper.MaximumImagePixels)
+            throw new InvalidDataException();
+
+        var extension = codec.EncodedFormat switch
+        {
+            SkiaSharp.SKEncodedImageFormat.Png => ".png",
+            SkiaSharp.SKEncodedImageFormat.Jpeg => ".jpg",
+            SkiaSharp.SKEncodedImageFormat.Webp => ".webp",
+            SkiaSharp.SKEncodedImageFormat.Gif => ".gif",
+            SkiaSharp.SKEncodedImageFormat.Bmp => ".bmp",
+            SkiaSharp.SKEncodedImageFormat.Ico => ".ico",
+            SkiaSharp.SKEncodedImageFormat.Wbmp => ".wbmp",
+            SkiaSharp.SKEncodedImageFormat.Heif => ".heif",
+            SkiaSharp.SKEncodedImageFormat.Avif => ".avif",
+            _ => throw new InvalidDataException()
+        };
+        token.ThrowIfCancellationRequested();
+        var decoded = new SkiaSharp.SKImageInfo(info.Width, info.Height);
+        using var bitmap = new SkiaSharp.SKBitmap(decoded);
+        if (codec.GetPixels(decoded, bitmap.GetPixels()) != SkiaSharp.SKCodecResult.Success)
+            throw new InvalidDataException();
+        token.ThrowIfCancellationRequested();
+        return extension;
+    }
+
+    private static string DescribeImageFailure(AssetType type, Exception error)
+    {
+        var label = ShelfStrings.ArtworkName(type);
+        return error switch
+        {
+            HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound } =>
+                string.Format(GetText("ScrapeDialog.MediaUnavailable", "{0}: The provider no longer has this file."), label),
+            HttpRequestException { StatusCode: { } status } =>
+                string.Format(GetText("ScrapeDialog.MediaHttpError", "{0}: The provider returned HTTP {1}."), label, (int)status),
+            InvalidDataException =>
+                string.Format(GetText("ScrapeDialog.MediaInvalid", "{0}: The download is invalid, incomplete or too large."), label),
+            _ => string.Format(GetText("ScrapeDialog.MediaDownloadError", "{0}: Could not download or read the file."), label)
+        };
     }
 
     internal static string DescribeDocumentImportFailure(Exception exception)
@@ -118,27 +239,6 @@ public sealed class ScrapedAssetImporter
                 string.Format(GetText("ScrapeDialog.DocumentHttpFailedFormat", "The server returned HTTP {0}."), (int)status),
             _ => GetText("ScrapeDialog.DocumentDownloadFailed", "The document could not be downloaded or processed.")
         };
-    }
-
-    private async Task<bool> TryImportScrapedAssetAsync(
-        MediaItem item,
-        List<string> nodePath,
-        AssetType type,
-        string? url,
-        bool isEnabled,
-        bool appendAssetsWhenTypeExists,
-        Action<AssetType>? onAssetImportFailed = null)
-    {
-        if (!isEnabled || string.IsNullOrWhiteSpace(url))
-            return false;
-
-        var hasExisting = item.Assets.Any(a => a.Type == type);
-        if (hasExisting && !appendAssetsWhenTypeExists)
-            return false;
-
-        var imported = await DownloadAndSetAssetAsync(url, item, nodePath, type);
-        if (!imported) onAssetImportFailed?.Invoke(type);
-        return imported;
     }
 
     private static string GetScrapedAssetExtension(string url, AssetType type)

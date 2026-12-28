@@ -6487,4 +6487,17 @@ Verbleibende Downloadgröße: {4}</value>
     <data name="LibraryHealth.PackagingMismatchFormat" xml:space="preserve"><value>{0} · Ordner {1} · Dateiname {2}</value></data>
     <data name="LibraryHealth.PackagingCandidates" xml:space="preserve"><value>Mögliche Medien</value></data>
     <data name="LibraryHealth.ProtectedPackagingCandidates" xml:space="preserve"><value>Geschützte Medien sind ausgeblendet.</value></data>
+    <data name="Shelf.IgdbLogoRateLimit" xml:space="preserve"><value>Beim Laden der Logos wurde das IGDB-Anfragelimit erreicht.</value></data>
+    <data name="Shelf.IgdbLogoHttpError" xml:space="preserve"><value>Die IGDB-Logoabfrage meldete HTTP {0}.</value></data>
+    <data name="Shelf.IgdbLogoError" xml:space="preserve"><value>Die IGDB-Logos konnten nicht geladen werden.</value></data>
+    <data name="ScrapeDialog.PackagingRegionMismatch" xml:space="preserve"><value>Region {0} weicht von der Verpackungsregion {1} ab.</value></data>
+    <data name="ScrapeDialog.PackagingRegion" xml:space="preserve"><value>Region {0}.</value></data>
+    <data name="ScrapeDialog.MediaUnavailable" xml:space="preserve"><value>{0}: Der Anbieter stellt die Datei nicht mehr bereit.</value></data>
+    <data name="ScrapeDialog.MediaHttpError" xml:space="preserve"><value>{0}: Der Anbieter meldete HTTP {1}.</value></data>
+    <data name="ScrapeDialog.MediaInvalid" xml:space="preserve"><value>{0}: Der Download ist ungültig, unvollständig oder zu groß.</value></data>
+    <data name="ScrapeDialog.MediaDownloadError" xml:space="preserve"><value>{0}: Die Datei konnte nicht geladen oder gelesen werden.</value></data>
+    <data name="ScrapeDialog.PartialMediaSaved" xml:space="preserve"><value>Die übrigen ausgewählten Änderungen wurden gespeichert.</value></data>
+    <data name="ScrapeDialog.ArtworkSaveFailed" xml:space="preserve"><value>Der Import konnte nicht gespeichert werden. Prüfe den Bibliotheksordner und die Dateiberechtigungen.</value></data>
+    <data name="ScrapeDialog.ArtworkSaveInProgress" xml:space="preserve"><value>Der Scraper speichert dieses Medium. Öffne den Editor nach dem Speichern erneut.</value></data>
+    <data name="Shelf.IgdbRequestLimit" xml:space="preserve"><value>Das IGDB-Anfragelimit wurde erreicht.</value></data>
 </root>

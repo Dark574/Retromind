@@ -194,7 +194,7 @@ public partial class MainWindowViewModel
             var scope = category == null ? null : StartupAssetScanSnapshot.CreatePackagingScope(
                 _fileService, library, category, items, token);
             var rows = _fileService.ScanItemsAssets(items, item => item.Prefix, target.Path,
-                progress, token, scope, item => item.DismissedPaths);
+                progress, token, scope, item => item.DismissedPaths, item => item.StoredAssets);
             return new ImportAssetScan(library, rows);
         }, token);
     }
@@ -562,6 +562,12 @@ public partial class MainWindowViewModel
     {
         if (item == null || CurrentWindow is not { } owner) return;
         
+        if (_publishingScrapes.Contains(item))
+        {
+            await ShowInfoDialog(owner, T("ScrapeDialog.ArtworkSaveInProgress", "The scraper is saving this item. Open the editor again after it completes."));
+            return;
+        }
+
         var inherited = FindInheritedEmulator(item);
         
         // Find parent node to build the correct path for the FileService (organization)
@@ -684,7 +690,10 @@ public partial class MainWindowViewModel
             ExistingDataMode = ScraperExistingDataMode.OverwriteAlways,
             AppendAssetsDuringBulkScrape = true,
             ImportVideo = true,
-            ImportManuals = true
+            ImportManuals = true,
+            ImportBox3D = true,
+            ImportCoverSpine = true,
+            ImportCoverBack = true
         };
 
         var vm = new ScrapeDialogViewModel(
@@ -695,40 +704,20 @@ public partial class MainWindowViewModel
             launchPath);
         using (vm)
         {
-            vm.OnResultSelectedAsync += async result =>
+            vm.ImportSelectionAsync = async (result, token) =>
             {
-                if (_metadataBackups.RequiresRestart || item.Id != itemId ||
-                    !ReferenceEquals(FindParentNode(RootItems, item), parentNode) ||
-                    GameSystemResolver.ResolveForItem(item, parentNode, RootItems) != gameSystemId ||
+                if (item.Id != itemId || GameSystemResolver.ResolveForItem(item, parentNode, RootItems) != gameSystemId ||
                     !FileSystemPathIdentity.Equals(item.GetPrimaryLaunchPath(), launchPath))
-                    throw new InvalidOperationException(T("ScrapeDialog.TargetChanged",
-                        "The game or its category has changed. Open the scraper again."));
+                    throw ScrapeTargetChanged();
 
-                var nodePath = PathHelper.GetNodePath(parentNode, RootItems);
-                var previousAssetCount = item.Assets.Count;
-                var changed = ScrapedMetadataApplier.Apply(item, result, manualImportSettings);
-                try
-                {
-                    var assets = await _scrapedAssetImporter.ImportAsync(
-                        item, result, nodePath, manualImportSettings, appendAssetsWhenTypeExists: true);
-                    changed |= assets.Changed;
-                    if (assets.DocumentImportError is { } documentError)
-                        throw new InvalidOperationException(string.Format(T("ScrapeDialog.DocumentImportFailed",
-                            "{0}\nOther changes are retained. See the diagnostic log for details."), documentError));
-                }
-                finally
-                {
-                    if (changed || item.Assets.Count != previousAssetCount)
-                    {
-                        _libraryTracker.MarkDirty();
-                        await SaveData();
-                    }
-                }
+                await ImportScrapeSelectionAsync(item, parentNode, result, manualImportSettings, token);
             };
 
             var dialog = new ScrapeDialogView { DataContext = vm };
             vm.RequestClose += dialog.Close;
             await dialog.ShowDialog(owner);
+            if (vm.ApplyCommand.ExecutionTask is { } runningImport)
+                await runningImport;
         }
     }
 
@@ -762,47 +751,100 @@ public partial class MainWindowViewModel
                 return false;
             }
         };
-        vm.OnItemScrapedAsync = async (item, result) =>
+        vm.ImportItemAsync = async (item, result, token) =>
         {
-            var parent = FindParentNode(RootItems, item);
-            if (parent == null) return BulkScrapeImportOutcome.Failed;
-            var nodePath = PathHelper.GetNodePath(parent, RootItems);
-    
-            var changed = false;
-            var failedAssets = new List<AssetType>();
-
-            if (ScrapedMetadataApplier.Apply(item, result, importSettings))
-                changed = true;
-
-            var assets = await _scrapedAssetImporter.ImportAsync(
-                    item,
-                    result,
-                    nodePath,
-                    importSettings,
-                    appendAssetsWhenTypeExists: importSettings.AppendAssetsDuringBulkScrape,
-                    onAssetImportFailed: failedAssets.Add);
-            if (assets.Changed)
-                changed = true;
-            
-            if (changed)
-                _libraryTracker.MarkDirty();
-
-            if (assets.DocumentImportError is { } documentError)
-                throw new InvalidOperationException(string.Format(T("ScrapeDialog.DocumentImportFailed",
-                    "{0}\nOther changes are retained. See the diagnostic log for details."), documentError));
-            if (failedAssets.Count > 0)
-                throw new InvalidOperationException(string.Format(T("BulkScrape.AssetImportFailed",
-                    "At least one selected asset could not be imported: {0}. Other changes are retained."),
-                    string.Join(", ", failedAssets)));
+            var parent = FindParentNode(RootItems, item) ?? throw ScrapeTargetChanged();
+            var changed = await ImportScrapeSelectionAsync(item, parent, result, importSettings, token);
             return changed ? BulkScrapeImportOutcome.Imported : BulkScrapeImportOutcome.Skipped;
         };
-    
+
         await dialog.ShowDialog(owner);
-        // Closing cancels new work; an already running asset callback must finish before its changes are saved.
         if (vm.StartCommand.ExecutionTask is { } runningScrape)
             await runningScrape;
         await SaveData();
         if (IsNodeInCurrentView(node)) UpdateContent();
+    }
+
+    private readonly HashSet<MediaItem> _publishingScrapes = [];
+
+    private static InvalidOperationException ScrapeTargetChanged() => new(T("ScrapeDialog.TargetChanged",
+        "The game or its category has changed. Open the scraper again."));
+
+    private async Task<bool> ImportScrapeSelectionAsync(MediaItem item, MediaNode parent, ScraperSearchResult result,
+        ScraperImportSettings settings, CancellationToken token)
+    {
+        var target = CaptureImportTarget(parent) ?? throw ScrapeTargetChanged();
+        var original = new StartupAssetScanSnapshot.ItemSnapshot(item);
+        var metadata = ScrapedMetadataApplier.CurrentValues(item).ToArray();
+        var launchPath = item.GetPrimaryLaunchPath();
+        void CheckTarget()
+        {
+            token.ThrowIfCancellationRequested();
+            if (!IsImportTargetCurrent(target) || !parent.Items.Contains(item) || !original.IsCurrent() ||
+                ReferenceEquals(_assetEditorItem, item) || !ScrapedMetadataApplier.CurrentValues(item).SequenceEqual(metadata) ||
+                !FileSystemPathIdentity.Equals(item.GetPrimaryLaunchPath(), launchPath))
+                throw ScrapeTargetChanged();
+        }
+
+        CheckTarget();
+        var errors = new List<string>();
+        var artworkEditInProgress = false;
+        async Task<bool> PublishAsync(IReadOnlyList<MediaAsset> assets, CancellationToken _)
+        {
+            var changed = false;
+            try
+            {
+                var saved = await _libraryTracker.CommitShelfEditAsync(() =>
+                {
+                    CheckTarget();
+                    changed = assets.Count != 0 ||
+                        ScrapedMetadataApplier.Apply(MediaDataService.CloneItem(item), result, settings);
+                    if (!changed)
+                        return new(new Dictionary<MediaItem, ShelfPackaging?>());
+                    _publishingScrapes.Add(item);
+                    artworkEditInProgress = true;
+                    return new(new Dictionary<MediaItem, ShelfPackaging?>(),
+                        Scrape: new(item, assets, result, settings));
+                });
+                if (!saved)
+                    throw ScrapeTargetChanged();
+                return changed;
+            }
+            finally
+            {
+                if (artworkEditInProgress)
+                    await UiThreadHelper.InvokeAsync(() => _publishingScrapes.Remove(item));
+            }
+        }
+
+        bool changed;
+        try
+        {
+            var outcome = await _scrapedAssetImporter.ImportAsync(item, result, target.Path, settings,
+                settings.AppendAssetsDuringBulkScrape, persist: PublishAsync, onImageError: errors.Add,
+                cancellationToken: token);
+            changed = outcome.Changed;
+            if (outcome.DocumentImportError is { } error)
+                errors.Add(error);
+        }
+        catch (ArtworkLibraryRecoveryException)
+        {
+            throw new InvalidOperationException(ShelfStrings.Text("ArtworkRecovery"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AggregateException)
+        {
+            throw new InvalidOperationException(T("ScrapeDialog.ArtworkSaveFailed",
+                "The import could not be saved. Check the library folder and file permissions."));
+        }
+
+        if (errors.Count > 0)
+        {
+            var message = string.Join("\n", errors.Distinct(StringComparer.Ordinal));
+            if (changed)
+                message += "\n" + T("ScrapeDialog.PartialMediaSaved", "The remaining selected changes were saved.");
+            throw new InvalidOperationException(message);
+        }
+        return changed;
     }
 
     private ScraperImportSettings GetScraperImportSettings()
@@ -864,7 +906,8 @@ public partial class MainWindowViewModel
                 var scope = StartupAssetScanSnapshot.CreatePackagingScope(_fileService, library, null, [], cancellationToken);
                 return library.Select(snapshot => (Snapshot: snapshot, Rows: _fileService.ScanItemsAssets(snapshot.Items,
                     item => item.Prefix, snapshot.NodePath, cancellationToken: cancellationToken,
-                    packagingScope: scope, getDismissedPaths: item => item.DismissedPaths))).ToArray();
+                    packagingScope: scope, getDismissedPaths: item => item.DismissedPaths,
+                    getExistingAssets: item => item.StoredAssets))).ToArray();
             }, cancellationToken).ConfigureAwait(false);
 
             var acceptPackaging = await Dispatcher.UIThread.InvokeAsync(() =>

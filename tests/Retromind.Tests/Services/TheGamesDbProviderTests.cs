@@ -8,6 +8,50 @@ namespace Retromind.Tests.Services;
 public sealed class TheGamesDbProviderTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BoxartUsesTheExplicitSideInBothEndpoints(bool searchHasFront)
+    {
+        var known = searchHasFront ? "front" : "back";
+        var unknown = searchHasFront ? "back" : "front";
+        var calls = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            calls.Add(path);
+            if (path.EndsWith("/Games/ByGameName", StringComparison.Ordinal))
+                return JsonResponse($$$$$"""
+                    {"data":{"games":[{"id":7,"game_title":"Fixture"}]},
+                     "include":{"boxart":{"base_url":{"original":"https://images.example"},
+                       "data":{"7":[
+                         {"type":"boxart","side":"other","filename":"boxart/front/not-a-front.jpg"},
+                         {"type":"fanart","side":"{{{{{unknown}}}}}","filename":"fanart.jpg"},
+                         {"type":"boxart","side":"{{{{{known}}}}}","filename":"known.jpg"}
+                       ]}}}}
+                    """);
+
+            Assert.EndsWith("/Games/Images", path);
+            return JsonResponse($$$$$"""
+                {"data":{"base_url":{"original":"https://images.example"},"images":{"7":[
+                   {"type":"boxart","side":"{{{{{unknown}}}}}","filename":"actual.jpg"},
+                   {"type":"boxart","filename":"boxart/{{{{{unknown}}}}}/unlabelled.jpg"},
+                   {"type":"boxart","side":"{{{{{known}}}}}","filename":"replacement.jpg"}
+                ]}}}
+                """);
+        }));
+        var provider = new TheGamesDbProvider(new ScraperConfig { ApiKey = "fixture" }, client);
+        var result = Assert.Single(await provider.SearchForBulkAsync("Fixture"));
+        Assert.Equal(searchHasFront ? "https://images.example/known.jpg" : null, result.CoverUrl);
+        Assert.Equal(searchHasFront ? null : "https://images.example/known.jpg", result.CoverBackUrl);
+
+        await provider.EnrichAsync(result, new MetadataEnrichmentRequest { Cover = !searchHasFront, CoverBack = searchHasFront });
+        Assert.Equal(searchHasFront ? "https://images.example/known.jpg" : "https://images.example/actual.jpg", result.CoverUrl);
+        Assert.Equal(searchHasFront ? "https://images.example/actual.jpg" : "https://images.example/known.jpg", result.CoverBackUrl);
+        await provider.EnrichAsync(result, new MetadataEnrichmentRequest { Cover = true, CoverBack = true });
+        Assert.Equal(2, calls.Count);
+    }
+
+    [Theory]
     [InlineData("microsoft.pc", true)]
     [InlineData("microsoft.ms-dos", false)]
     [InlineData("microsoft.windows", false)]
@@ -272,6 +316,7 @@ public sealed class TheGamesDbProviderTests
               "data": {
                 "1": [
                   { "type": "boxart", "side": "front", "filename": "cover.jpg" },
+                  { "type": "boxart", "side": "back", "filename": "back.jpg" },
                   { "type": "fanart", "filename": "fanart.jpg" },
                   { "type": "screenshot", "filename": "screen.jpg" },
                   { "type": "clearlogo", "filename": "logo.png" },

@@ -5,6 +5,40 @@ namespace Retromind.Tests.Services;
 
 public sealed class MetadataEnrichmentRequestTests
 {
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public void PackagingDefaultsAreOffAndEachOptionRoundTrips(bool box, bool spine, bool back)
+    {
+        var old = System.Text.Json.JsonSerializer.Deserialize<ScraperImportSettings>("""{"ImportLogo":true}""")!;
+        Assert.All(new[] { old, new ScraperImportSettings() }, settings =>
+        {
+            Assert.False(settings.ImportBox3D || settings.ImportCoverSpine || settings.ImportCoverBack);
+            Assert.True(settings.ImportLogo);
+        });
+        old.ImportBox3D = box;
+        old.ImportCoverSpine = spine;
+        old.ImportCoverBack = back;
+        var settings = System.Text.Json.JsonSerializer.Deserialize<ScraperImportSettings>(
+            System.Text.Json.JsonSerializer.Serialize(old))!;
+        var item = new MediaItem("Fixture") { Description = "Complete", Developer = "Complete",
+            Publisher = "Complete", Platform = "Complete", Genre = "Complete" };
+        var request = MetadataEnrichmentRequest.ForBulk(item, settings);
+        Assert.Equal(box, request.Box3D);
+        Assert.Equal(spine, request.CoverSpine);
+        Assert.Equal(back, request.CoverBack);
+        item.Assets.Add(new MediaAsset { Type = AssetType.Box3D });
+        request = MetadataEnrichmentRequest.ForBulk(item, settings);
+        Assert.False(request.Box3D);
+        Assert.Equal(spine, request.CoverSpine);
+        Assert.Equal(back, request.CoverBack);
+        settings.AppendAssetsDuringBulkScrape = true;
+        Assert.Equal(box, MetadataEnrichmentRequest.ForBulk(item, settings).Box3D);
+    }
+
     [Fact]
     public void ForBulk_OnlyMissing_ExcludesDisabledAndExistingData()
     {

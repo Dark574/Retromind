@@ -420,6 +420,21 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         get => ScraperImportSettings.ImportCover;
         set { if (ScraperImportSettings.ImportCover != value) { ScraperImportSettings.ImportCover = value; OnPropertyChanged(); } }
     }
+    public bool ScraperImportBox3D
+    {
+        get => ScraperImportSettings.ImportBox3D;
+        set { if (ScraperImportSettings.ImportBox3D != value) { ScraperImportSettings.ImportBox3D = value; OnPropertyChanged(); } }
+    }
+    public bool ScraperImportCoverSpine
+    {
+        get => ScraperImportSettings.ImportCoverSpine;
+        set { if (ScraperImportSettings.ImportCoverSpine != value) { ScraperImportSettings.ImportCoverSpine = value; OnPropertyChanged(); } }
+    }
+    public bool ScraperImportCoverBack
+    {
+        get => ScraperImportSettings.ImportCoverBack;
+        set { if (ScraperImportSettings.ImportCoverBack != value) { ScraperImportSettings.ImportCoverBack = value; OnPropertyChanged(); } }
+    }
     public bool ScraperImportWallpaper
     {
         get => ScraperImportSettings.ImportWallpaper;

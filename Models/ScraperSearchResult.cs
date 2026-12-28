@@ -56,6 +56,13 @@ public class ScraperSearchResult
     /// URL to the front cover image (Boxart / Poster).
     /// </summary>
     public string? CoverUrl { get; set; }
+    public string? Box3DUrl { get; set; }
+    public string? CoverSpineUrl { get; set; }
+    public string? CoverBackUrl { get; set; }
+
+    internal IReadOnlyDictionary<AssetType, string> PackagingRegions { get; set; } =
+        new Dictionary<AssetType, string>();
+    internal string? PackagingRegion { get; set; }
 
     /// <summary>
     /// URL to the background image (Fanart / Backdrop).

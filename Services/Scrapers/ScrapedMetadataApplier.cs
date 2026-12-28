@@ -7,6 +7,14 @@ namespace Retromind.Services.Scrapers;
 
 internal static class ScrapedMetadataApplier
 {
+    internal static IEnumerable<object?> CurrentValues(MediaItem item)
+    {
+        object?[] fields = [item.Description, item.ReleaseDate, item.Rating, item.Developer, item.Genre,
+            item.Platform, item.Publisher, item.Series, item.ReleaseType, item.SortTitle, item.PlayMode,
+            item.MaxPlayers, item.Source];
+        return fields.Concat(item.Tags).Concat(item.CustomFields.OrderBy(pair => pair.Key, StringComparer.Ordinal).Cast<object>());
+    }
+
     internal static bool Apply(
         MediaItem item,
         ScraperSearchResult result,

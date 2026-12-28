@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
@@ -111,6 +112,7 @@ public partial class FileManagementService
         private readonly List<MediaAsset> _pendingImportCleanup = new();
         private readonly List<(string OriginalPath, string QuarantinePath, AssetType Type)> _quarantinedFiles = new();
         private readonly HashSet<AssetType> _assetTypes = new();
+        private readonly Dictionary<string, string> _pendingMarkers = new(FileSystemPathIdentity.Comparer);
         private readonly string _quarantineDirectory;
         private bool _completed;
         private bool _rollbackStarted;
@@ -144,17 +146,32 @@ public partial class FileManagementService
             _assetTypes.Add(asset.Type);
         }
 
+        internal void ReserveScrapedPath(string destination)
+        {
+            var directory = RequireSafeAssetMutationPath(Path.Combine(Path.GetDirectoryName(destination)!, PendingScrapeFolder));
+            Directory.CreateDirectory(directory);
+            var marker = RequireSafeAssetMutationPath(Path.Combine(directory, Path.GetFileName(destination)));
+            using (new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+            _pendingMarkers.Add(destination, marker);
+            if (OperatingSystem.IsLinux())
+            {
+                LinuxFileSystemHelper.FlushDirectory(directory);
+                LinuxFileSystemHelper.FlushDirectory(Path.GetDirectoryName(directory)!);
+            }
+        }
+
         internal void TrackQuarantinedFile(string originalPath, string quarantinePath, AssetType type)
         {
             _quarantinedFiles.Add((originalPath, quarantinePath, type));
             _assetTypes.Add(type);
         }
 
-        public void Commit() => Complete(raiseLibraryChanged: true);
+        public void Commit() => Complete(raiseLibraryChanged: true, retainPendingMarkers: false);
 
-        internal void CommitAfterLibrarySave() => Complete(raiseLibraryChanged: false);
+        internal void CommitAfterLibrarySave(bool retainPendingMarkers = false) =>
+            Complete(raiseLibraryChanged: false, retainPendingMarkers);
 
-        private void Complete(bool raiseLibraryChanged)
+        private void Complete(bool raiseLibraryChanged, bool retainPendingMarkers)
         {
             if (_completed)
                 return;
@@ -164,6 +181,8 @@ public partial class FileManagementService
             _completed = true;
             if (raiseLibraryChanged)
                 _owner.RaiseLibraryChanged();
+            if (!retainPendingMarkers)
+                ReleaseScrapedPaths();
             TryDeleteQuarantine();
         }
 
@@ -187,6 +206,8 @@ public partial class FileManagementService
                     TryInvalidateImageCache(createdPath);
                     // File.Delete handles a missing file, but does not hide access errors like File.Exists.
                     File.Delete(createdPath);
+                    if (_pendingMarkers.ContainsKey(createdPath) && OperatingSystem.IsLinux())
+                        LinuxFileSystemHelper.FlushDirectory(Path.GetDirectoryName(createdPath)!);
                     _pendingImportCleanup.RemoveAt(i);
                 }
                 catch (Exception ex)
@@ -226,11 +247,37 @@ public partial class FileManagementService
                 }
             }
 
+            // An unremoved copy retains its marker across restarts.
+            ReleaseScrapedPaths();
             if (failures.Count > 0)
                 throw new AggregateException("Asset file rollback did not complete.", failures);
 
             _completed = true;
             TryDeleteQuarantine();
+        }
+
+        private void ReleaseScrapedPaths()
+        {
+            foreach (var (destination, marker) in _pendingMarkers.ToArray())
+            {
+                if (_rollbackStarted && _pendingImportCleanup.Any(asset =>
+                        FileSystemPathIdentity.Equals(AppPaths.ResolveDataPathInsideRootOrEmpty(asset.RelativePath), destination)))
+                    continue;
+
+                try
+                {
+                    File.Delete(RequireSafeAssetMutationPath(marker));
+                    _pendingMarkers.Remove(destination);
+                    var directory = Path.GetDirectoryName(marker)!;
+                    if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+                        Directory.Delete(directory);
+                }
+                catch (Exception ex)
+                {
+                    _owner.ReportAssetFailure("FileManagement.AssetCleanupFailed", ErrorSeverity.Diagnostic,
+                        "ReleaseScrapedPath", null, ex, marker);
+                }
+            }
         }
 
         public void Dispose()
@@ -287,7 +334,9 @@ public partial class FileManagementService
         object entity,
         IReadOnlyList<string> nodePathStack,
         IReadOnlyList<AssetImportRequest> imports,
-        IReadOnlyList<MediaAsset> deletions)
+        IReadOnlyList<MediaAsset> deletions,
+        bool protectScrapedPaths = false,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(nodePathStack);
@@ -304,6 +353,7 @@ public partial class FileManagementService
         {
             foreach (var import in imports)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 assetType = import.Type;
                 sourcePath = import.SourceFilePath;
                 destinationPath = null;
@@ -316,8 +366,14 @@ public partial class FileManagementService
                     Type = import.Type,
                     RelativePath = Path.GetRelativePath(AppPaths.DataRoot, destinationPath)
                 };
-                await CopyAssetAtomicallyAsync(import.SourceFilePath, destinationPath, import.Type);
+                if (protectScrapedPaths)
+                    transaction.ReserveScrapedPath(destinationPath);
+                await CopyAssetAtomicallyAsync(import.SourceFilePath, destinationPath, import.Type, cancellationToken,
+                        flushToDisk: protectScrapedPaths)
+                    .ConfigureAwait(false);
                 transaction.TrackCreatedAsset(importedAsset);
+                if (protectScrapedPaths && OperatingSystem.IsLinux())
+                    LinuxFileSystemHelper.FlushDirectory(Path.GetDirectoryName(destinationPath)!);
             }
 
             var seenDeletionPaths = new HashSet<string>(StringComparer.Ordinal);
@@ -353,8 +409,9 @@ public partial class FileManagementService
         }
         catch (Exception preparationError)
         {
-            ReportAssetFailure("FileManagement.AssetImportFailed", ErrorSeverity.Error,
-                operation, assetType, preparationError, sourcePath, destinationPath);
+            if (preparationError is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                ReportAssetFailure("FileManagement.AssetImportFailed", ErrorSeverity.Error,
+                    operation, assetType, preparationError, sourcePath, destinationPath);
             try
             {
                 transaction.Rollback();
@@ -367,6 +424,8 @@ public partial class FileManagementService
                     rollbackError);
             }
 
+            if (preparationError is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                throw;
             throw new IOException("Asset changes could not be prepared.", preparationError);
         }
     }

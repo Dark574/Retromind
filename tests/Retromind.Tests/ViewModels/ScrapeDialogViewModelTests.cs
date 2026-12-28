@@ -15,6 +15,46 @@ namespace Retromind.Tests.ViewModels;
 public sealed class ScrapeDialogViewModelTests
 {
     [Fact]
+    public async Task PackagingPreviewPreservesAnExplicitDeselectionWhenLateDetailsReplaceTheUrl()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            var config = new ScraperConfig { Type = ScraperType.TheGamesDB };
+            var settings = new AppSettings { Scrapers = [config], ScraperImport = new ScraperImportSettings
+                { ImportBox3D = true, ImportCoverBack = true } };
+            using var client = new HttpClient();
+            var service = new MetadataService(settings, client);
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            SetProvider(service, config, new Enricher(async (result, _) =>
+            {
+                await ready.Task;
+                result.Box3DUrl = "https://example.test/other-url.png";
+                result.CoverBackUrl = "https://example.test/rear.png";
+                result.CoverSpineUrl = "https://example.test/side.png";
+            }));
+            using var vm = new ScrapeDialogViewModel(new MediaItem("Fixture"), settings, service);
+            vm.SelectedResult = new ScraperSearchResult { Id = "game", Box3DUrl = "https://example.test/box.png" };
+            Assert.True(vm.IsPreviewBusy);
+            Assert.Single(vm.ArtworkChoices).IsSelected = false;
+            ready.SetResult();
+            for (var attempt = 0; vm.IsPreviewBusy && attempt < 100; attempt++)
+                await Task.Delay(20);
+            Assert.False(vm.IsPreviewBusy);
+            Assert.False(vm.ArtworkChoices.Single(choice => choice.Type == AssetType.Box3D).IsSelected);
+            Assert.False(vm.ArtworkChoices.Single(choice => choice.Type == AssetType.CoverSpine).IsSelected);
+            Assert.True(vm.ArtworkChoices.Single(choice => choice.Type == AssetType.CoverBack).IsSelected);
+            ScraperSearchResult? applied = null;
+            vm.OnResultSelectedAsync += result => { applied = result; return Task.CompletedTask; };
+            await vm.ApplyCommand.ExecuteAsync(null);
+            Assert.NotNull(applied);
+            Assert.Null(applied.Box3DUrl);
+            Assert.Null(applied.CoverSpineUrl);
+            Assert.Equal("https://example.test/rear.png", applied.CoverBackUrl);
+        });
+    }
+
+    [Fact]
     public async Task Apply_RetryKeepsExplicitChoicesAndRequiresReviewOfNewFields()
     {
         AvaloniaTestDispatcher.EnsureStarted();

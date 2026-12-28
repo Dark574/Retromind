@@ -112,6 +112,7 @@ public partial class BulkScrapeViewModel : ViewModelBase, IDisposable
 
     // Applying a safe match must explicitly distinguish changes, policy/no-change skips and failures.
     public Func<MediaItem, ScraperSearchResult, Task<BulkScrapeImportOutcome>>? OnItemScrapedAsync;
+    internal Func<MediaItem, ScraperSearchResult, CancellationToken, Task<BulkScrapeImportOutcome>>? ImportItemAsync;
 
     // Called only after the user presses Start and before the first item can be changed.
     public Func<Task<bool>>? OnBeforeStartAsync;
@@ -308,9 +309,16 @@ public partial class BulkScrapeViewModel : ViewModelBase, IDisposable
         IMetadataProvider provider, BulkScrapeTarget target, CancellationToken token)
     {
         var item = target.Item;
-        var gameSystemId = GameSystemResolver.ResolveForItem(item, target.ParentNode, _libraryRoots);
-        var lookup = await GameMetadataLookupHelper.SearchAsync(provider, item.Title, gameSystemId,
-            item.GetPrimaryLaunchPath(), token, useBulkSearch: true);
+        BulkScrapeInput? input = null;
+        await UpdateUiAsync(() => input = new(
+            GameSystemResolver.ResolveForItem(item, target.ParentNode, _libraryRoots),
+            item.Title, item.Platform, item.ReleaseDate, item.GetPrimaryLaunchPath(),
+            new StartupAssetScanSnapshot.ItemSnapshot(item), ScrapedMetadataApplier.CurrentValues(item).ToArray()));
+        if (input == null)
+            return null;
+        var gameSystemId = input.GameSystemId;
+        var lookup = await GameMetadataLookupHelper.SearchAsync(provider, input.Title, gameSystemId,
+            input.LaunchPath, token, useBulkSearch: true);
         token.ThrowIfCancellationRequested();
         if (lookup.Status is GameMetadataLookupStatus.UnsupportedSystem or GameMetadataLookupStatus.AmbiguousSystem)
         {
@@ -331,13 +339,19 @@ public partial class BulkScrapeViewModel : ViewModelBase, IDisposable
 
         var results = lookup.Results;
         var decision = lookup.IsExactMatch ? null : ScraperMatchEvaluator.SelectBestBulkMatch(
-            item.Title, lookup.MatchTitle, results, item.Platform, item.ReleaseDate);
+            input.Title, lookup.MatchTitle, results, input.Platform, input.ReleaseDate);
         var match = lookup.IsExactMatch ? results.SingleOrDefault()
             : decision?.Status == ScraperMatchStatus.Match ? decision.BestCandidate : null;
         if (match != null)
         {
             if (provider is IMetadataResultEnricher enricher)
-                await enricher.EnrichAsync(match, MetadataEnrichmentRequest.ForBulk(item, _settings.ScraperImport), token);
+            {
+                MetadataEnrichmentRequest? enrichment = null;
+                await UpdateUiAsync(() => enrichment = MetadataEnrichmentRequest.ForBulk(item, _settings.ScraperImport));
+                if (enrichment == null)
+                    return null;
+                await enricher.EnrichAsync(match, enrichment, token);
+            }
             AppendLogBuffer(lookup.IsExactMatch ? $"[HASH] {item.Title} -> {match.Title}"
                 : $"[MATCH] {item.Title} -> {match.Title} (confidence: {Math.Min(decision!.Score, 1):P0})");
             BulkScrapeImportOutcome? imported = null;
@@ -345,9 +359,18 @@ public partial class BulkScrapeViewModel : ViewModelBase, IDisposable
             {
                 if (_disposed) return;
                 token.ThrowIfCancellationRequested();
-                if (OnItemScrapedAsync == null)
+                if (!target.ParentNode.Items.Contains(item) || !input.Assets.IsCurrent() ||
+                    !ScrapedMetadataApplier.CurrentValues(item).SequenceEqual(input.Metadata) ||
+                    !FileSystemPathIdentity.Equals(item.GetPrimaryLaunchPath(), input.LaunchPath) ||
+                    GameSystemResolver.ResolveForItem(item, target.ParentNode, _libraryRoots) != input.GameSystemId)
+                    throw new InvalidOperationException(T("ScrapeDialog.TargetChanged",
+                        "The game or its category has changed. Open the scraper again."));
+                if (ImportItemAsync is { } import)
+                    imported = await import(item, match, token);
+                else if (OnItemScrapedAsync is { } previous)
+                    imported = await previous(item, match);
+                else
                     throw new InvalidOperationException("No import callback is attached.");
-                imported = await OnItemScrapedAsync(item, match);
             });
             if (!imported.HasValue) return null;
             AppendLogBuffer($"[{imported.Value.ToString().ToUpperInvariant()}] {item.Title}");
@@ -370,6 +393,9 @@ public partial class BulkScrapeViewModel : ViewModelBase, IDisposable
             AppendLogBuffer($"[MISS] No results for: {item.Title}");
         return BulkScrapeItemOutcome.NoSafeMatch;
     }
+
+    private sealed record BulkScrapeInput(string? GameSystemId, string Title, string? Platform,
+        DateTime? ReleaseDate, string? LaunchPath, StartupAssetScanSnapshot.ItemSnapshot Assets, object?[] Metadata);
 
     private Task UpdateUiAsync(Action action)
     {

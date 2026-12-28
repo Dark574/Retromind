@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -29,31 +30,13 @@ internal sealed class ScrapedDocumentImporter(HttpClient httpClient, FileManagem
         IReadOnlyList<MediaAsset> existingDocuments,
         CancellationToken cancellationToken = default)
     {
-        if (!string.Equals(document.Format, "pdf", StringComparison.OrdinalIgnoreCase) ||
-            !Uri.TryCreate(document.Url, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-            throw new InvalidDataException("Unsupported scraper document format or URL.");
-
         cancellationToken.ThrowIfCancellationRequested();
         var directory = Directory.CreateTempSubdirectory("retromind-scraped-document-");
         try
         {
-            // The source stem becomes the Manual asset's display label. Never use a URL,
-            // a random temporary name, or an unsanitized provider title for this filename.
-            var name = new StringBuilder();
-            foreach (var rune in PathHelper.SanitizePathSegment(displayName).EnumerateRunes())
-            {
-                if (Encoding.UTF8.GetByteCount(name.ToString()) + rune.Utf8SequenceLength > 80)
-                    break;
-                name.Append(rune.ToString());
-            }
-            var path = Path.Combine(directory.FullName, name + ".pdf");
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(DownloadTimeout);
-            await DownloadAsync(document.Url, path, timeout.Token).ConfigureAwait(false);
-
-            if (await HasIdenticalDocumentAsync(path, existingDocuments, cancellationToken).ConfigureAwait(false))
+            var path = await PrepareAsync(document, displayName, directory.FullName, cancellationToken).ConfigureAwait(false);
+            if (await HasIdenticalAssetAsync(path, ExistingPaths(existingDocuments, AssetType.Manual), cancellationToken)
+                .ConfigureAwait(false))
                 return (null, true);
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -66,6 +49,28 @@ internal sealed class ScrapedDocumentImporter(HttpClient httpClient, FileManagem
             try { directory.Delete(recursive: true); }
             catch { /* Best effort; cleanup must not hide the download/import outcome. */ }
         }
+    }
+
+    internal async Task<string> PrepareAsync(ScraperDocument document, string displayName, string directory,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(document.Format, "pdf", StringComparison.OrdinalIgnoreCase) ||
+            !Uri.TryCreate(document.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            throw new InvalidDataException("Unsupported scraper document format or URL.");
+
+        // The source stem becomes the Manual asset's display label.
+        var name = new StringBuilder();
+        foreach (var rune in PathHelper.SanitizePathSegment(displayName).EnumerateRunes())
+        {
+            if (Encoding.UTF8.GetByteCount(name.ToString()) + rune.Utf8SequenceLength > 80)
+                break;
+            name.Append(rune.ToString());
+        }
+        var path = Path.Combine(directory, name + ".pdf");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(DownloadTimeout);
+        await DownloadAsync(document.Url, path, timeout.Token).ConfigureAwait(false);
+        return path;
     }
 
     private async Task DownloadAsync(string url, string destinationPath, CancellationToken cancellationToken)
@@ -128,19 +133,27 @@ internal sealed class ScrapedDocumentImporter(HttpClient httpClient, FileManagem
         return context;
     }
 
-    private static async Task<bool> HasIdenticalDocumentAsync(
-        string downloadedPath, IReadOnlyList<MediaAsset> existingDocuments, CancellationToken cancellationToken)
+    internal static IEnumerable<string> ExistingPaths(IEnumerable<MediaAsset> assets, AssetType type) =>
+        assets.Where(asset => asset.Type == type)
+            .Select(asset => AppPaths.TryResolveDataPathForMutation(asset.RelativePath, out var path) ? path : null)
+            .OfType<string>();
+
+    internal static async Task<bool> HasIdenticalAssetAsync(
+        string downloadedPath, IEnumerable<string> existingPaths, CancellationToken cancellationToken)
     {
+        using var candidates = existingPaths.GetEnumerator();
+        if (!candidates.MoveNext())
+            return false;
         await using var downloaded = File.OpenRead(downloadedPath);
         var hash = await SHA256.HashDataAsync(downloaded, cancellationToken).ConfigureAwait(false);
-        foreach (var asset in existingDocuments)
+        do
         {
-            if (asset.Type != AssetType.Manual ||
-                !AppPaths.TryResolveDataPathForMutation(asset.RelativePath, out var path))
-                continue;
-
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = candidates.Current;
             try
             {
+                if (OperatingSystem.IsLinux() && !LinuxFileSystemHelper.IsRegularFile(path))
+                    continue;
                 await using var existing = File.OpenRead(path);
                 if (existing.Length != downloaded.Length)
                     continue;
@@ -151,7 +164,7 @@ internal sealed class ScrapedDocumentImporter(HttpClient httpClient, FileManagem
             }
             catch (IOException) { /* Missing/unreadable existing documents do not block new imports. */ }
             catch (UnauthorizedAccessException) { }
-        }
+        } while (candidates.MoveNext());
 
         return false;
     }

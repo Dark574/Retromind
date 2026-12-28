@@ -182,7 +182,7 @@ Callers distinguish durable completion from applied in-memory or filesystem work
   paths still available. Once the current library snapshot is confirmed, cleanup checks live references and
   the replacement files before releasing originals. Failed saves retain both paths, and a later save
   persists the applied model. Reordering within one parent retains its debounced-save behavior.
-- Imports, edits, scraping, statistics and bulk edits retain their applied changes on a failed save.
+- Imports, ordinary edits, statistics and bulk edits retain their applied changes on a failed save.
   They rely on the central persistence notice rather than claiming durable success or adding dialogs.
   Shelf packaging edits are staged separately on the detached library snapshot under the same save
   sequencer. A successful atomic library write publishes the shelf fields as a single refresh. A
@@ -1493,6 +1493,9 @@ using their own current handles, package receipts and approval documents.
   already stored artwork. Providers with selective enrichment use it to avoid optional metadata or artwork calls
   whose results would not be applied; manual scraping still enriches the selected result completely so every value
   remains available for explicit selection
+- ScreenScraper selects a front, original box image, spine and back by explicit role and prefers the same
+  region and release when available. TheGamesDB accepts front/back only with the corresponding boxart side.
+  IGDB requests logos only for a selected game, with the existing logo policy controlling bulk enrichment.
 - `RetroAchievementsHashService` maps provider-neutral game-system identifiers to the console IDs from the
   pinned rcheevos version and generates official system-specific hashes through the bundled
   `libretromind-rhash.so`; compressed CHD disc images are decoded by the statically bundled libchdr adapter,
@@ -2068,6 +2071,11 @@ using their own current handles, package receipts and approval documents.
   exhausted instead of repeating rejected requests
 - the manual metadata dialog presents changed fields individually; artwork imports are additive and never
   silently replace existing files
+- image downloads use the shared byte and dimension bounds, codec validation and portable typed filenames.
+  Deduplication compares original downloaded bytes with existing same-type files. The staged scraper edit
+  adds references and metadata to one detached snapshot per item. File publication markers protect pending
+  copies from the startup scanner. A rejection releases prepared copies, and a failed cleanup leaves its
+  marker in place. Successfully saved references remain usable if marker cleanup is interrupted.
 - scraper results also carry a provider-neutral `Documents` list of `ScraperDocument` entries (transient URL,
   optional title/region, format and fallback number). ScreenScraper reads every distinct HTTP(S) `manuel` PDF
   entry from both array and regional-object responses, including multiple entries in the same region when
@@ -2092,13 +2100,12 @@ using their own current handles, package receipts and approval documents.
   a coarse response classification. Raw HTTP exceptions, response bodies and credential-bearing URLs are
   excluded. A catalogued PDF can return HTML with HTTP 200 and `application/force-download`; the content signature
   remains authoritative, and web pages are not saved as manuals or followed for arbitrary embedded downloads.
-  Publication failures use FileManagement's existing report. Partial successful changes remain dirty/saveable;
-  failures show a localized reason in the manual dialog or bulk log, without additional dialogs. Dialog status
+  Publication failures use FileManagement's existing report. Valid media and metadata can be saved together
+  when another download fails. Failures show a localized reason in the manual dialog or bulk log. Dialog status
   occupies a separate bounded, wrapping row below the results so artwork cannot cover it. A failed application
   retains the selections for another attempt and uses an import-specific status rather than a search error.
-  The importer accepts cancellation, but the existing scrape callback contract does
-  not forward the bulk cancellation token during asset downloads; cancellation is observed between items and
-  document downloads remain bounded by their timeout. Separate maps/flyers, generated control sheets and PDF
+  Manual and bulk application forward cancellation through downloads and file preparation. The atomic library
+  write already underway can complete. Document downloads remain bounded by their timeout. Separate maps/flyers, generated control sheets and PDF
   content classification are outside this integration. Multiple PDFs per region are accepted defensively;
   their availability has not been verified against an authenticated live ScreenScraper response.
 - `ScraperMatchEvaluator` gates automatic bulk imports by normalized title similarity, optional platform/year
@@ -2124,10 +2131,9 @@ only one terminal outcome. Its immutable `BulkScrapeRunSummary` exposes `Total`,
   application: `Imported` confirms actual changes, `Skipped` means no changes under the configured policy,
   and `Failed` means application failed. A missing callback or callback exception is a technical failure.
 - Empty, unsafe and ambiguous search results all count as `NoSafeMatch`, without technical failure.
-- The main-window callback uses the existing metadata/asset change flags. It distinguishes intentionally
-  skipped artwork from a failed attempted download/publication through an optional failure callback on the
-  `ScrapedAssetImporter`. PDF and artwork failures make the item failed even if other changes were applied;
-  those changes remain dirty/saveable. Existing manual-import behavior and asset policies remain unchanged.
+- The main-window callback distinguishes intentionally skipped artwork from failed downloads or publication.
+  PDF and artwork failures make the item failed even if other valid changes were saved. A failed library write
+  keeps the previous saved references and does not publish the prepared additions in the live item.
 - `NotProcessed` includes unstarted and interrupted work, including the quota-triggering item. A callback
   already in progress can finish after cancellation and retains its explicit completed outcome. A global
   connection/collection/infrastructure failure does not invent failures for unprocessed individual items.
@@ -2137,8 +2143,8 @@ only one terminal outcome. Its immutable `BulkScrapeRunSummary` exposes `Total`,
 `BulkScrapeRunStatus` distinguishes completion without technical errors, completion with item errors, user
 cancellation, provider-limit termination and a critical run failure. A declined preflight is `NotStarted`.
 The dialog shows localized status and wrapped summary counts beside its existing progress/log controls;
-no completion dialog is opened. Import success confirms applied library state, not durable persistence.
-The normal final `SaveData()` and central persistence notification retain their separate contracts.
+no completion dialog is opened. The desktop import callback publishes confirmed item changes through the
+library save sequencer. The final `SaveData()` also handles other pending changes.
 
 The run exclusively owns/disposes its cancellation source and timer, with Busy/resource cleanup in `finally`,
 including collection/preflight failures. `BulkScrapeView.Closed` still disposes the view model: disposal
@@ -2146,9 +2152,7 @@ cancels future work, clears Busy without notifying detached bindings, and suppre
 flushes. UI updates check disposal when executed; queued log chunks also carry a run generation so an earlier
 run cannot overwrite a restarted run's log. Disposal and bound UI access remain on the UI thread.
 The main-window caller awaits any outstanding scrape callback after the dialog closes before the final library
-save. It does not roll back completed imports. The existing callback has no cancellation token, so a running
-asset import/backup is awaited rather than forcibly interrupted; provider searches and request delays keep
-their cancellation tokens. Real provider integration and dialog layout still require a manual UI check.
+save. Completed imports remain saved. Provider searches, downloads and preparation observe cancellation.
 
 For detailed GOG-native status and file map, see `docs/gog-provider.md`. The secure-credential Comet fork,
 reproducible Docker workflow, runtime integration, and achievement-presentation handoff are recorded in

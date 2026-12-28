@@ -57,7 +57,7 @@ public interface IMetadataResultEnricher
         ScraperSearchResult result,
         MetadataEnrichmentRequest request,
         CancellationToken cancellationToken = default) =>
-        request.HasAny
+        request.HasAnyMetadata || request.HasStandardArtwork
             ? EnrichAsync(result, cancellationToken)
             : Task.CompletedTask;
 }

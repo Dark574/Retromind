@@ -19,6 +19,7 @@ public partial class FileManagementService
 {
     private const int ItemIdTokenLength = 8;
     private const string ItemIdSeparator = "__";
+    private const string PendingScrapeFolder = ".retromind-scrape-pending";
 
     // Regex for: Title__Id_Type_Number.Extension
     // Manual/Music may use: Display__RM__Title__Id_Type_Number.Extension
@@ -267,7 +268,7 @@ public partial class FileManagementService
         => ScanItemsAssets(items, BuildItemAssetPrefix, nodePathStack, progress, cancellationToken,
             CreatePackagingScanScope([(nodePathStack, items.Select(BuildItemAssetPrefix))],
                 items.SelectMany(item => item.Assets.Select(asset => asset.RelativePath)), cancellationToken),
-            item => item.DismissedPackagingPaths);
+            item => item.DismissedPackagingPaths, item => item.Assets);
 
     internal PackagingAssetScanScope CreatePackagingScanScope(
         IEnumerable<(List<string> Path, IEnumerable<string> Prefixes)> categories, IEnumerable<string> references,
@@ -291,7 +292,8 @@ public partial class FileManagementService
         IProgress<FolderImportProgress>? progress = null,
         CancellationToken cancellationToken = default,
         PackagingAssetScanScope? packagingScope = null,
-        Func<T, IReadOnlyList<string>?>? getDismissedPaths = null)
+        Func<T, IReadOnlyList<string>?>? getDismissedPaths = null,
+        Func<T, IEnumerable<MediaAsset>>? getExistingAssets = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var results = items
@@ -369,6 +371,19 @@ public partial class FileManagementService
                 var relativePath = Path.GetRelativePath(AppPaths.DataRoot, file);
                 foreach (var itemIndex in itemIndexes)
                 {
+                    if (IsPendingScrapePath(file))
+                    {
+                        // Keep a saved reference even when marker cleanup after its write failed.
+                        var assigned = getExistingAssets?.Invoke(items[itemIndex]).FirstOrDefault(asset =>
+                            asset.Type == type && FileSystemPathIdentity.Equals(
+                                AppPaths.ResolveDataPathInsideRootOrEmpty(asset.RelativePath), file));
+                        if (assigned == null)
+                            continue;
+                        results[itemIndex].Assets.Add(assigned);
+                        continue;
+                    }
+                    if (!File.Exists(file))
+                        continue;
                     results[itemIndex].Assets.Add(new MediaAsset
                     {
                         Type = type,
@@ -398,7 +413,7 @@ public partial class FileManagementService
                         if (PackagingAssetMatcher.ReadFile(path, type) is not { } file ||
                             !packagingScope.CanAssign(nodeFolder, file) ||
                             !itemIndexesByPrefix.TryGetValue(file.Prefix, out var indexes) || indexes.Count != 1 ||
-                            !PackagingAssetMatcher.IsSafeFile(path))
+                            IsPendingScrapePath(path) || !PackagingAssetMatcher.IsSafeFile(path))
                             continue;
 
                         var index = indexes[0];
@@ -443,7 +458,8 @@ public partial class FileManagementService
         return GetNextAssetFileName(nodeFolder, assetPrefix, type, Path.GetExtension(sourceFilePath), prefixIsSanitized: true);
     }
 
-    private async Task CopyAssetAtomicallyAsync(string sourcePath, string destinationPath, AssetType type)
+    private async Task CopyAssetAtomicallyAsync(string sourcePath, string destinationPath, AssetType type,
+        CancellationToken cancellationToken = default, bool flushToDisk = false)
     {
         destinationPath = RequireSafeAssetMutationPath(destinationPath);
         var directory = Path.GetDirectoryName(destinationPath)!;
@@ -457,13 +473,16 @@ public partial class FileManagementService
                              FileShare.None, 64 * 1024, FileOptions.Asynchronous))
             {
                 ownsTempFile = true;
-                await source.CopyToAsync(destination).ConfigureAwait(false);
-                await destination.FlushAsync().ConfigureAwait(false);
+                await source.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+                await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+                if (flushToDisk)
+                    destination.Flush(flushToDisk: true);
             }
 
             // Revalidate after the asynchronous copy; a collision must never replace an existing asset.
             RequireSafeAssetMutationPath(tempPath);
             RequireSafeAssetMutationPath(destinationPath);
+            cancellationToken.ThrowIfCancellationRequested();
             File.Move(tempPath, destinationPath, overwrite: false);
             ownsTempFile = false;
         }
@@ -541,8 +560,8 @@ public partial class FileManagementService
         string suffix = type.ToString(); 
 
         // Collect existing counters for efficiency (instead of loop checks)
-        var existingFiles = Directory.EnumerateFiles(typeFolder)
-            .Select(Path.GetFileName)
+        var existingFiles = Directory.EnumerateFiles(typeFolder).Select(Path.GetFileName)
+            .Concat(ReadPendingScrapeNames(typeFolder))
             .Where(name => name?.StartsWith($"{cleanTitle}_{suffix}_", StringComparison.OrdinalIgnoreCase) == true)
             .Select(name => int.TryParse(Regex.Match(name ?? "", @"_(\d+)\.").Groups[1].Value, out int num) ? num : 0);
 
@@ -552,6 +571,30 @@ public partial class FileManagementService
         string fileName = $"{cleanTitle}_{suffix}_{number}{extension}";
 
         return RequireSafeAssetMutationPath(Path.Combine(typeFolder, fileName));
+    }
+
+    private static HashSet<string> ReadPendingScrapeNames(string typeFolder)
+    {
+        var markers = RequireSafeAssetMutationPath(Path.Combine(typeFolder, PendingScrapeFolder));
+        return Directory.Exists(markers)
+            ? Directory.EnumerateFiles(markers).Select(path => Path.GetFileName(path))
+                .ToHashSet(FileSystemPathIdentity.Comparer)
+            : new HashSet<string>(FileSystemPathIdentity.Comparer);
+    }
+
+    internal static bool IsPendingScrapePath(string file)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(file)!, PendingScrapeFolder);
+        if (!Directory.Exists(directory))
+            return false;
+        try
+        {
+            File.GetAttributes(Path.Combine(directory, Path.GetFileName(file)));
+            return true;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 
     /// <summary>

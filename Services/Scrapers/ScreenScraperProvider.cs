@@ -431,6 +431,7 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title))
             return null;
 
+        var artwork = SelectPackaging(game["medias"], language);
         return new ScraperSearchResult
         {
             Source = "ScreenScraper",
@@ -447,7 +448,13 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
             Genre = ScraperText.Decode(SelectGenre(game["genres"], language)),
             ReleaseDate = SelectReleaseDate(game["dates"], language),
             Rating = NormalizeRating(game["note"]),
-            CoverUrl = SelectMediaUrl(game["medias"], language, "box-2D", "box-3D"),
+            CoverUrl = artwork.GetValueOrDefault(AssetType.Cover)?.Url,
+            Box3DUrl = artwork.GetValueOrDefault(AssetType.Box3D)?.Url,
+            CoverSpineUrl = artwork.GetValueOrDefault(AssetType.CoverSpine)?.Url,
+            CoverBackUrl = artwork.GetValueOrDefault(AssetType.CoverBack)?.Url,
+            PackagingRegions = artwork.Where(entry => entry.Value.Region != null)
+                .ToDictionary(entry => entry.Key, entry => entry.Value.Region!),
+            PackagingRegion = artwork.Values.Select(entry => entry.Region).FirstOrDefault(region => region != null),
             WallpaperUrl = SelectMediaUrl(game["medias"], language, "fanart"),
             ScreenshotUrl = SelectMediaUrl(game["medias"], language, "ss", "sstitle"),
             LogoUrl = SelectMediaUrl(game["medias"], language, "wheel-hd", "wheel"),
@@ -661,6 +668,94 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
         return Math.Clamp(rating * 5.0, 0, 100);
     }
 
+    private sealed record PackagingImage(string Url, string? Region, string? Edition);
+
+    private static readonly (AssetType Type, string ApiType, string LegacyType)[] PackagingTypes =
+    [
+        (AssetType.Cover, "box-2D", "2d"),
+        (AssetType.Box3D, "box-3D", "3d"),
+        (AssetType.CoverSpine, "box-2D-side", "2d_side"),
+        (AssetType.CoverBack, "box-2D-back", "2d_back")
+    ];
+
+    private static Dictionary<AssetType, PackagingImage> SelectPackaging(JsonNode? node, string language)
+    {
+        var selected = new Dictionary<AssetType, PackagingImage>();
+        var regions = BuildPreferredCodes(language, isRegion: true)
+            .Select((region, index) => (region, index))
+            .ToDictionary(entry => entry.region, entry => entry.index, StringComparer.OrdinalIgnoreCase);
+        PackagingImage? reference = null;
+        foreach (var (type, apiType, legacyType) in PackagingTypes)
+        {
+            var candidates = node switch
+            {
+                JsonArray array => array.OfType<JsonObject>()
+                    .Where(media => string.Equals(ReadText(media["type"]), apiType, StringComparison.OrdinalIgnoreCase))
+                    .Select(media => Candidate(ReadText(media["url"]), ReadText(media["region"]),
+                        ReadText(media["version"]), ReadText(media["support"] ?? media["numsupport"]))),
+                JsonObject obj => ReadLegacyPackaging(obj, apiType, legacyType),
+                _ => []
+            };
+            var matched = candidates.OfType<PackagingImage>()
+                .OrderByDescending(image => reference?.Region != null && Same(image.Region, reference.Region))
+                .ThenByDescending(image => reference?.Edition != null && Same(image.Edition, reference.Edition))
+                .ThenBy(image => image.Region != null ? regions.GetValueOrDefault(image.Region, int.MaxValue) : int.MaxValue)
+                .FirstOrDefault();
+            if (matched == null)
+                continue;
+            selected[type] = matched;
+            if (reference == null || reference.Region == null && matched.Region != null)
+                reference = matched;
+        }
+        return selected;
+
+        static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static PackagingImage? Candidate(string? url, string? region, string? version = null, string? support = null) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
+            ? new(url!, region, version != null || support != null ? $"{support}:{version}" : null)
+            : null;
+
+    private static IEnumerable<PackagingImage?> ReadLegacyPackaging(JsonObject media, string apiType, string legacyType)
+    {
+        var boxes = media["media_boitiers"] as JsonObject;
+        var fields = legacyType switch
+        {
+            "2d_side" => new[] { legacyType, "2d-side", "2dside", "side" },
+            "2d_back" => new[] { legacyType, "2d-back", "2dback", "back" },
+            _ => new[] { legacyType }
+        };
+        foreach (var name in fields)
+        {
+            var field = $"media_boitiers_{name}";
+            var prefix = $"media_boitier_{name}_";
+            foreach (var candidate in Read(boxes?[field] ?? media[field], [prefix]))
+                yield return candidate;
+        }
+        foreach (var candidate in Read(boxes?[apiType] ?? media[apiType],
+                     fields.Select(name => $"media_boitier_{name}_").ToArray()))
+            yield return candidate;
+
+        static IEnumerable<PackagingImage?> Read(JsonNode? node, string[] prefixes)
+        {
+            if (node is not JsonObject regional)
+            {
+                yield return Candidate(ReadText(node), null);
+                yield break;
+            }
+            if (ReadText(regional["url"]) is { } url)
+                yield return Candidate(url, ReadText(regional["region"]), ReadText(regional["version"]));
+            foreach (var (key, value) in regional)
+            {
+                // Older responses encode the region in the exact role's field name.
+                var prefix = prefixes.FirstOrDefault(prefix => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                if (prefix != null)
+                    yield return Candidate(ReadText(value), key[prefix.Length..]);
+            }
+        }
+    }
+
     private static string? SelectMediaUrl(JsonNode? node, string language, params string[] types)
     {
         if (node is JsonObject mediaObject)
@@ -724,10 +819,6 @@ public sealed class ScreenScraperProvider : IMetadataProvider, IGameFileMetadata
                 "screenmarquee" => ReadText(medias["media_screenmarquee"]),
                 "wheel" or "wheel-hd" => SelectRegionalMedia(
                     medias["media_wheels"], "media_wheel_", language),
-                "box-2D" => SelectRegionalMedia(
-                    (medias["media_boitiers"] as JsonObject)?["media_boitiers_2d"], "media_boitier_2d_", language),
-                "box-3D" => SelectRegionalMedia(
-                    (medias["media_boitiers"] as JsonObject)?["media_boitiers_3d"], "media_boitier_3d_", language),
                 "bezel-4-3" => SelectRegionalMedia(
                     (medias["media_bezels"] as JsonObject)?["media_bezel4-3"], "media_bezel4-3_", language),
                 "bezel-16-9" => SelectRegionalMedia(
