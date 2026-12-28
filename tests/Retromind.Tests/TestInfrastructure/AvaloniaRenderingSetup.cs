@@ -12,6 +12,7 @@ internal static class AvaloniaRenderingSetup
     [ModuleInitializer]
     internal static void Initialize()
     {
+        LinuxHarfBuzz.Register();
         SkiaPlatform.Initialize();
         LinuxSkiaPngDecoder.Configure(AppBuilder.Configure<Application>().UseSkia());
         AvaloniaTestDispatcher.EnsureStarted();
