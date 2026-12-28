@@ -64,6 +64,7 @@ __pycache__/
 /benchmarks/desktop-cover-scroll/*
 !/benchmarks/desktop-cover-scroll/BenchmarkProbe.cs
 !/benchmarks/desktop-cover-scroll/synthetic-fixture.py
+!/benchmarks/desktop-cover-scroll/analyze-benchmark.py
 !/benchmarks/desktop-cover-scroll/run-benchmark.sh
 !/benchmarks/desktop-cover-scroll/session-benchmark.sh
 !/benchmarks/desktop-cover-scroll/REPRODUCE.md
