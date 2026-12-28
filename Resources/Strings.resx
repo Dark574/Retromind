@@ -6236,8 +6236,8 @@ Remaining download size: {4}</value>
   <data name="Shelf.Flip" xml:space="preserve">
     <value>Turn over</value>
   </data>
-  <data name="Shelf.Original" xml:space="preserve">
-    <value>Original box image</value>
+  <data name="Shelf.OriginalControls" xml:space="preserve">
+    <value>Mouse wheel or + and − to zoom.</value>
   </data>
   <data name="Shelf.Model" xml:space="preserve">
     <value>Rotatable box</value>
@@ -6294,13 +6294,19 @@ Remaining download size: {4}</value>
     <value>Apply</value>
   </data>
   <data name="Shelf.ResetAllSystemsConfirm" xml:space="preserve">
-    <value>Reset the packaging settings for all game systems to their bundled values?</value>
+    <value>Reset the packaging settings for all game systems to their system defaults?</value>
   </data>
   <data name="Shelf.SystemInputError" xml:space="preserve">
     <value>Check the color (#RRGGBB) and thickness in the settings for {0}.</value>
   </data>
-  <data name="Shelf.Bundled" xml:space="preserve">
-    <value>Bundled</value>
+  <data name="Shelf.SystemDefault" xml:space="preserve">
+    <value>System default</value>
+  </data>
+  <data name="Shelf.DefaultValue" xml:space="preserve">
+    <value>(default)</value>
+  </data>
+  <data name="Shelf.Format.LikePackage" xml:space="preserve">
+    <value>Match package</value>
   </data>
   <data name="Shelf.ModelDefault" xml:space="preserve">
     <value>Model default</value>
@@ -6366,7 +6372,7 @@ Remaining download size: {4}</value>
     <value>Media files</value>
   </data>
   <data name="Shelf.PreferOriginal" xml:space="preserve">
-    <value>Prefer original 3D box images</value>
+    <value>Prefer 3D covers</value>
   </data>
   <data name="Shelf.PackagingPreview" xml:space="preserve">
     <value>Packaging preview</value>
@@ -6378,7 +6384,7 @@ Remaining download size: {4}</value>
     <value>The cover is hidden by parental controls.</value>
   </data>
   <data name="Shelf.PreviewGenerated" xml:space="preserve">
-    <value>Preview of the generated model. The original 3D box image keeps its perspective.</value>
+    <value>Preview of the rotatable box. The 3D cover keeps its perspective.</value>
   </data>
   <data name="Shelf.PackagingInputError" xml:space="preserve">
     <value>Use #RRGGBB for the color and a thickness from 0.02 to 0.38.</value>
@@ -6450,7 +6456,7 @@ Remaining download size: {4}</value>
     <value>Book slipcase</value>
   </data>
   <data name="Shelf.Box3D" xml:space="preserve">
-    <value>Original 3D box image</value>
+    <value>3D cover</value>
   </data>
   <data name="Shelf.CoverSpine" xml:space="preserve">
     <value>Spine</value>
@@ -6468,7 +6474,7 @@ Remaining download size: {4}</value>
     <value>Packaging images</value>
   </data>
   <data name="Shelf.ImportBox3D" xml:space="preserve">
-    <value>Add original 3D box images</value>
+    <value>Add 3D cover</value>
   </data>
   <data name="Shelf.ImportCoverSpine" xml:space="preserve">
     <value>Add spine images</value>

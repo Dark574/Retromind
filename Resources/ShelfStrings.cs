@@ -16,11 +16,11 @@ public static class ShelfStrings
     public static string Inspect => Text(nameof(Inspect));
     public static string Close => Text(nameof(Close));
     public static string Flip => Text(nameof(Flip));
-    public static string Original => Text(nameof(Original));
     public static string Model => Text(nameof(Model));
     public static string ZoomIn => Text(nameof(ZoomIn));
     public static string ZoomOut => Text(nameof(ZoomOut));
     public static string Controls => Text(nameof(Controls));
+    public static string OriginalControls => Text(nameof(OriginalControls));
     public static string AutomaticGamePackaging => Text(nameof(AutomaticGamePackaging));
     public static string ConfigureSystems => Text(nameof(ConfigureSystems));
     public static string Systems => Text(nameof(Systems));

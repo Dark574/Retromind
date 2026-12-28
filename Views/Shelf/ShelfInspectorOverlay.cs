@@ -28,7 +28,10 @@ internal sealed class ShelfInspectorOverlay : Border
     private readonly Action _closed;
     private readonly ShelfBoxView _box;
     private readonly Button _flip;
-    private readonly Button _original;
+    private readonly StackPanel _views;
+    private readonly RadioButton _original;
+    private readonly RadioButton _model;
+    private readonly TextBlock _hint;
     private readonly Border _panel;
     private readonly TranslateTransform _translation = new();
     private readonly ScaleTransform _scale = new();
@@ -38,7 +41,7 @@ internal sealed class ShelfInspectorOverlay : Border
     private bool _closing;
 
     internal ShelfInspectorOverlay(TopLevel owner, OverlayLayer layer, MediaItem item, Point? origin, SceneMotionMode mode, Action closed,
-        DesktopShelfPreferences? shelfPreferences = null)
+        DesktopShelfPreferences? shelfPreferences = null, string? originalPath = null)
     {
         _owner = owner;
         _layer = layer;
@@ -56,7 +59,8 @@ internal sealed class ShelfInspectorOverlay : Border
         AutomationProperties.SetName(this, ShelfStrings.Inspect + " · " + item.Title);
         _box = new ShelfBoxView
         {
-            ShelfPreferences = shelfPreferences, IsDetail = true, Active = true, Focusable = true, ClipToBounds = true, DataContext = item
+            ShelfPreferences = shelfPreferences, InitialOriginalPath = originalPath, IsDetail = true, Active = true,
+            Focusable = true, ClipToBounds = true, DataContext = item
         };
         AutomationProperties.SetName(_box, item.Title);
         _box.PointerPressed += StartDrag;
@@ -71,18 +75,21 @@ internal sealed class ShelfInspectorOverlay : Border
         };
         AddHandler(PointerWheelChangedEvent, (_, e) => e.Handled = true, RoutingStrategies.Bubble);
         _flip = Button(ShelfStrings.Flip, _box.Flip);
-        _original = Button(ShelfStrings.Original, SwitchOriginal);
-        _original.IsVisible = false;
+        _original = ViewChoice(ShelfStrings.Box3D, original: true);
+        _model = ViewChoice(ShelfStrings.Model, original: false);
+        _views = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
+            HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false, Children = { _original, _model } };
         _box.OriginalAvailabilityChanged += UpdateOriginalControl;
         var close = Button(ShelfStrings.Close, () => Close());
         var tools = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, ItemSpacing = 7, LineSpacing = 5,
-            Children = { _flip, _original, Button("−", () => _box.Zoom(1 / 1.15), ShelfStrings.ZoomOut),
+            Children = { _flip, Button("−", () => _box.Zoom(1 / 1.15), ShelfStrings.ZoomOut),
                 Button("+", () => _box.Zoom(1.15), ShelfStrings.ZoomIn), close } };
         var title = new TextBlock { Text = item.Title, TextWrapping = TextWrapping.Wrap, FontSize = 21,
             FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, MaxLines = 2 };
-        var hint = new TextBlock { Text = ShelfStrings.Controls, TextWrapping = TextWrapping.Wrap,
+        _hint = new TextBlock { TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center, Opacity = .72, FontSize = 12 };
-        var footer = new StackPanel { Spacing = 6, Children = { tools, hint } };
+        var footer = new StackPanel { Spacing = 6, Children = { _views, tools, _hint } };
+        UpdateOriginalControl();
         var layout = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8, Children = { title, _box, footer } };
         Grid.SetRow(_box, 1);
         Grid.SetRow(footer, 2);
@@ -141,6 +148,14 @@ internal sealed class ShelfInspectorOverlay : Border
     {
         if (e.Key is Key.Tab or Key.Enter or Key.Space)
             return; // Normal keyboard navigation and focused button activation.
+        if (e.Key is Key.Left or Key.Up or Key.Right or Key.Down && (_original.IsFocused || _model.IsFocused))
+        {
+            var original = e.Key is Key.Left or Key.Up;
+            SelectView(original);
+            (original ? _original : _model).Focus();
+            e.Handled = true;
+            return;
+        }
         e.Handled = true;
         switch (e.Key)
         {
@@ -214,7 +229,9 @@ internal sealed class ShelfInspectorOverlay : Border
 
     private void StartDrag(object? sender, PointerPressedEventArgs e)
     {
-        if (_closing || _box.ShowsOriginal || !e.GetCurrentPoint(_box).Properties.IsLeftButtonPressed) return;
+        if (_closing || _box.ShowsOriginal || _box.WaitsForOriginal || !e.GetCurrentPoint(_box).Properties.IsLeftButtonPressed) return;
+        // Return arrow-key rotation to the image after using the view choices.
+        _box.Focus();
         _pointer = e.Pointer;
         _lastPosition = e.GetPosition(_box);
         e.Pointer.Capture(_box);
@@ -238,17 +255,29 @@ internal sealed class ShelfInspectorOverlay : Border
         if (pointer?.Captured == _box) pointer.Capture(null);
     }
 
-    private void SwitchOriginal()
+    private void SelectView(bool original)
     {
-        _box.ShowOriginal(!_box.ShowsOriginal);
+        ReleasePointer();
+        _box.ShowOriginal(original);
         UpdateOriginalControl();
     }
 
     private void UpdateOriginalControl()
     {
-        _original.IsVisible = _box.HasOriginal;
-        _original.Content = _box.ShowsOriginal ? ShelfStrings.Model : ShelfStrings.Original;
-        _flip.IsEnabled = !_box.ShowsOriginal;
+        _views.IsVisible = _box.HasOriginal;
+        _original.IsChecked = _box.ShowsOriginal;
+        _model.IsChecked = !_box.ShowsOriginal;
+        var canRotate = !_box.ShowsOriginal && !_box.WaitsForOriginal;
+        _flip.IsVisible = canRotate;
+        _hint.Text = canRotate ? ShelfStrings.Controls : ShelfStrings.OriginalControls;
+    }
+
+    private RadioButton ViewChoice(string label, bool original)
+    {
+        var choice = new RadioButton { Content = label, GroupName = "ShelfInspectorView", MinHeight = 30 };
+        AutomationProperties.SetName(choice, label);
+        choice.Click += (_, _) => SelectView(original);
+        return choice;
     }
 
     private static Button Button(string text, Action action, string? name = null)

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
 using Retromind.Helpers;
 using Retromind.Models;
 
@@ -13,15 +14,29 @@ internal static class ShelfAssetImage
 {
     internal static async Task<AsyncImageHelper.BitmapLease?> LoadAsync(MediaItem item, AssetType type, string? fixturePath,
         int? width, Func<string, int?, bool, CancellationToken, Task<AsyncImageHelper.BitmapLease?>> acquire,
-        CancellationToken token)
+        CancellationToken token, string? preferredPath = null, Func<Bitmap, bool>? isUsable = null,
+        Action<string>? loaded = null)
     {
-        foreach (var (path, transient) in Candidates(item, type, fixturePath))
+        var candidates = Candidates(item, type, fixturePath);
+        if (preferredPath != null)
+            candidates = candidates.OrderByDescending(candidate => candidate.Path == preferredPath);
+        foreach (var (path, transient) in candidates)
         {
             token.ThrowIfCancellationRequested();
             var lease = await acquire(path, width, transient, token);
-            if (!token.IsCancellationRequested && lease != null)
-                return lease;
-            lease?.Dispose();
+            if (lease == null)
+                continue;
+            try
+            {
+                if (!token.IsCancellationRequested && (isUsable == null || isUsable(lease.Bitmap)))
+                {
+                    loaded?.Invoke(path);
+                    var result = lease;
+                    lease = null;
+                    return result;
+                }
+            }
+            finally { lease?.Dispose(); }
         }
         token.ThrowIfCancellationRequested();
         return null;

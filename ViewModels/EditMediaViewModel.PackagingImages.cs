@@ -6,7 +6,10 @@ using Retromind.Resources;
 
 namespace Retromind.ViewModels;
 
-public sealed record PackagingImageGroup(AssetType Type, string Label, IReadOnlyList<MediaAsset> Assets);
+public sealed record PackagingImageGroup(AssetType Type, string Label, IReadOnlyList<MediaAsset> Assets)
+{
+    public string AddLabel => Type == AssetType.Box3D ? ShelfStrings.Text("ImportBox3D") : ShelfStrings.ArtworkAdd;
+}
 
 public partial class EditMediaViewModel
 {

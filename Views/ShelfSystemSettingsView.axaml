@@ -10,7 +10,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" CanMaximize="False">
     <Window.Resources>
         <DataTemplate x:Key="ChoiceTemplate" x:DataType="vm:ShelfSettingChoice">
-            <TextBlock Text="{Binding Label}" />
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
         </DataTemplate>
     </Window.Resources>
     <Grid RowDefinitions="*,Auto" RowSpacing="16" Margin="20">
@@ -50,8 +50,9 @@
                 <TextBlock Grid.Row="2" Margin="12" Text="{x:Static p:ShelfStrings.NoSystems}" IsHitTestVisible="False"
                            IsVisible="{Binding !HasSelection}" TextWrapping="Wrap"/>
             </Grid>
-            <ScrollViewer Grid.Column="1" IsVisible="{Binding HasSelection}" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="8">
+            <ScrollViewer x:Name="PackageScroll" Grid.Column="1" IsVisible="{Binding HasSelection}"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="8" Margin="0,1,18,4">
                     <TextBlock Text="{Binding Selected.Name}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <Border x:Name="PreviewHost" Height="210" CornerRadius="6"
                             BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1"
@@ -62,12 +63,17 @@
                             <ComboBox x:Name="PackageModel" ItemsSource="{x:Static vm:ShelfSystemSettingsRow.Models}"
                                       ItemTemplate="{StaticResource ChoiceTemplate}" SelectedItem="{Binding Selected.Model, Mode=TwoWay}"
                                       AutomationProperties.Name="{x:Static p:ShelfStrings.PackageKind}" HorizontalAlignment="Stretch"/>
+                            <TextBlock x:Name="EffectiveModel" Text="{Binding Selected.EffectiveModelLabel}" FontSize="12"
+                                       TextWrapping="Wrap"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="4">
                             <TextBlock Text="{x:Static p:ShelfStrings.PackageFormat}"/>
                             <ComboBox x:Name="PackageFormat" ItemsSource="{x:Static vm:ShelfSystemSettingsRow.Formats}"
                                       ItemTemplate="{StaticResource ChoiceTemplate}" SelectedItem="{Binding Selected.Format, Mode=TwoWay}"
                                       AutomationProperties.Name="{x:Static p:ShelfStrings.PackageFormat}" HorizontalAlignment="Stretch"/>
+                            <TextBlock x:Name="EffectiveFormat" FontSize="12" TextWrapping="Wrap"><Run
+                                Text="{Binding Selected.Effective, Converter={x:Static views:ShelfSystemSettingsView.DisplayFormat}}"/><Run
+                                Text="{Binding Selected.FormatDefaultSuffix}"/></TextBlock>
                         </StackPanel>
                     </Grid>
                     <TextBlock Text="{x:Static p:ShelfStrings.PlasticColor}" Margin="0,3,0,0"/>
@@ -78,6 +84,19 @@
                         <TextBox x:Name="PackageColor" Grid.Column="1" IsVisible="{Binding Selected.UsesCustomColor}" MaxLength="7"
                                  Text="{Binding Selected.Color, Mode=TwoWay}" PlaceholderText="#RRGGBB"
                                  AutomationProperties.Name="{x:Static p:ShelfStrings.PlasticColor}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <StackPanel.IsVisible>
+                                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                    <Binding Path="!Selected.UsesCustomColor"/>
+                                    <Binding Path="Selected.Effective" Converter="{x:Static views:ShelfSystemSettingsView.HasPlasticColor}"/>
+                                </MultiBinding>
+                            </StackPanel.IsVisible>
+                            <Border Width="16" Height="12" CornerRadius="2" VerticalAlignment="Center"
+                                    Background="{Binding Selected.Effective, Converter={x:Static views:ShelfSystemSettingsView.ColorSwatch}}"/>
+                            <TextBlock x:Name="EffectiveColor" FontSize="12"><Run
+                                Text="{Binding Selected.Effective, Converter={x:Static views:ShelfSystemSettingsView.DisplayColor}}"/><Run
+                                Text="{Binding Selected.ColorDefaultSuffix}"/></TextBlock>
+                        </StackPanel>
                     </Grid>
                     <WrapPanel x:Name="ColorPalette" ItemSpacing="5" LineSpacing="4"/>
                     <TextBlock Text="{x:Static p:ShelfStrings.PlasticOnly}" FontSize="12" Opacity=".75" TextWrapping="Wrap"/>
@@ -90,8 +109,10 @@
                                        Value="{Binding Selected.Thickness, Mode=TwoWay}" Minimum="0.02" Maximum="0.38"
                                        Increment="0.005" FormatString="0.###"
                                        AutomationProperties.Name="{x:Static p:ShelfStrings.PackageThickness}"/>
-                        <TextBlock Grid.Column="1" IsVisible="{Binding !Selected.UsesCustomThickness}" VerticalAlignment="Center"
-                                   Text="{Binding Selected.Effective, Converter={x:Static views:ShelfSystemSettingsView.DisplayThickness}}"/>
+                        <TextBlock x:Name="EffectiveThickness" Grid.Column="1" IsVisible="{Binding !Selected.UsesCustomThickness}"
+                                   VerticalAlignment="Center" FontSize="12"><Run
+                            Text="{Binding Selected.Effective, Converter={x:Static views:ShelfSystemSettingsView.DisplayThickness}}"/><Run
+                            Text="{Binding Selected.ThicknessDefaultSuffix}"/></TextBlock>
                     </Grid>
                     <Button x:Name="ResetSystem" Content="{x:Static p:ShelfStrings.ResetSystem}" Click="OnResetSystemClick" Margin="0,6,0,0"/>
                 </StackPanel>

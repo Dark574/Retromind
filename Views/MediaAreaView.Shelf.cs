@@ -84,7 +84,7 @@ public partial class MediaAreaView
 
     internal bool OpenInspector(MediaItem item, CoverGridTile? source = null)
     {
-        if (_inspector != null || _currentViewModel is not { IsMultiSelectMode: false } vm ||
+        if (_inspector != null || _currentViewModel is not { ShowShelf: true, IsMultiSelectMode: false } vm ||
             !ReferenceEquals(vm.SelectedMediaItem, item) || !vm.FilteredItems.Contains(item) ||
             TopLevel.GetTopLevel(this) is not { } owner || OverlayLayer.GetOverlayLayer(this) is not { } layer)
             return false;
@@ -95,6 +95,7 @@ public partial class MediaAreaView
         ResetItemDragState();
         source ??= _mediaList?.GetVisualDescendants().OfType<CoverGridTile>().FirstOrDefault(tile => ReferenceEquals(tile.DataContext, item));
         var origin = source?.TranslatePoint(new Point(source.Bounds.Width / 2, source.Bounds.Height / 2), layer);
+        var originalPath = source?.FindDescendantOfType<ShelfBoxView>()?.VisibleOriginalPath(item);
         _inspectedItem = item;
         vm.PropertyChanged += OnInspectedSelectionChanged;
         vm.FilteredItems.CollectionChanged += OnInspectedItemsChanged;
@@ -111,7 +112,7 @@ public partial class MediaAreaView
             if (ReferenceEquals(vm, _currentViewModel) && ReferenceEquals(vm.SelectedMediaItem, item) &&
                 this.IsAttachedToVisualTree())
                 _mediaList?.Focus();
-        }, vm.ShelfPreferences);
+        }, vm.ShelfPreferences, originalPath);
         _inspector = overlay;
         layer.Children.Add(overlay);
         return true;
@@ -128,7 +129,8 @@ public partial class MediaAreaView
 
     private void OnInspectedSelectionChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_currentViewModel is not { IsMultiSelectMode: false } vm || !ReferenceEquals(vm.SelectedMediaItem, _inspectedItem))
+        if (_currentViewModel is not { ShowShelf: true, IsMultiSelectMode: false } vm ||
+            !ReferenceEquals(vm.SelectedMediaItem, _inspectedItem))
             CloseShelfInspector(immediately: true);
     }
 

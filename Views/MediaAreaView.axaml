@@ -457,6 +457,7 @@
                                     <MultiBinding Converter="{x:Static shelf:ShelfGridBindings.ShowInspector}">
                                         <Binding Path="IsCurrent" RelativeSource="{RelativeSource AncestorType=views:CoverGridTile}" />
                                         <Binding Path="((vm:MediaAreaViewModel)DataContext).IsMultiSelectMode" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                        <Binding Path="ShowShelf" RelativeSource="{RelativeSource AncestorType=views:CoverGridListBox}" />
                                     </MultiBinding>
                                 </Button.IsVisible>
                             </Button>

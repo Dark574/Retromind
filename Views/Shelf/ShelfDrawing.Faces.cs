@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Retromind.Models;
 
 namespace Retromind.Views.Shelf;
@@ -29,7 +30,9 @@ internal static partial class ShelfDrawing
     }.ToImmutable();
 
     internal static void DrawFace(DrawingContext dc, ShelfGeometry.Face face, ShelfPackageModel model,
-        Color color, IImage? artwork, FormattedText title, double frontAspect, double assembly = 1)
+        Color color, IImage? artwork, FormattedText title, double frontAspect, double assembly = 1,
+        Bitmap? spineLogo = null, Rect logoSource = default, ShelfSpineTitle? spineTitle = null,
+        ShelfSpineEdges? spineEdges = null)
     {
         var material = model.Material;
         var regular = face.Side is ShelfFace.Front or ShelfFace.Back;
@@ -47,7 +50,7 @@ internal static partial class ShelfDrawing
         using var transform = dc.PushTransform(Matrix.CreateScale(1d / 200, 1d / 200) * face.Projection);
         using var clip = radius > 0 ? dc.PushClip(rounded) : default;
 
-        var margin = plastic ? 10 : material == ShelfMaterial.Metal ? 8 : regular ? 2 : 5;
+        var margin = FaceMargin(material, regular);
         var inner = FaceBounds.Deflate(margin * assembly);
         var source = artwork?.Size ?? default;
         var aspect = regular ? frontAspect : model.Size.Z / model.Size.Y;
@@ -70,6 +73,14 @@ internal static partial class ShelfDrawing
                 dc.FillRectangle(inlay, bands.First);
                 dc.FillRectangle(inlay, bands.Second);
             }
+            if (face.Side == ShelfFace.Left && spineEdges != null && FrontBands(inner, fit) is { } spineBands)
+            {
+                var sides = fit.X > inner.X + .001;
+                if ((sides ? spineEdges.Left : spineEdges.Top) is { } first)
+                    dc.FillRectangle(first, spineBands.First);
+                if ((sides ? spineEdges.Right : spineEdges.Bottom) is { } second)
+                    dc.FillRectangle(second, spineBands.Second);
+            }
             if (material == ShelfMaterial.Metal)
                 dc.FillRectangle(MetalLuster, FaceBounds);
             else if (material == ShelfMaterial.ClearPlastic)
@@ -82,11 +93,17 @@ internal static partial class ShelfDrawing
         {
             dc.DrawText(title, new(13, 69));
         }
-        else if (face.Side == ShelfFace.Left && AssemblyTitleVisible(face.Projection))
+        else if (face.Side == ShelfFace.Left && AssemblyTitleVisible(face.Projection) &&
+                 (spineLogo != null || spineTitle != null))
         {
-            using var titleClip = dc.PushClip(inner);
-            using var vertical = dc.PushTransform(new Matrix(0, 1, -3.1, 0, 126, 11));
-            dc.DrawText(title, default);
+            var safe = SpineInner(material);
+            var slot = ShelfSpineArtwork.Slot(safe, aspect);
+            using var titleClip = dc.PushClip(safe);
+            using var vertical = dc.PushTransform(new Matrix(0, 1, -1 / aspect, 0, safe.Center.X, safe.Center.Y));
+            if (spineLogo != null)
+                dc.DrawImage(spineLogo, logoSource, Fit(logoSource.Size, slot));
+            else if (spineTitle is { Text: var text })
+                dc.DrawText(text, new(-text.Width / 2, -text.Height / 2));
         }
 
         if (assembly <= 0)
@@ -121,6 +138,15 @@ internal static partial class ShelfDrawing
         }
     }
 
+    private static double FaceMargin(ShelfMaterial material, bool regular) =>
+        material is ShelfMaterial.Plastic or ShelfMaterial.ClearPlastic ? 10 :
+        material == ShelfMaterial.Metal ? 8 : regular ? 2 : 5;
+
+    private static Rect SpineInner(ShelfMaterial material) => FaceBounds.Deflate(FaceMargin(material, regular: false) + 6);
+
+    internal static ShelfSpineTitle SpineTitle(string title, ShelfPackageModel model) =>
+        ShelfSpineTitle.Fit(title, ShelfSpineArtwork.Slot(SpineInner(model.Material), model.Size.Z / model.Size.Y).Size, TitleTypeface);
+
     // Fit centres the image. Leave the shell visible through transparent parts of the artwork.
     internal static (Rect First, Rect Second)? FrontBands(Rect inner, Rect fit)
     {
@@ -137,8 +163,12 @@ internal static partial class ShelfDrawing
         return null;
     }
 
-    private static bool AssemblyTitleVisible(Matrix projection) =>
-        Math.Abs(projection.Transform(new(1, .5)).X - projection.Transform(new(0, .5)).X) >= 11;
+    internal static bool AssemblyTitleVisible(Matrix projection)
+    {
+        var left = projection.Transform(new(0, .5));
+        var right = projection.Transform(new(1, .5));
+        return new Vector(right.X - left.X, right.Y - left.Y).Length >= 2;
+    }
 
     private static void DrawHinges(DrawingContext dc, ShelfFace side)
     {

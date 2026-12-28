@@ -1196,8 +1196,8 @@
                                             <StackPanel Spacing="6" Margin="0,0,0,12">
                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                                                     <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
-                                                    <Button Grid.Column="1" Content="{x:Static p:ShelfStrings.ArtworkAdd}"
-                                                            AutomationProperties.Name="{Binding Label}"
+                                                    <Button Grid.Column="1" Content="{Binding AddLabel}"
+                                                            AutomationProperties.Name="{Binding AddLabel}"
                                                             Command="{Binding $parent[Window].((vm:EditMediaViewModel)DataContext).ImportAssetCommand}"
                                                             CommandParameter="{Binding Type}"/>
                                                 </Grid>

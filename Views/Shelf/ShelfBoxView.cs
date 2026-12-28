@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using Retromind.Extensions;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Services.GameSystems;
 using Retromind.ViewModels;
 
 namespace Retromind.Views.Shelf;
@@ -32,12 +33,12 @@ public sealed class ShelfBoxView : Control
     public Image? FlatImage { get => GetValue(FlatImageProperty); set => SetValue(FlatImageProperty, value); }
     public double FlatOpacity => _flatOpacity;
 
-    private enum Surface { Side, Box }
+    private enum Surface { Side, Box, SpineLogo }
     private static int _leases;
     private static int _animated;
     private static readonly Color DefaultAccent = Color.FromRgb(93, 171, 235);
     private static readonly IBrush DefaultSelection = SelectionBrush(DefaultAccent);
-    private readonly AsyncImageHelper.BitmapLease?[] _images = new AsyncImageHelper.BitmapLease?[2];
+    private readonly AsyncImageHelper.BitmapLease?[] _images = new AsyncImageHelper.BitmapLease?[3];
     private readonly Func<string, int?, bool, CancellationToken, Task<AsyncImageHelper.BitmapLease?>> _acquire;
     private CancellationTokenSource? _load;
     private MediaItem? _item;
@@ -51,12 +52,18 @@ public sealed class ShelfBoxView : Control
     private long _loadGeneration;
     private MediaItem? _artRefreshTarget;
     private bool _showOriginalRequested;
+    private bool _originalPending;
+    private string? _originalPath;
+    private bool _modelArtRequested;
     private Pose _pose = new(40, 0, 1);
     private Pose _start;
     private Pose _end;
     private long _started;
     private int _duration;
     private FormattedText? _title;
+    private ShelfSpineTitle? _spineTitle;
+    private Rect _spineLogoSource;
+    private ShelfSpineEdges? _spineEdges;
     private ShelfPackageModel _package;
     private ShelfFrontArtwork? _front;
     private ShelfBackArtwork? _back;
@@ -82,8 +89,10 @@ public sealed class ShelfBoxView : Control
     internal ShelfFrontKind? FrontKind => (FlatImage as ShelfFrontImage)?.Kind ?? _front?.Kind;
     internal bool IsDetail { get; init; }
     internal DesktopShelfPreferences? ShelfPreferences { get; init; }
+    internal string? InitialOriginalPath { get; init; }
     internal bool ShowsOriginal { get; private set; }
     internal bool HasOriginal => ImageFor(Surface.Box) != null;
+    internal bool WaitsForOriginal => _showOriginalRequested && _originalPending;
     internal event Action? OriginalAvailabilityChanged;
     internal static (int Leases, int Animations) Usage => (Volatile.Read(ref _leases), Volatile.Read(ref _animated));
 
@@ -200,14 +209,23 @@ public sealed class ShelfBoxView : Control
 
     internal void ShowOriginal(bool value)
     {
+        StopAnimation();
         _showOriginalRequested = value;
         ShowsOriginal = value && HasOriginal;
+        if (!ShowsOriginal && !WaitsForOriginal)
+            EnsureModelArtwork();
         InvalidateVisual();
     }
 
+    internal string? VisibleOriginalPath(MediaItem item) =>
+        !IsDetail && Active && ReferenceEquals(_item, item) && _originalBase != null && IsEffectivelyVisible &&
+        _shelfGrid?.IsShelfTileVisible(this) != false &&
+        (_modeProgress is not { } progress || progress >= (_spatialMode ? .775 : .5))
+            ? _originalPath : null;
+
     internal void Rotate(double yaw, double pitch)
     {
-        if (ShowsOriginal)
+        if (ShowsOriginal || WaitsForOriginal)
             return;
         StopAnimation();
         _pose = _pose with { Yaw = Math.IEEERemainder(_pose.Yaw + yaw, 360), Pitch = Math.Clamp(_pose.Pitch + pitch, -80, 80) };
@@ -223,11 +241,12 @@ public sealed class ShelfBoxView : Control
 
     internal void Flip()
     {
-        if (!ShowsOriginal)
+        if (!ShowsOriginal && !WaitsForOriginal)
             AnimateTo(_pose with { Yaw = _pose.Yaw + 180 }, 350);
     }
 
-    internal void ResetPose() => AnimateTo(new(20, 10, 1), 160);
+    internal void ResetPose() => AnimateTo(ShowsOriginal || WaitsForOriginal
+        ? _pose with { Zoom = 1 } : new(20, 10, 1), 160);
 
     private void Rebind()
     {
@@ -248,7 +267,7 @@ public sealed class ShelfBoxView : Control
         _hover = false;
         UpdateShelfPoseTracking();
         ShowsOriginal = false;
-        _showOriginalRequested = false;
+        _showOriginalRequested = next != null && IsDetail && InitialOriginalPath != null;
         _pose = IsDetail ? new(20, 10, 1) : ShelfPose();
         if (_item != null)
         {
@@ -275,9 +294,13 @@ public sealed class ShelfBoxView : Control
     private void OnItemChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MediaItem.Title) && _item != null)
+        {
             _title = ShelfDrawing.Text(_item.Title, 23, 174, 95);
+            _spineTitle = null;
+        }
 
-        if (e.PropertyName is nameof(MediaItem.PrimaryBox3DPath) or nameof(MediaItem.PrimaryCoverSpinePath) ||
+        if (e.PropertyName is nameof(MediaItem.PrimaryBox3DPath) or nameof(MediaItem.PrimaryCoverSpinePath) or
+            nameof(MediaItem.PrimaryLogoPath) or nameof(MediaItem.HasTransientAssetPreviews) ||
             IsDetail && _editorArtwork == null && e.PropertyName == nameof(MediaItem.PrimaryCoverBackPath) ||
             FlatImage == null && (e.PropertyName is nameof(MediaItem.PrimaryCoverPath) or nameof(MediaItem.PrimaryWallpaperPath) or
             nameof(MediaItem.HasTransientAssetPreviews) or nameof(MediaItem.PrimaryScreenshotPath) or nameof(MediaItem.PrimaryLogoPath) ||
@@ -308,8 +331,12 @@ public sealed class ShelfBoxView : Control
     private void RefreshArt()
     {
         var generation = ++_loadGeneration;
-        var hadOriginal = HasOriginal;
         _originalBase = null;
+        _originalPath = null;
+        _modelArtRequested = false;
+        _spineLogoSource = default;
+        _spineEdges = null;
+        _spineTitle = null;
         _load?.Cancel();
         _load?.Dispose();
         _load = null;
@@ -333,42 +360,71 @@ public sealed class ShelfBoxView : Control
             _back = null;
         }
         _backCover = null;
-        if (hadOriginal)
-        {
-            ShowsOriginal = false;
-            OriginalAvailabilityChanged?.Invoke();
-        }
+        ShowsOriginal = false;
+        _originalPending = false;
         _artwork = ResolveArtwork();
         _title = null;
         InvalidateVisual();
         if (_item is not { } item || _artwork is not { } art)
+        {
+            OriginalAvailabilityChanged?.Invoke();
             return;
+        }
         _package = ShelfPackageModel.Resolve(art);
         _title = ShelfDrawing.Text(item.Title, 23, 174, 95);
         UpdateColor();
 
-        int? FrontWidth() => IsDetail ? null : TopLevel.GetTopLevel(this)?.RenderScaling > 1.5 ? 500 : 300;
-        var tryOriginal = art.AllowOriginal && (art.Box != null || HasType(AssetType.Box3D));
-        if (tryOriginal)
-            _ = LoadOriginalAsync(Token());
-        if (FlatImage == null)
-            _ = LoadFrontAsync(item, FrontWidth(), Token());
-        if ((IsDetail || !tryOriginal) && (art.Side != null || HasType(AssetType.CoverSpine)))
-            _ = LoadSideAsync(Token());
-        if (IsDetail && _editorArtwork == null)
-            _ = LoadBackAsync(item, art.Back, Token());
-
-        CancellationToken Token() => (_load ??= new CancellationTokenSource()).Token;
-        bool HasType(AssetType type) => item.Assets.Any(asset => asset.Type == type);
-        Task LoadSideAsync(CancellationToken token) =>
-            LoadAsync(Surface.Side, AssetType.CoverSpine, art.Side, IsDetail ? null : 100, item, generation, token);
+        _originalPending = art.AllowOriginal && (art.Box != null || item.Assets.Any(asset => asset.Type == AssetType.Box3D));
+        OriginalAvailabilityChanged?.Invoke();
+        if (!_originalPending || IsDetail && !_showOriginalRequested)
+            EnsureModelArtwork();
+        if (_originalPending)
+            _ = LoadOriginalAsync(LoadToken());
 
         async Task LoadOriginalAsync(CancellationToken token)
         {
-            await LoadAsync(Surface.Box, AssetType.Box3D, art.Box, FrontWidth(), item, generation, token);
-            if (!IsDetail && !token.IsCancellationRequested && generation == _loadGeneration && !HasOriginal &&
-                (art.Side != null || HasType(AssetType.CoverSpine)))
-                await LoadSideAsync(token);
+            await LoadAsync(Surface.Box, AssetType.Box3D, art.Box, FrontWidth(), item, generation, token,
+                ShelfSpineArtwork.HasVisibleArt, InitialOriginalPath);
+            if (token.IsCancellationRequested || generation != _loadGeneration)
+                return;
+            _originalPending = false;
+            ShowsOriginal = IsDetail && _showOriginalRequested && HasOriginal;
+            if (!HasOriginal || IsDetail && !ShowsOriginal)
+                EnsureModelArtwork();
+            OriginalAvailabilityChanged?.Invoke();
+            InvalidateVisual();
+        }
+    }
+
+    private CancellationToken LoadToken() => (_load ??= new CancellationTokenSource()).Token;
+
+    private int? FrontWidth() => IsDetail ? null : TopLevel.GetTopLevel(this)?.RenderScaling > 1.5 ? 500 : 300;
+
+    private void EnsureModelArtwork()
+    {
+        if (_modelArtRequested || _item is not { } item || _artwork is not { } art)
+            return;
+
+        _modelArtRequested = true;
+        var token = LoadToken();
+        var generation = _loadGeneration;
+        if (FlatImage == null)
+            _ = LoadFrontAsync(item, FrontWidth(), token);
+        if (IsDetail && _editorArtwork == null)
+            _ = LoadBackAsync(item, art.Back, token);
+        _ = LoadSpineAsync();
+
+        async Task LoadSpineAsync()
+        {
+            if (art.Side != null || item.Assets.Any(asset => asset.Type == AssetType.CoverSpine))
+                await LoadAsync(Surface.Side, AssetType.CoverSpine, art.Side, IsDetail ? null : 100, item, generation, token,
+                    bitmap => ShelfSpineEdges.For(bitmap).HasArt);
+            if (token.IsCancellationRequested || generation != _loadGeneration || ImageFor(Surface.Side) != null ||
+                !ShelfSystemPackaging.IsGameModel(art.Kind))
+                return;
+            if (item.Assets.Any(asset => asset.Type == AssetType.Logo))
+                await LoadAsync(Surface.SpineLogo, AssetType.Logo, null, IsDetail ? 600 : 300, item, generation, token,
+                    bitmap => ShelfSpineArtwork.GetVisibleBounds(bitmap) != null);
         }
     }
 
@@ -395,7 +451,8 @@ public sealed class ShelfBoxView : Control
             return;
 
         if (artwork.Box != _artwork?.Box || artwork.Side != _artwork?.Side || artwork.Back != _artwork?.Back ||
-            artwork.AllowOriginal != _artwork?.AllowOriginal)
+            artwork.AllowOriginal != _artwork?.AllowOriginal ||
+            _artwork is { } previous && ShelfSystemPackaging.IsGameModel(previous.Kind) != ShelfSystemPackaging.IsGameModel(artwork.Kind))
         {
             RefreshArt();
             return;
@@ -403,6 +460,7 @@ public sealed class ShelfBoxView : Control
 
         _artwork = artwork;
         _package = ShelfPackageModel.Resolve(artwork);
+        _spineTitle = null;
         InvalidateVisual();
     }
 
@@ -451,25 +509,30 @@ public sealed class ShelfBoxView : Control
     }
 
     private async Task LoadAsync(Surface surface, AssetType type, string? path, int? width, MediaItem item,
-        long generation, CancellationToken token)
+        long generation, CancellationToken token, Func<Bitmap, bool> isUsable, string? preferredPath = null)
     {
         AsyncImageHelper.BitmapLease? lease = null;
         try
         {
-            lease = await ShelfAssetImage.LoadAsync(item, type, path, width, _acquire, token);
+            string? loadedPath = null;
+            lease = await ShelfAssetImage.LoadAsync(item, type, path, width, _acquire, token, preferredPath, isUsable,
+                candidate => loadedPath = candidate);
             if (lease == null || token.IsCancellationRequested || generation != _loadGeneration ||
                 !ReferenceEquals(_item, item) || !_attached || !Active)
                 return;
-            if (surface == Surface.Box && !IsDetail)
-                _originalBase = ShelfDrawing.GetOriginalBase(lease.Bitmap);
+            if (surface == Surface.Box)
+            {
+                _originalPath = loadedPath;
+                if (!IsDetail)
+                    _originalBase = ShelfDrawing.GetOriginalBase(lease.Bitmap);
+            }
+            else if (surface == Surface.SpineLogo)
+                _spineLogoSource = ShelfSpineArtwork.GetVisibleBounds(lease.Bitmap)!.Value;
+            else if (surface == Surface.Side)
+                _spineEdges = ShelfSpineEdges.For(lease.Bitmap);
             _images[(int)surface] = lease;
             Interlocked.Increment(ref _leases);
             lease = null;
-            if (surface == Surface.Box)
-            {
-                ShowsOriginal = IsDetail && _showOriginalRequested;
-                OriginalAvailabilityChanged?.Invoke();
-            }
             InvalidateVisual();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -504,6 +567,8 @@ public sealed class ShelfBoxView : Control
             return;
         }
         dc.FillRectangle(Brushes.Transparent, new Rect(size));
+        if (WaitsForOriginal)
+            return;
         if (box != null && ShowsOriginal)
         {
             var width = size.Width * .87 * _pose.Zoom;
@@ -514,11 +579,15 @@ public sealed class ShelfBoxView : Control
         }
         foreach (var face in ShelfGeometry.Project(_package, size, _pose.Yaw, _pose.Pitch, _pose.Zoom))
         {
+            if (face.Side == ShelfFace.Left)
+            {
+                DrawSpine(dc, face, _title, _package.Size.X / _package.Size.Y, 1);
+                continue;
+            }
             var artwork = face.Side switch
             {
                 ShelfFace.Front => FrontArtwork,
                 ShelfFace.Back => _backCover,
-                ShelfFace.Left => ImageFor(Surface.Side),
                 _ => null
             };
             ShelfDrawing.DrawFace(dc, face, _package, _color, artwork, _title, _package.Size.X / _package.Size.Y);
@@ -575,11 +644,20 @@ public sealed class ShelfBoxView : Control
         var box = ShelfGeometry.Upright(size, flat, _package, _pose.Yaw, _pose.Zoom, progress);
         ShelfDrawing.Shadow(dc, box, contact);
         if (box.Spine is { } spine)
-            ShelfDrawing.DrawFace(dc, new(ShelfFace.Left, spine, 0, .74f), _package, _color,
-                ImageFor(Surface.Side), title, box.FrontAspect, progress);
+            DrawSpine(dc, new(ShelfFace.Left, spine, 0, .74f), title, box.FrontAspect, progress);
         if (box.Front is { } projection)
             ShelfDrawing.DrawFace(dc, new(ShelfFace.Front, projection, 0, .95f), _package, _color,
                 front, title, box.FrontAspect, progress);
+    }
+
+    private void DrawSpine(DrawingContext dc, ShelfGeometry.Face face, FormattedText frontTitle, double frontAspect, double progress)
+    {
+        var original = ImageFor(Surface.Side);
+        var logo = ImageFor(Surface.SpineLogo);
+        if (original == null && logo == null && ShelfDrawing.AssemblyTitleVisible(face.Projection))
+            _spineTitle ??= ShelfDrawing.SpineTitle(_item!.Title, _package);
+        ShelfDrawing.DrawFace(dc, face, _package, _color, original, frontTitle, frontAspect, progress,
+            logo, _spineLogoSource, _spineTitle, _spineEdges);
     }
 
     private Bitmap? ImageFor(Surface surface) => _images[(int)surface]?.Bitmap;

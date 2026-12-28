@@ -1,4 +1,5 @@
 using Avalonia;
+using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Retromind.Helpers;
@@ -76,6 +77,157 @@ public sealed class ShelfArtworkTests
             return Task.FromResult<AsyncImageHelper.BitmapLease?>(new(bitmap, bitmap.Dispose));
         }
     }
+
+    [Fact]
+    public async Task OriginalImageLoaderKeepsTheVisibleCandidateAndDisposesRejectedImages()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        var first = temp.GetPath("first.png");
+        var second = temp.GetPath("second.png");
+        using (var pixels = new SKBitmap(8, 8))
+        using (var png = pixels.Encode(SKEncodedImageFormat.Png, 100))
+        {
+            File.WriteAllBytes(first, png.ToArray());
+            File.WriteAllBytes(second, png.ToArray());
+        }
+        var draft = new MediaItem("Draft")
+        {
+            Assets =
+            [
+                new() { Type = AssetType.Box3D, RelativePath = "first.png", TransientPreviewPath = first },
+                new() { Type = AssetType.Box3D, RelativePath = "second.png", TransientPreviewPath = second }
+            ]
+        };
+        var loads = new List<string>();
+        var releases = new List<string>();
+        string? matched = null;
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            using (var original = await ShelfAssetImage.LoadAsync(draft, AssetType.Box3D, null, null, Acquire, default,
+                       preferredPath: second, loaded: path => matched = path))
+                Assert.NotNull(original);
+            Assert.Equal([second], loads);
+            Assert.Equal(second, matched);
+            Assert.Equal([second], releases);
+
+            using (var original = await ShelfAssetImage.LoadAsync(draft, AssetType.Box3D, null, null, Acquire, default,
+                       isUsable: _ => loads.Last() == second, loaded: path => matched = path))
+            {
+                Assert.NotNull(original);
+                Assert.Equal([second, first, second], loads);
+                Assert.Equal([second, first], releases);
+                Assert.Equal(second, matched);
+            }
+            Assert.Equal([second, first, second], releases);
+        });
+
+        Task<AsyncImageHelper.BitmapLease?> Acquire(string path, int? _, bool __, CancellationToken token)
+        {
+            loads.Add(path);
+            var bitmap = new Bitmap(path);
+            return Task.FromResult<AsyncImageHelper.BitmapLease?>(new(bitmap, () => { releases.Add(path); bitmap.Dispose(); }));
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, false, true, false)]
+    public void MagnifierButtonFollowsTheChosenShelfMode(bool current, bool multiSelect, bool showShelf, bool visible) =>
+        Assert.Equal(visible, ShelfGridBindings.ShowInspector.Convert([current, multiSelect, showShelf], typeof(bool), null,
+            CultureInfo.InvariantCulture));
+
+    [Fact]
+    public void GeneratedSpineFitsOneLineAndKeepsTheNumberWhenShortened()
+    {
+        const double width = 178;
+        foreach (var maxFontSize in new[] { 30d, 15d, 11d })
+        {
+            foreach (var number in new[] { "I", "II", "III" })
+            {
+                var title = "Wing Commander " + number;
+                var spine = ShelfSpineTitle.FitLine(title, width, maxFontSize, Measure);
+                Assert.Equal(title, spine.Label);
+                Assert.InRange(Measure(spine.Label, spine.FontSize), 0, width + .001);
+            }
+
+            const string longTitle = "Warhammer 40,000 — Chronicles of the Eternal Crusade Across the Stars III";
+            var shortened = ShelfSpineTitle.FitLine(longTitle, width, maxFontSize, Measure);
+            Assert.StartsWith("War", shortened.Label);
+            Assert.EndsWith("III", shortened.Label);
+            Assert.Contains('…', shortened.Label);
+            Assert.InRange(Measure(shortened.Label, shortened.FontSize), 0, width);
+        }
+
+        static double Measure(string text, double fontSize) => text.Length * .53 * fontSize;
+    }
+
+    [Fact]
+    public Task ImportedSpineSamplesItsEdgesAndOnlyFillsUnusedSpace() =>
+        AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            using var pixels = new SKBitmap(60, 200);
+            pixels.Erase(SKColors.Black);
+            using (var canvas = new SKCanvas(pixels))
+            using (var paint = new SKPaint { Color = SKColors.YellowGreen })
+            {
+                canvas.DrawRect(20, 25, 16, 68, paint);
+                paint.BlendMode = SKBlendMode.Clear;
+                canvas.DrawRect(0, 0, 5, 200, paint);
+                canvas.DrawRect(10, 102, 36, 24, paint);
+            }
+            using var png = pixels.Encode(SKEncodedImageFormat.Png, 100);
+            using var bitmap = new Bitmap(png.AsStream());
+            var edges = ShelfSpineEdges.For(bitmap);
+            Assert.True(edges.HasArt);
+            Assert.Null(edges.Left);
+            Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(edges.Right).Color);
+            Assert.Same(edges, ShelfSpineEdges.For(bitmap));
+
+            var model = ShelfPackageModel.For(ShelfPackageKind.Carton);
+            using var withFill = Render(edges);
+            using var withoutFill = Render(null);
+            Assert.Equal(withoutFill.GetPixel(10, 80), withFill.GetPixel(10, 80)); // Left edge is transparent.
+            Assert.Equal(withoutFill.GetPixel(100, 110), withFill.GetPixel(100, 110)); // Transparency inside artwork.
+            Assert.NotEqual(withoutFill.GetPixel(183, 80), withFill.GetPixel(183, 80)); // Right strip.
+            Assert.Equal(withoutFill.GetPixel(198, 80), withFill.GetPixel(198, 80)); // Packaging rim.
+
+            SKBitmap Render(ShelfSpineEdges? fill)
+            {
+                // A wider face makes the two side strips available around the original.
+                var wide = model with { Size = new(model.Size.X, model.Size.Y, .38f) };
+                using var result = new RenderTargetBitmap(new PixelSize(200, 200));
+                using (var dc = result.CreateDrawingContext())
+                    ShelfDrawing.DrawFace(dc, new(ShelfFace.Left, Matrix.CreateScale(200, 200), 0, 1),
+                        wide, Colors.Brown, bitmap, ShelfDrawing.Text("", 10, 100, 100), 1, spineEdges: fill);
+                using var encoded = new MemoryStream();
+                result.Save(encoded, new PngBitmapEncoderOptions());
+                encoded.Position = 0;
+                return SKBitmap.Decode(encoded);
+            }
+        });
+
+    [Fact]
+    public Task SpineLogoUsesTightAlphaBoundsAndKeepsItsProportionsAfterRotation() =>
+        AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            using var pixels = new SKBitmap(300, 240);
+            pixels.Erase(SKColors.Transparent);
+            using (var canvas = new SKCanvas(pixels))
+            using (var paint = new SKPaint { Color = SKColors.Cyan })
+                canvas.DrawRect(40, 130, 180, 40, paint);
+            using var png = pixels.Encode(SKEncodedImageFormat.Png, 100);
+            using var bitmap = new Bitmap(png.AsStream());
+            var source = ShelfSpineArtwork.GetVisibleBounds(bitmap);
+            Assert.Equal(new Rect(40, 130, 180, 40), source);
+            Assert.Equal(source, ShelfSpineArtwork.GetVisibleBounds(bitmap));
+            var slot = ShelfSpineArtwork.Slot(new Rect(11, 11, 178, 178), .15);
+            var fit = ShelfDrawing.Fit(source.GetValueOrDefault().Size, slot);
+            Assert.Equal(new Point(0, 0), fit.Center);
+            Assert.Equal(4.5, fit.Width / fit.Height, 6);
+        });
 
     [Fact]
     public void FrontBandsOnlyCoverUnusedSpaceInsideTheFrame()

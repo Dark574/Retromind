@@ -87,19 +87,21 @@ internal sealed partial class ShelfSystemSettingsRow : ObservableObject
 
     public static IReadOnlyList<ShelfSettingChoice> Models { get; } =
     [
-        new(null, ShelfStrings.Text("Bundled")),
+        new(null, ShelfStrings.Text("SystemDefault")),
         .. ShelfSystemPackaging.Models.Select(kind => new ShelfSettingChoice(ShelfIds.Store(kind), ShelfStrings.Text("Package." + kind)))
     ];
 
     public static IReadOnlyList<ShelfSettingChoice> Formats { get; } =
     [
-        new(null, ShelfStrings.Text("Bundled")),
-        .. Enum.GetValues<ShelfPackageFormat>().Select(format => new ShelfSettingChoice(ShelfIds.Store(format), ShelfStrings.Text("Format." + format)))
+        new(null, ShelfStrings.Text("SystemDefault")),
+        new(ShelfIds.Store(ShelfPackageFormat.Default), ShelfStrings.Text("Format.LikePackage")),
+        .. Enum.GetValues<ShelfPackageFormat>().Where(format => format != ShelfPackageFormat.Default)
+            .Select(format => new ShelfSettingChoice(ShelfIds.Store(format), ShelfStrings.Text("Format." + format)))
     ];
 
     public static IReadOnlyList<ShelfSettingChoice> Sources { get; } =
     [
-        new(null, ShelfStrings.Text("Bundled")),
+        new(null, ShelfStrings.Text("SystemDefault")),
         new(ModelDefault, ShelfStrings.Text("ModelDefault")),
         new(Custom, ShelfStrings.Text("CustomValue"))
     ];
@@ -134,6 +136,13 @@ internal sealed partial class ShelfSystemSettingsRow : ObservableObject
                            (!UsesCustomThickness || ShelfSystemPackaging.IsThickness((double?)Thickness));
     public ShelfGamePackage Effective => ShelfSystemPackaging.Apply(_bundled, BuildOverride());
     public string EffectiveModel => ShelfStrings.Text("Package." + Effective.Kind);
+    public string EffectiveModelLabel => EffectiveModel + DefaultSuffix(Model);
+    public string FormatDefaultSuffix => DefaultSuffix(Format);
+    public string ColorDefaultSuffix => DefaultSuffix(ColorSource);
+    public string ThicknessDefaultSuffix => DefaultSuffix(ThicknessSource);
+
+    private static string DefaultSuffix(ShelfSettingChoice? choice) =>
+        choice?.Id == null ? " " + ShelfStrings.Text("DefaultValue") : "";
 
     internal ShelfSystemSettingsRow(GameSystemDefinition system, ShelfSystemPackagingOverride? value)
     {
@@ -194,6 +203,10 @@ internal sealed partial class ShelfSystemSettingsRow : ObservableObject
     {
         OnPropertyChanged(nameof(Effective));
         OnPropertyChanged(nameof(EffectiveModel));
+        OnPropertyChanged(nameof(EffectiveModelLabel));
+        OnPropertyChanged(nameof(FormatDefaultSuffix));
+        OnPropertyChanged(nameof(ColorDefaultSuffix));
+        OnPropertyChanged(nameof(ThicknessDefaultSuffix));
         OnPropertyChanged(nameof(IsValid));
     }
 }

@@ -27,6 +27,23 @@ public partial class ShelfSystemSettingsView : Window
     public static IValueConverter DisplayThickness { get; } = new FuncValueConverter<ShelfGamePackage, string>(package =>
         (package.Thickness ?? ShelfPackageModel.For(package.Kind).Size.Z).ToString("0.###", CultureInfo.CurrentCulture));
 
+    public static IValueConverter DisplayColor { get; } = new FuncValueConverter<ShelfGamePackage, string?>(package =>
+        PlasticColor(package) is { } color ? $"#{color.R:X2}{color.G:X2}{color.B:X2}" : null);
+
+    public static IValueConverter ColorSwatch { get; } = new FuncValueConverter<ShelfGamePackage, IBrush?>(package =>
+        PlasticColor(package) is { } color ? new SolidColorBrush(color) : null);
+
+    public static IValueConverter HasPlasticColor { get; } =
+        new FuncValueConverter<ShelfGamePackage, bool>(package => PlasticColor(package) != null);
+
+    private static Color? PlasticColor(ShelfGamePackage package)
+    {
+        var model = ShelfPackageModel.For(package.Kind);
+        return model.Material is ShelfMaterial.Plastic or ShelfMaterial.ClearPlastic
+            ? package.PlasticColor is { } raw ? Color.Parse(raw) : model.Shell
+            : null;
+    }
+
     private readonly ShelfBoxView _preview = new() { Active = true, IsDetail = true, IsHitTestVisible = false };
     private ShelfSystemSettingsRow? _selected;
 

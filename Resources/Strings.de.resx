@@ -6238,8 +6238,8 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="Shelf.Flip" xml:space="preserve">
     <value>Umdrehen</value>
   </data>
-  <data name="Shelf.Original" xml:space="preserve">
-    <value>Originales Boxbild</value>
+  <data name="Shelf.OriginalControls" xml:space="preserve">
+    <value>Mausrad oder + und − zum Zoomen.</value>
   </data>
   <data name="Shelf.Model" xml:space="preserve">
     <value>Drehbare Box</value>
@@ -6296,13 +6296,19 @@ Verbleibende Downloadgröße: {4}</value>
     <value>Übernehmen</value>
   </data>
   <data name="Shelf.ResetAllSystemsConfirm" xml:space="preserve">
-    <value>Die Verpackungseinstellungen aller Spielsysteme auf die mitgelieferten Werte zurücksetzen?</value>
+    <value>Die Verpackungseinstellungen aller Spielsysteme auf ihre Systemvorgaben zurücksetzen?</value>
   </data>
   <data name="Shelf.SystemInputError" xml:space="preserve">
     <value>Prüfe die Farbe (#RRGGBB) und die Dicke in den Einstellungen für {0}.</value>
   </data>
-  <data name="Shelf.Bundled" xml:space="preserve">
-    <value>Mitgeliefert</value>
+  <data name="Shelf.SystemDefault" xml:space="preserve">
+    <value>Systemvorgabe</value>
+  </data>
+  <data name="Shelf.DefaultValue" xml:space="preserve">
+    <value>(Vorgabe)</value>
+  </data>
+  <data name="Shelf.Format.LikePackage" xml:space="preserve">
+    <value>Wie Verpackung</value>
   </data>
   <data name="Shelf.ModelDefault" xml:space="preserve">
     <value>Modellstandard</value>
@@ -6368,7 +6374,7 @@ Verbleibende Downloadgröße: {4}</value>
     <value>Mediendateien</value>
   </data>
   <data name="Shelf.PreferOriginal" xml:space="preserve">
-    <value>Fertige 3D-Boxbilder bevorzugen</value>
+    <value>3D-Cover bevorzugen</value>
   </data>
   <data name="Shelf.PackagingPreview" xml:space="preserve">
     <value>Verpackungsvorschau</value>
@@ -6380,7 +6386,7 @@ Verbleibende Downloadgröße: {4}</value>
     <value>Die Kindersicherung blendet das Cover aus.</value>
   </data>
   <data name="Shelf.PreviewGenerated" xml:space="preserve">
-    <value>Vorschau des erzeugten Modells. Das fertige 3D-Boxbild behält seine Perspektive.</value>
+    <value>Vorschau der drehbaren Box. Das 3D-Cover behält seine Perspektive.</value>
   </data>
   <data name="Shelf.PackagingInputError" xml:space="preserve">
     <value>Verwende #RRGGBB für die Farbe und eine Dicke von 0,02 bis 0,38.</value>
@@ -6452,7 +6458,7 @@ Verbleibende Downloadgröße: {4}</value>
     <value>Buchschuber</value>
   </data>
   <data name="Shelf.Box3D" xml:space="preserve">
-    <value>Fertiges 3D-Boxbild</value>
+    <value>3D-Cover</value>
   </data>
   <data name="Shelf.CoverSpine" xml:space="preserve">
     <value>Verpackungsrücken</value>
@@ -6470,7 +6476,7 @@ Verbleibende Downloadgröße: {4}</value>
     <value>Verpackungsbilder</value>
   </data>
   <data name="Shelf.ImportBox3D" xml:space="preserve">
-    <value>Fertige 3D-Boxbilder hinzufügen</value>
+    <value>3D-Cover hinzufügen</value>
   </data>
   <data name="Shelf.ImportCoverSpine" xml:space="preserve">
     <value>Verpackungsrücken hinzufügen</value>

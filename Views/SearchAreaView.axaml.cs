@@ -42,7 +42,6 @@ public partial class SearchAreaView : UserControl
     {
         if (_currentViewModel != null && !ReferenceEquals(_currentViewModel, DataContext))
         {
-            _shelfInspector?.Close(immediately: true);
             _currentViewModel.RequestScrollIntoView -= OnRequestScrollIntoView;
             _currentViewModel.Dispose();
         }
@@ -60,7 +59,6 @@ public partial class SearchAreaView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        _shelfInspector?.Close(immediately: true);
         base.OnDetachedFromVisualTree(e);
 
         if (_currentViewModel != null)
@@ -207,12 +205,6 @@ public partial class SearchAreaView : UserControl
             if (vm.SelectedMediaItem != null)
                 vm.MultiSelection.Toggle(vm.SelectedMediaItem);
 
-            e.Handled = true;
-            return;
-        }
-
-        if (e.Key == Key.Space && vm.SelectedMediaItem is { } inspected && OpenInspector(inspected))
-        {
             e.Handled = true;
             return;
         }

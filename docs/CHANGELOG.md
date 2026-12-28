@@ -12,6 +12,9 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 ## [0.2.6-alpha] - unreleased
 
 ### Fixed
+- Read fitted titles and local game logos on generated spines. Original spine artwork fills the surrounding strips with colors sampled from its edges.
+- Open the magnifier from the 3D shelf in the view you see there, and switch between the 3D cover and the rotatable box using two dedicated controls.
+- See the effective packaging defaults in game-system settings, including the shell color, and open the format list even when the editor needs a scrollbar.
 - Desktop covers now slide onto the 3D shelf as its boards appear, and glide back into the cover grid. Boxes stay upright on each board as you point at them, select them, or zoom.
 - Covers in the 3D shelf and magnifier use color-matched inserts when the artwork and case have different proportions.
 - Retromind keeps an older GOG installer when GOG offers it again, including after an account switch or a failed later check. Restricted download offers no longer appear as confirmed updates.
@@ -21,7 +24,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Store managed itch.io packages directly under the provider folder. A separate tool previews and moves older packages with a rollback journal.
 
 ### Added
-- Select original 3D box images, spines and back covers from supported scrapers, and pick individual images before importing. IGDB now supplies game logos to the existing logo import option.
+- Select 3D covers, spines and back covers from supported scrapers, and pick individual images before importing. IGDB now supplies game logos to the existing logo import option.
 - Retromind picks up unassigned packaging images whose filenames match a single item. The library check lists ambiguous matches and mismatched image folders so you can resolve them in the media editor.
 - Add original 3D box images, spines and back covers from the media editor. The shelf can show the original box art, and the magnifier lets you switch between the original and the rotatable model.
 - Set or inherit 3D packaging for a category, an individual item, or a selection from the library or search. Preview the effective packaging before saving, see where each value comes from, and choose a shelf board and original box image preference for each category.

@@ -335,7 +335,7 @@ public partial class MediaAreaView : UserControl
             return;
         }
 
-        if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None && vm.SelectedMediaItem is { } selected &&
+        if (vm.ShowShelf && e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None && vm.SelectedMediaItem is { } selected &&
             OpenInspector(selected))
         {
             e.Handled = true;

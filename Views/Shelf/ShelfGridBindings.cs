@@ -11,6 +11,6 @@ public static class ShelfGridBindings
     private sealed class InspectorVisibility : IMultiValueConverter
     {
         public object Convert(IList<object?> values, System.Type targetType, object? parameter, CultureInfo culture) =>
-            values.Count > 0 && values[0] is true && (values.Count < 2 || values[1] is not true);
+            values.Count == 3 && values[0] is true && values[1] is false && values[2] is true;
     }
 }

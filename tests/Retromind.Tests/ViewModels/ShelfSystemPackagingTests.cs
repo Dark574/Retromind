@@ -168,6 +168,29 @@ public sealed class ShelfSystemPackagingTests
     }
 
     [Fact]
+    public void PetSystemDefaultAndPackageShapeStayDistinctAfterSavingAndResetting()
+    {
+        var editor = new ShelfSystemSettingsViewModel(null);
+        var pet = editor.All.Single(row => row.Id == "commodore.pet");
+        Assert.Null(pet.Format!.Id);
+        Assert.Equal(ShelfPackageFormat.Portrait, pet.Effective.Format);
+        Assert.True(pet.FormatDefaultSuffix.Length > 0);
+
+        pet.Format = ShelfSystemSettingsRow.Formats.Single(choice => choice.Id == "default");
+        var package = ShelfPackageModel.For(pet.Effective.Kind).WithFormat(pet.Effective.Format).Size;
+        Assert.True(package.X > package.Y);
+        Assert.Empty(pet.FormatDefaultSuffix);
+        var saved = editor.BuildOverrides();
+        Assert.Equal("default", saved[pet.Id].Orientation);
+        var reloaded = new ShelfSystemSettingsViewModel(saved).All.Single(row => row.Id == pet.Id);
+        Assert.Equal(ShelfPackageFormat.Default, reloaded.Effective.Format);
+
+        reloaded.Reset();
+        Assert.Equal(ShelfPackageFormat.Portrait, reloaded.Effective.Format);
+        Assert.Null(reloaded.BuildOverride());
+    }
+
+    [Fact]
     public void SystemEditorSearchAndResetKeepTheDraftSparseAndIndependent()
     {
         var initial = new Dictionary<string, ShelfSystemPackagingOverride>
