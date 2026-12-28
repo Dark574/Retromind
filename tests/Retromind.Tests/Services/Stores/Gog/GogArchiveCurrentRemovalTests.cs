@@ -155,12 +155,12 @@ public sealed partial class GogArchiveCleanupTests
     public async Task CurrentRemoval_DamagedDigestRetiresOnlyClearlyBoundPackage()
     {
         using var f = new Fixture(enableCleanup: false);
-        var old = await f.Publish("11", "1", "previous", platform: GogInstallPlatform.Linux, historicalReceipt: true);
+        var old = await f.Publish("11", "1", "previous", platform: GogInstallPlatform.Linux);
         var current = await f.Publish("11", "2", "new", platform: GogInstallPlatform.Linux, installerFileName: "new.sh", group: "independent-group");
         var reference = new GogArchiveInstallerReference(old.SourceDirectory, old.Files[0].RelativePath);
         if (!(await f.Store.LoadAsync(f.Settings)).Assignments.Single().BoundInstallers.Contains(reference))
             await BindUnverified(f, old.Assignment, reference.FileName, present: false);
-        // Preserve the actual manifest registration while making just the historical digest invalid.
+        // Preserve the manifest registration while making only the predecessor's digest invalid.
         EditReceipt(f, old, json => json["files"]!.AsArray()[0]!["sha256"] = "invalid digest");
         var preview = await f.Store.InventoryAsync(f.Settings, default);
         Assert.DoesNotContain(preview.Overview.Receipts, item => item.GenerationId == old.GenerationId);

@@ -155,8 +155,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
             var oldest = receipts.Single(receipt => receipt.GenerationId == File.ReadAllText(root.GetPath("501-old")));
             var path = root.GetPath("Offline", oldest.Assignment.RelativePath, oldest.FileName);
             var json = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
-            json["schemaVersion"] = 3;
-            json.Remove("layout");
+            Assert.Equal(6, json["schemaVersion"]!.GetValue<int>());
             json["files"]![0]!["fileIdentity"]!.AsObject().Remove("mode");
             File.WriteAllText(path, json.ToJsonString());
             Assert.False(Assert.Single((await archive.LoadOverviewAsync(settings.Downloads)).Receipts,

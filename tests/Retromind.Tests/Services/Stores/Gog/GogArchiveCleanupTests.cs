@@ -350,7 +350,7 @@ public sealed partial class GogArchiveCleanupTests
         File.WriteAllText(path, json.ToJsonString());
     }
 
-    private static void RemoveRecordedModes(Fixture fixture, GogArchivePackageReceipt receipt, int schema) => EditReceipt(fixture, receipt, json =>
+    private static void RemoveRecordedModes(Fixture fixture, GogArchivePackageReceipt receipt) => EditReceipt(fixture, receipt, json =>
     {
         foreach (var part in json["files"]!.AsArray()) part!["fileIdentity"]!["mode"] = null;
     });
@@ -396,8 +396,7 @@ public sealed partial class GogArchiveCleanupTests
             GogArchiveManifestStore? publisher = null, bool withCleanupConsent = true,
             string? installedRevision = null, string? installerFileName = null,
             GogArchiveInstallAuthorization? installAuthorization = null, int binParts = 1, Action? afterPublication = null, bool legacyLayout = false,
-            Action<GogArchivePublicationStep, string>? publicationCheckpoint = null, GogArchiveDownload? orderOverride = null,
-            bool historicalReceipt = false)
+            Action<GogArchivePublicationStep, string>? publicationCheckpoint = null, GogArchiveDownload? orderOverride = null)
         {
             var target = await Destination(id, parent);
             if (legacyLayout && parent != null)

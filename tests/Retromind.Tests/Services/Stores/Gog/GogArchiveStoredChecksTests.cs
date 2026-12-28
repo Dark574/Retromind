@@ -46,8 +46,8 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
         var versions = (await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts;
         var old = Assert.Single(versions, receipt => receipt.Files.Any(file => file.RelativePath == "setup_old.sh"));
         var native = Assert.Single(versions, receipt => receipt.Files.Any(file => file.RelativePath == "game.sh"));
-        MakeOlderReceipt(old, 2);
-        MakeOlderReceipt(native, 3);
+        RemoveRecordedMode(old);
+        RemoveRecordedMode(native);
         var existing = (await setup.Store.LoadAsync(setup.Settings)).Document!;
         var additional = ids.Skip(3).Select(id =>
         {
@@ -138,11 +138,10 @@ public sealed class GogArchiveStoredChecksTests(ITestOutputHelper output)
                 .Single(row => row.Id == "10000").InstallerSets.Single(set => set.Receipt?.GenerationId == native.GenerationId).ContentCheck);
         }
 
-        void MakeOlderReceipt(GogArchivePackageReceipt receipt, int schema)
+        void RemoveRecordedMode(GogArchivePackageReceipt receipt)
         {
             var file = root.GetPath("archive", receipt.Assignment.RelativePath, receipt.FileName);
             var json = JsonNode.Parse(File.ReadAllText(file))!;
-            json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
             json["files"]![0]!["fileIdentity"]!["mode"] = null;
             File.WriteAllText(file, json.ToJsonString());
         }

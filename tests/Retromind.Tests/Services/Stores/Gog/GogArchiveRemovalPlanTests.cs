@@ -109,7 +109,7 @@ public sealed partial class GogArchiveCleanupTests
                 Layout = adopted ? GogArchivePublicationLayout.InPlace : GogArchivePublicationLayout.Flat
             };
             File.WriteAllText(ReceiptPath(fixture, receipt), JsonSerializer.Serialize(receipt, JsonSerializerOptions.Web));
-            if (adopted) RemoveRecordedModes(fixture, receipt, 2);
+            if (adopted) RemoveRecordedModes(fixture, receipt);
             return receipt;
         }
     }
@@ -127,7 +127,7 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var fixture = new Fixture(enableCleanup: false);
         var old = await fixture.AdoptInPlace(version: "", explicitBinding: true);
-        RemoveRecordedModes(fixture, old, 3);
+        RemoveRecordedModes(fixture, old);
         EditReceipt(fixture, old, json => json["versionLabel"] = null);
         var overview = await ReadRemovalOverview(fixture);
         var before = Plan(fixture, overview, old);

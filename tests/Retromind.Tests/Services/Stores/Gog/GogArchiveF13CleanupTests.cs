@@ -90,7 +90,7 @@ public sealed partial class GogArchiveCleanupTests
             var parent = id == ids[0] ? null : ids[0];
             var previous = await f.Publish(id, "5.44c+december_ee_updates", "previous " + id,
                 parent: parent, group: "installer_windows_en", installerFileName: id + "-95898.exe", legacyLayout: true);
-            RemoveRecordedModes(f, previous, 6);
+            RemoveRecordedModes(f, previous);
             var replacement = await f.Publish(id, newVersion, "replacement " + id, [previous],
                 parent: parent, group: "installer_windows_en", installerFileName: id + "-96164.exe");
             var store = new GogArchiveManifestStore();
@@ -175,7 +175,7 @@ public sealed partial class GogArchiveCleanupTests
         var settings = root.Settings with { GogImportedCleanupConsent = approved ? Guid.NewGuid() : null };
         using var f = new Fixture(root: root.Root, confirmed: settings, enableCleanup: false);
         var previous = await f.AdoptInPlace(version: "2.7.0x GOG v1", explicitBinding: true);
-        RemoveRecordedModes(f, previous, 6);
+        RemoveRecordedModes(f, previous);
         var next = await f.Publish("11", "2.7.0x GOG v2", "replacement", [previous],
             platform: GogInstallPlatform.Linux, installerFileName: "replacement.sh");
         var row = Find(await f.Store.PreviewReviewedCleanupAsync(settings, default), previous);

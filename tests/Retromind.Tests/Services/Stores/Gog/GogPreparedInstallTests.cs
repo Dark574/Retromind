@@ -446,16 +446,14 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
 public sealed partial class GogArchiveCleanupTests
 {
     [Theory]
-    [InlineData(2, false)]
-    [InlineData(3, false)]
-    [InlineData(3, true)]
-    public async Task PreparedGogLegacyOrderReconstructsTheExactHistoricalArchiveGeneration(int schema, bool remount)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PreparedGogLegacyOrderReconstructsTheExactGenerationWithUnknownModes(bool remount)
     {
         if (remount && Environment.GetEnvironmentVariable("RETROMIND_TEST_PRIVATE_ARCHIVE_MOUNTS") != "1")
             return;
         using var fixture = new Fixture(useMount: remount);
-        var (original, newer) = await CompleteOddRealmReplacement(fixture, schema);
-        WriteHistoricalFixture(fixture, original, schema);
+        var (original, newer) = await CompleteOddRealmReplacementWithSeededCleanup(fixture);
         var job = new DownloadJob(Guid.NewGuid(), "item", DownloadStore.Gog, DownloadKind.Update, original.PackageRevision,
             false, false, false, DownloadState.InstallationPending, PayloadReady: true,
             Platform: "linux", StoreGameId: original.Assignment.ProductId, PayloadRevision: original.PackageRevision);

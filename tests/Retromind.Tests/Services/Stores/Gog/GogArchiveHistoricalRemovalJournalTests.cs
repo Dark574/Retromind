@@ -11,16 +11,16 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveCleanupTests
 {
     [Theory]
-    [InlineData(2, false, false, false)]
-    [InlineData(3, true, false, false)]
-    [InlineData(3, true, true, false)]
-    [InlineData(3, true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
     public async Task OddRealmHistoricalRemovalUsesCurrentSelection(
-        int schema, bool remounted, bool retry, bool damaged)
+        bool remounted, bool retry, bool damaged)
     {
         using var fixture = new Fixture();
         using var api = new GogArchiveInventoryTests.Fixture([], [], signedIn: false);
-        var (old, replacement) = await CompleteOddRealmReplacement(fixture, schema);
+        var (old, replacement) = await CompleteOddRealmReplacementWithSeededCleanup(fixture);
         var oldMount = old.SourceIdentity!.Value.MountId == 43 ? 44 : 43;
         var newMount = replacement.SourceIdentity!.Value.MountId == 42 ? 41 : 42;
         if (remounted)
@@ -119,8 +119,8 @@ public sealed partial class GogArchiveCleanupTests
 
 
 
-    private static async Task<(GogArchivePackageReceipt Old, GogArchivePackageReceipt Replacement)> CompleteOddRealmReplacement(
-        Fixture fixture, int schema)
+    private static async Task<(GogArchivePackageReceipt Old, GogArchivePackageReceipt Replacement)> CompleteOddRealmReplacementWithSeededCleanup(
+        Fixture fixture)
     {
         const string product = "1301888900";
         const string title = "Odd Realm";
@@ -131,14 +131,15 @@ public sealed partial class GogArchiveCleanupTests
             installedRevision: old.PackageRevision, installAuthorization: authorization, installerFileName: "odd_realm_1_2_3_96070.sh");
         Assert.Equal(GogArchivePackageReceipt.CurrentSchema, replacement.SchemaVersion);
         Assert.Equal(GogArchivePublicationLayout.Flat, replacement.Layout);
-        // A historical journal was written by the previous application version.
-        // Seed that persisted preflight directly instead of executing the removed
-        // installation-dependent handoff.
-        WriteHistoricalFixture(fixture, old, schema);
+        // Seed an existing preflight with unknown modes and no imported cleanup consent in a V6 receipt.
+        RemoveRecordedModes(fixture, old);
         var journal = new GogArchiveCleanupProgress(authorization.Operation, replacement.GenerationId,
             authorization.Consent, [], ImportedConsent: Guid.NewGuid());
-        EditReceipt(fixture, old, json => json["cleanup"] = JsonSerializer.SerializeToNode(journal,
-            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        EditReceipt(fixture, old, json =>
+        {
+            json.AsObject().Remove("importCleanupConsent");
+            json["cleanup"] = JsonSerializer.SerializeToNode(journal, JsonSerializerOptions.Web);
+        });
         var before = Find(await fixture.Store.PreviewCleanupAsync(fixture.Settings), old).Previous;
         var recorded = Assert.IsType<GogArchiveCleanupProgress>(before.Cleanup);
         Assert.Equal(authorization.Operation, recorded.JobId);

@@ -15,16 +15,16 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed class GogArchiveConfirmationTests
 {
     [Theory]
-    [InlineData("1446930743", "windows", 2, 2)]
-    [InlineData("1453298883", "linux", 1, 3)]
-    [InlineData("1347700224", "windows", 9, 3)]
-    public async Task PreparedInstallerAndRepublishedGenerationReuseHistoricalPackage(string id, string platform, int parts, int schema)
+    [InlineData("1446930743", "windows", 2)]
+    [InlineData("1453298883", "linux", 1)]
+    [InlineData("1347700224", "windows", 9)]
+    public async Task PreparedInstallerAndRepublishedGenerationReusePackageWithUnknownModes(string id, string platform, int parts)
     {
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var fixture = await Fixture.CreateAsync(root, id, platform, parts);
-        fixture.SetHistoricalReceipt(schema);
-        var historical = File.ReadAllBytes(fixture.Marker);
+        fixture.RemoveRecordedModes();
+        var originalReceipt = File.ReadAllBytes(fixture.Marker);
         var before = fixture.Api.RequestPaths.Count;
         var prepared = await fixture.Api.Installer.DownloadInstallerPackageAsync(fixture.Package, fixture.Staging, null, null, null, default,
             archiveDirectory: fixture.Destination.FullPath, registeredArchive: fixture.Destination,
@@ -36,7 +36,7 @@ public sealed class GogArchiveConfirmationTests
             confirmed: confirmed => proof = confirmed);
 
         Assert.Equal(fixture.Archived, Assert.IsType<GogStagingArchiveProof>(proof).Path);
-        Assert.Equal(historical, File.ReadAllBytes(fixture.Marker));
+        Assert.Equal(originalReceipt, File.ReadAllBytes(fixture.Marker));
         Assert.DoesNotContain(fixture.Api.RequestPaths.Skip(before), IsInstallerTransfer);
     }
 
@@ -49,7 +49,7 @@ public sealed class GogArchiveConfirmationTests
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var fixture = await Fixture.CreateAsync(root, "1446930743", "windows", 2, retainCleanup: activeCleanup);
-        fixture.SetHistoricalReceipt(3);
+        fixture.RemoveRecordedModes();
         var staged = await fixture.PrepareLocalAsync();
         if (missingEvidence)
             File.Delete(Path.Combine(staged.StagingDirectory, GogStagingEvidence.Name));
@@ -104,7 +104,7 @@ public sealed class GogArchiveConfirmationTests
         if (scenario == "explicit-zero")
             fixture.EditReceipt(json => json["files"]![0]!["fileIdentity"]!["mode"] = 0);
         else
-            fixture.SetHistoricalReceipt(3);
+            fixture.RemoveRecordedModes();
 
         var archivePart = Path.Combine(fixture.Archived, fixture.Package.Files[0].FileName);
         switch (scenario)
@@ -176,7 +176,7 @@ public sealed class GogArchiveConfirmationTests
         using var root = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
         using var fixture = await Fixture.CreateAsync(root, "1446930743", "windows", 2);
-        fixture.SetHistoricalReceipt(3);
+        fixture.RemoveRecordedModes();
         var staged = await fixture.PrepareLocalAsync();
         var reached = false;
         fixture.Api.Installer.ArchivePublicationCheckpoint = (step, name) =>
@@ -213,7 +213,7 @@ public sealed class GogArchiveConfirmationTests
         try
         {
             using var fixture = await Fixture.CreateAsync(root, "1446930743", "windows", 2);
-            fixture.SetHistoricalReceipt(3);
+            fixture.RemoveRecordedModes();
             var before = File.ReadAllBytes(fixture.Marker);
             var staged = await fixture.PrepareLocalAsync();
             var requested = fixture.Api.RequestPaths.Count;
@@ -299,7 +299,7 @@ public sealed class GogArchiveConfirmationTests
         try
         {
             using var fixture = await Fixture.CreateAsync(root, "1446930743", "windows", 2);
-            fixture.SetHistoricalReceipt(3);
+            fixture.RemoveRecordedModes();
             var staged = await fixture.PrepareLocalAsync();
             GogArchiveManifestTests.MountCommand("mount", "-o", "remount,bind,ro", archive);
             var failure = await Assert.ThrowsAnyAsync<IOException>(() => fixture.RetryAsync());
@@ -387,9 +387,8 @@ public sealed class GogArchiveConfirmationTests
             File.WriteAllText(Marker, old.ToJsonString());
         }
 
-        internal void SetHistoricalReceipt(int schema) => EditReceipt(json =>
+        internal void RemoveRecordedModes() => EditReceipt(json =>
         {
-            json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
             foreach (var part in json["files"]!.AsArray())
                 part!["fileIdentity"]!["mode"] = null;
         });

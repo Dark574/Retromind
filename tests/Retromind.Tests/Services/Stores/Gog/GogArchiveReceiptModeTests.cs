@@ -35,7 +35,7 @@ public sealed class GogArchiveReceiptModeTests
         Assert.Equal(GogArchiveLocalFindingKind.ChangedInstaller,
             Assert.Single(setup.Store.CheckLocalInventory(setup.Settings, default).Findings).Kind);
 
-        UpdateRecordedStamp(Assert.Single(ReceiptPaths(root)), 3, stamp => stamp.Remove("mode"));
+        UpdateRecordedStamp(Assert.Single(ReceiptPaths(root)), stamp => stamp.Remove("mode"));
         File.SetLastWriteTimeUtc(payload, DateTime.UtcNow.AddDays(-1));
         Assert.Equal(GogArchiveLocalFindingKind.ChangedInstaller,
             Assert.Single(setup.Store.CheckLocalInventory(setup.Settings, default).Findings).Kind);
@@ -57,7 +57,7 @@ public sealed class GogArchiveReceiptModeTests
         var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Box"));
         Saved(await Adopt(api, setup));
         var path = Assert.Single(ReceiptPaths(root));
-        UpdateRecordedStamp(path, 3, stamp => stamp.Remove("mode"));
+        UpdateRecordedStamp(path, stamp => stamp.Remove("mode"));
 
         var outside = root.GetPath("original.sh");
         File.Move(payload, outside);
@@ -133,7 +133,7 @@ public sealed class GogArchiveReceiptModeTests
         root.CreateFile("archive/Box/setup.sh", "original");
         var setup = await Prepare(root, api, new GogArchiveAssignment("123", "Game", "Box"));
         Saved(await Adopt(api, setup));
-        UpdateRecordedStamp(Assert.Single(ReceiptPaths(root)), 3, stamp => stamp["mode"] = JsonNode.Parse(json));
+        UpdateRecordedStamp(Assert.Single(ReceiptPaths(root)), stamp => stamp["mode"] = JsonNode.Parse(json));
 
         var result = setup.Store.CheckLocalInventory(setup.Settings, default);
         Assert.Equal(GogArchiveLocalStatus.Partial, result.Status);
@@ -141,14 +141,18 @@ public sealed class GogArchiveReceiptModeTests
     }
 
     [Fact]
-    public async Task BackupRestorePreservesAbsentAndExplicitModesInMixedV2AndV3Receipts()
+    public async Task BackupRestorePreservesUnknownAndExplicitZeroModesInV6Receipts()
     {
         using var root = new TemporaryDirectory();
         var fixture = GogArchiveBackupTests.MakeFixture(root);
         var receipts = ReceiptPaths(root).Order(StringComparer.Ordinal).ToArray();
-        UpdateRecordedStamp(receipts[0], 2, stamp => stamp.Remove("mode"));
-        UpdateRecordedStamp(receipts[1], 3, stamp => stamp.Remove("mode"), forceReserialization: true);
-        UpdateRecordedStamp(receipts[2], 2, stamp => stamp["mode"] = 0);
+        Assert.Equal(3, receipts.Length);
+        UpdateRecordedStamp(receipts[0], stamp => stamp.Remove("mode"));
+        UpdateRecordedStamp(receipts[1], stamp => stamp.Remove("mode"), origin: GogArchiveReceiptOrigin.Adopted);
+        UpdateRecordedStamp(receipts[2], stamp => stamp["mode"] = 0);
+        Assert.False(ReadV6Stamp(receipts[0]).ContainsKey("mode"));
+        Assert.False(ReadV6Stamp(receipts[1]).ContainsKey("mode"));
+        Assert.Equal(0, ReadV6Stamp(receipts[2])["mode"]!.GetValue<int>());
 
         var backup = await fixture.Service.CreateBackupAsync(GogArchiveBackupTests.Content(fixture.Settings), MetadataBackupReason.Manual);
         foreach (var receipt in receipts)
@@ -159,24 +163,25 @@ public sealed class GogArchiveReceiptModeTests
         Assert.Equal(3, selected.Length);
         var restored = await fixture.Service.RestoreArchiveMetadataAsync(review, fixture.Settings, selected);
         Assert.All(restored.Entries, item => Assert.Equal(GogArchiveRestoreOutcome.Restored, item.Outcome));
-        for (var index = 0; index < receipts.Length; index++)
+        Assert.False(ReadV6Stamp(receipts[0]).ContainsKey("mode"));
+        var rewritten = ReadV6Stamp(receipts[1]);
+        Assert.True(rewritten.ContainsKey("mode"));
+        Assert.Null(rewritten["mode"]);
+        Assert.Equal(0, ReadV6Stamp(receipts[2])["mode"]!.GetValue<int>());
+
+        static JsonObject ReadV6Stamp(string path)
         {
-            var json = JsonNode.Parse(File.ReadAllText(receipts[index]))!;
-            Assert.Equal(GogArchivePackageReceipt.CurrentSchema, json["schemaVersion"]!.GetValue<int>());
-            var stamp = json["files"]![0]!["fileIdentity"]!.AsObject();
-            if (index == 2)
-                Assert.Equal(0, stamp["mode"]!.GetValue<int>());
-            else
-                Assert.Null(stamp["mode"]);
+            var json = JsonNode.Parse(File.ReadAllText(path))!;
+            Assert.Equal(6, json["schemaVersion"]!.GetValue<int>());
+            return json["files"]![0]!["fileIdentity"]!.AsObject();
         }
     }
 
-    private static void UpdateRecordedStamp(string path, int schema, Action<JsonObject> update, bool forceReserialization = false)
+    private static void UpdateRecordedStamp(string path, Action<JsonObject> update, GogArchiveReceiptOrigin? origin = null)
     {
         var json = JsonNode.Parse(File.ReadAllText(path))!;
-        json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
-        if (forceReserialization)
-            json["origin"] = (int)GogArchiveReceiptOrigin.Adopted;
+        if (origin is { } recordedOrigin)
+            json["origin"] = (int)recordedOrigin;
         update(json["files"]![0]!["fileIdentity"]!.AsObject());
         File.WriteAllText(path, json.ToJsonString());
     }

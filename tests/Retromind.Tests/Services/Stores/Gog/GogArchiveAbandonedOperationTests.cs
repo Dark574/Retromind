@@ -87,8 +87,8 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var f = new Fixture();
         var previous = await f.Publish("11", "1", "previous", legacyLayout: true);
-        RemoveRecordedModes(f, previous, 3);
-        var next = await f.Publish("11", "2", "next", [previous], historicalReceipt: true);
+        RemoveRecordedModes(f, previous);
+        var next = await f.Publish("11", "2", "next", [previous]);
         SeedHistoricalPreflight(f, previous, next, Guid.NewGuid());
         // Model the historically undifferentiated Changed state: file stamps
         // match the persisted observation, but the verified digests do not.

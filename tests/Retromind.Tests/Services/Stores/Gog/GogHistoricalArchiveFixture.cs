@@ -23,7 +23,6 @@ internal static class GogHistoricalArchiveFixture
         using var directory = new LinuxFileSystemHelper.DirectoryHandle(destination, LinuxFileSystemHelper.ReadEntryIdentity(destination)!.Value);
         var historical = receipt with
         {
-            SchemaVersion = GogArchivePackageReceipt.CurrentSchema,
             SourceDirectory = relative,
             SourceIdentity = directory.Identity,
             Layout = GogArchivePublicationLayout.SeparateDirectory,

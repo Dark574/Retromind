@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Retromind.Services.Stores.Gog;
 
 namespace Retromind.Tests.Services.Stores.Gog;
@@ -6,22 +5,17 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveCleanupTests
 {
     [Theory]
-    [InlineData(2, false)]
-    [InlineData(3, false)]
-    [InlineData(4, false)]
-    [InlineData(2, true)]
-    [InlineData(3, true)]
-    [InlineData(4, true)]
-    public async Task HistoricalPublicationDoesNotReadOrRewritePredecessorModes(int schema, bool changed)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task PublicationDoesNotReadOrRewritePredecessorsWithUnknownModes(bool versionsDirectory, bool changed)
     {
         using var fixture = new Fixture();
-        var old = await fixture.Publish("11", "1.1", "historical", binParts: 2, legacyLayout: schema < 4);
+        var old = await fixture.Publish("11", "1.1", "historical", binParts: 2, legacyLayout: versionsDirectory);
+        Assert.Equal(versionsDirectory ? GogArchivePublicationLayout.SeparateDirectory : GogArchivePublicationLayout.Flat, old.Layout);
         var path = ReceiptPath(fixture, old);
-        var document = JsonNode.Parse(File.ReadAllBytes(path))!;
-        document["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
-        foreach (var part in document["files"]!.AsArray())
-            part!["fileIdentity"]!["mode"] = null;
-        File.WriteAllText(path, document.ToJsonString());
+        RemoveRecordedModes(fixture, old);
         if (changed)
             File.AppendAllText(fixture.PartPath(old), "changed");
         var before = File.ReadAllBytes(path);

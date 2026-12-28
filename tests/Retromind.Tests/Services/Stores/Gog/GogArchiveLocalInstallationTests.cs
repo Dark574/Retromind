@@ -68,10 +68,9 @@ public sealed partial class GogArchiveDownloadTests
     }
 
     [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    public async Task ArchiveLocalInstallationRunsTheChosenNativeGenerationOffline(int schema)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ArchiveLocalInstallationRunsTheChosenNativeGenerationOffline(bool downloaded)
     {
         using var root = new TemporaryDirectory();
         using var api = new Api(["11"], ["11"]);
@@ -83,7 +82,7 @@ public sealed partial class GogArchiveDownloadTests
         var cache = new GogArchiveCheckStore(root.RootPath);
         var store = new GogArchiveManifestStore(checks: cache);
         var installerPath = root.GetPath("archive/Game/" + entry);
-        if (schema == 4)
+        if (downloaded)
         {
             Serve(api, 1, entry, NativeArchiveInstaller);
             var service = new GogQueuedDownloadService(api.Installer);
@@ -91,13 +90,6 @@ public sealed partial class GogArchiveDownloadTests
                 Plan(api, fixture.Settings, "Game", "linux", "en", "one", "1.0", (entry, NativeArchiveInstaller))), product,
                 GogInstallPlatform.Linux, null, null, default);
             Assert.Equal(DownloadState.Completed, outcome.State);
-            // The current publisher writes V5; explicitly seed the previous V4
-            // schema to exercise the historical offline reader.
-            var receipt = Assert.Single((await store.LoadOverviewAsync(fixture.Settings)).Receipts);
-            var marker = root.GetPath("archive", receipt.Assignment.RelativePath, receipt.FileName);
-            var legacy = JsonNode.Parse(File.ReadAllBytes(marker))!;
-            legacy["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
-            File.WriteAllText(marker, legacy.ToJsonString());
         }
         else
         {
@@ -105,7 +97,6 @@ public sealed partial class GogArchiveDownloadTests
             var saved = Saved(await Adopt(api, fixture));
             var path = root.GetPath("archive", "Game", saved.FileName);
             var json = JsonNode.Parse(File.ReadAllBytes(path))!;
-            json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
             json["files"]![0]!["fileIdentity"]!["mode"] = null;
             File.WriteAllText(path, json.ToJsonString());
         }
@@ -113,6 +104,8 @@ public sealed partial class GogArchiveDownloadTests
         var receipts = await store.LoadOverviewAsync(fixture.Settings);
         var selected = Assert.Single(receipts.Receipts);
         Assert.Equal(GogArchivePackageReceipt.CurrentSchema, selected.SchemaVersion);
+        Assert.Equal(downloaded ? GogArchiveReceiptOrigin.Downloaded : GogArchiveReceiptOrigin.Adopted, selected.Origin);
+        Assert.Equal(downloaded, Assert.Single(selected.Files).RecordedFileIdentity.HasMode);
         var newer = root.CreateFile("archive/Game/setup-new.sh", "#!/bin/sh\nexit 71\n");
         api.AddProduct(product, "Game", [], api.Group("linux", "en", "one", "2.0", api.Part("setup-new.sh", "#!/bin/sh\nexit 71\n")));
         var current = await store.LoadAsync(fixture.Settings);

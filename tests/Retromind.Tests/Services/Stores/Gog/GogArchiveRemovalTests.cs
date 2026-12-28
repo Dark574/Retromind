@@ -324,8 +324,8 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var f = new Fixture();
         var first = await f.Publish("11", "1", "first");
-        var middle = await f.Publish("11", "2", "middle", [first], historicalReceipt: true);
-        var last = await f.Publish("11", "3", "last", [middle], withCleanupConsent: false, historicalReceipt: true);
+        var middle = await f.Publish("11", "2", "middle", [first]);
+        var last = await f.Publish("11", "3", "last", [middle], withCleanupConsent: false);
         Assert.True(Find(await f.Store.PreviewCleanupAsync(f.Settings), first).IsCandidate);
         Assert.Equal(None, await Delete(f, last));
         var after = await f.Store.PreviewCleanupAsync(f.Settings);

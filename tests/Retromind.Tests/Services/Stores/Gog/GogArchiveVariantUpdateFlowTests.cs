@@ -14,14 +14,14 @@ namespace Retromind.Tests.Services.Stores.Gog;
 public sealed partial class GogArchiveDownloadTests
 {
     [Theory]
-    [InlineData(true, false, 2, false)]
-    [InlineData(true, true, 3, false)]
-    [InlineData(true, true, 4, false)]
-    [InlineData(false, true, 4, false)]
-    [InlineData(false, false, 4, false)]
-    [InlineData(true, true, 2, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, true, false, true)]
     public async Task VariantUpdateFlow_PickerAndUpdateSearchSharePublicationCleanupPolicy(
-        bool manual, bool automaticCleanup, int previousSchema, bool historicalPickerJob)
+        bool manual, bool automaticCleanup, bool downloadedPredecessor, bool historicalPickerJob)
     {
         using var root = new TemporaryDirectory();
         using var profile = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")));
@@ -40,7 +40,7 @@ public sealed partial class GogArchiveDownloadTests
         var downloader = new GogQueuedDownloadService(api.Installer);
         var archive = GogArchiveVolume.Validate(settings).Root;
         GogArchivePackageReceipt previous;
-        if (previousSchema == 4)
+        if (downloadedPredecessor)
         {
             Serve(api, 1, oldName, "old");
             var first = await downloader.DownloadAsync(Execution(settings,
@@ -55,7 +55,6 @@ public sealed partial class GogArchiveDownloadTests
             previous = Saved(await Adopt(api, context with { Store = store, Settings = settings }));
             var path = Path.Combine(archive, previous.Assignment.RelativePath, previous.FileName);
             var receipt = JsonNode.Parse(File.ReadAllBytes(path))!;
-            receipt["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
             receipt["files"]![0]!["fileIdentity"]!["mode"] = null;
             File.WriteAllText(path, receipt.ToJsonString());
         }
@@ -129,7 +128,7 @@ public sealed partial class GogArchiveDownloadTests
             Assert.Equal(previous.GenerationId, Assert.Single(current.Replaces).GenerationId);
         Assert.Equal(GogArchivePackageReceipt.CurrentSchema, current.SchemaVersion);
 
-        Assert.Equal(!historicalPickerJob && previousSchema == 4 ? settings.GogCleanupConsent : null, current.CleanupConsent);
+        Assert.Equal(!historicalPickerJob && downloadedPredecessor ? settings.GogCleanupConsent : null, current.CleanupConsent);
         var currentPath = Path.Combine(archive, current.SourceDirectory, newName);
         var oldPath = Path.Combine(archive, previous.SourceDirectory, oldName);
         var requests = api.RequestPaths.Count;
@@ -139,7 +138,7 @@ public sealed partial class GogArchiveDownloadTests
             State = DownloadState.Completed, PublishedArchiveGeneration = current.GenerationId
         };
         await store.RunCleanupAsync(settings, historicalPickerJob ? [completed] : [], () => true);
-        Assert.Equal(!historicalPickerJob && automaticCleanup && previousSchema == 4, !File.Exists(oldPath));
+        Assert.Equal(!historicalPickerJob && automaticCleanup && downloadedPredecessor, !File.Exists(oldPath));
 
         if (historicalPickerJob)
         {

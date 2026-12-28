@@ -306,17 +306,6 @@ public sealed partial class GogArchiveCleanupTests
             ArchiveTarget: GogArchiveTarget.Capture(selection), ArchiveInstallConsent: selection.GogCleanupConsent, InstalledArchiveGeneration: receipt.GenerationId,
             ArchiveImportedCleanupConsent: selection.ConfirmedGogImportedCleanupConsent);
 
-    private static void WriteHistoricalFixture(Fixture fixture, GogArchivePackageReceipt receipt, int schema)
-    {
-        var path = ReceiptPath(fixture, receipt);
-        var json = JsonNode.Parse(File.ReadAllBytes(path))!;
-        json["schemaVersion"] = GogArchivePackageReceipt.CurrentSchema;
-        json.AsObject().Remove("importCleanupConsent");
-        foreach (var part in json["files"]!.AsArray())
-            part!["fileIdentity"]!["mode"] = null;
-        File.WriteAllText(path, json.ToJsonString());
-    }
-
     private static async Task<GogArchivePackageReceipt> AdoptForImportedCleanup(Fixture fixture, string product,
         string? parent, GogInstallPlatform platform)
     {

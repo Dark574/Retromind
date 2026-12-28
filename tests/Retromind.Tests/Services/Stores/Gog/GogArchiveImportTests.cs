@@ -2295,7 +2295,7 @@ public sealed class GogArchiveImportTests(ITestOutputHelper output)
             files.Add(root.CreateFile($"archive/{id}/{main}", $"installer {id}"));
             api.AddProduct(id, $"Fixture {id}", [], api.Group("linux", "en", "original", "1.0", api.Part(main, $"installer {id}")));
         }
-        // This product has a valid historical V2 receipt after initial adoption.
+        // This product is adopted from a published flat marker and V1 payload as a restricted V6 receipt.
         var historicalId = ids[2];
         var revision = new string('A', 64);
         var bytes = Encoding.UTF8.GetBytes($"installer {historicalId}");

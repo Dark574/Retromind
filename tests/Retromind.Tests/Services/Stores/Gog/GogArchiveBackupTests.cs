@@ -104,17 +104,17 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
     {
         using var root = new TemporaryDirectory();
         var fixture = MakeFixture(root);
-        var v2 = await fixture.Service.CreateBackupAsync(new("[]", "{}"), MetadataBackupReason.Manual);
-        Assert.Equal(MetadataArchiveBackupStatus.NotConfigured, v2.Archive.Status);
-        EditZip(v2.FilePath, "backup-manifest.json", node =>
+        var backup = await fixture.Service.CreateBackupAsync(new("[]", "{}"), MetadataBackupReason.Manual);
+        Assert.Equal(MetadataArchiveBackupStatus.NotConfigured, backup.Archive.Status);
+        EditZip(backup.FilePath, "backup-manifest.json", node =>
         {
             node["formatVersion"] = 1;
             node.Remove("archiveStatus");
             node.Remove("archiveIndexSha256");
         });
         Assert.Equal(MetadataArchiveBackupStatus.Legacy, Assert.Single(await fixture.Service.GetBackupsAsync()).Archive.Status);
-        Assert.Null(await fixture.Service.PreviewArchiveRestoreAsync(v2.FilePath, fixture.Settings));
-        Assert.Equal("{}", (await fixture.Service.ReadBackupAsync(v2.FilePath)).SettingsJson);
+        Assert.Null(await fixture.Service.PreviewArchiveRestoreAsync(backup.FilePath, fixture.Settings));
+        Assert.Equal("{}", (await fixture.Service.ReadBackupAsync(backup.FilePath)).SettingsJson);
         var restored = JsonSerializer.Deserialize<AppSettings>(DesktopMetadataBackupCoordinator.PreserveArchiveBinding("{}", fixture.Settings))!;
         Assert.Equal(fixture.Settings.GogArchiveIdentity, restored.Downloads.GogArchiveIdentity);
         Assert.Equal(fixture.Settings.GogArchiveDirectory, restored.Downloads.GogArchiveDirectory);
@@ -133,7 +133,7 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task ARestrictedHistoricalV2ReceiptRetainsItsVerificationAndManagementState()
+    public async Task BackupRestorePreservesVerificationAndRestrictionsAfterLegacyV1PayloadAdoption()
     {
         using var root = new TemporaryDirectory();
         using var api = GogArchiveAdoptionTests.SingleProduct("newer");
@@ -148,15 +148,19 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
         var historicalPackage = Assert.Single(inventory.Directories.Single(dir => dir.RelativePath == "Game").Packages,
             package => package.Evidence == GogArchiveEvidence.Historical);
         var receipt = GogArchiveAdoptionTests.Saved(await GogArchiveAdoptionTests.Adopt(api, setup, new("Game", historicalPackage)));
+        var path = "Game/" + receipt.FileName;
+        AssertV6OnDisk();
         var service = new MetadataBackupService(root.RootPath);
         var backup = await service.CreateBackupAsync(Content(setup.Settings), MetadataBackupReason.Manual);
         Assert.Equal(MetadataArchiveBackupStatus.Complete, backup.Archive.Status);
         Assert.Equal(2, backup.Archive.HistoricalFiles);
-        var path = "Game/" + receipt.FileName;
         File.Delete(PathInArchive(root, path));
         var plan = await service.PreviewArchiveRestoreAsync(backup.FilePath, setup.Settings);
         Assert.Equal(GogArchiveRestoreOutcome.Restored, Assert.Single((await service.RestoreArchiveMetadataAsync(plan!, setup.Settings, [path])).Entries).Outcome);
         var restored = Assert.Single((await setup.Store.LoadOverviewAsync(setup.Settings)).Receipts);
+        AssertV6OnDisk();
+        Assert.Equal(6, receipt.SchemaVersion);
+        Assert.Equal(6, restored.SchemaVersion);
         Assert.Equal(receipt.GenerationId, restored.GenerationId);
         Assert.Equal(receipt.Files.ToArray(), restored.Files.ToArray());
         Assert.Equal(GogArchiveReceiptOrigin.Restored, restored.Origin);
@@ -164,6 +168,12 @@ public sealed class GogArchiveBackupTests(ITestOutputHelper output)
         Assert.Equal(receipt.VerifiedUtc, restored.VerifiedUtc);
         Assert.Equal(GogArchiveManagement.HistoricalRestricted, restored.Management);
         Assert.Null(restored.Language);
+
+        void AssertV6OnDisk()
+        {
+            using var json = JsonDocument.Parse(File.ReadAllBytes(PathInArchive(root, path)));
+            Assert.Equal(6, json.RootElement.GetProperty("schemaVersion").GetInt32());
+        }
     }
 
     [Fact]

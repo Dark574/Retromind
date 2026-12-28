@@ -72,7 +72,7 @@ public sealed partial class GogArchiveCleanupTests
     {
         using var fixture = new Fixture();
         var old = await fixture.Publish("11", "1.1", "previous");
-        var other = await fixture.Publish("11", "1.2", "different previous", historicalReceipt: true);
+        var other = await fixture.Publish("11", "1.2", "different previous");
         EditReceipt(fixture, other, json => json.AsObject().Remove("replacement"));
         var authorization = GogArchiveInstallAuthorization.Capture(fixture.Settings, Guid.NewGuid())!;
         var replacement = await fixture.Publish("11", "1.4", "replacement", installAuthorization: authorization);

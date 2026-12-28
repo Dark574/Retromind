@@ -129,11 +129,12 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
-    public async Task PublicationCleanup_CompleteHistoricalPublicationEvidenceNeedsNoAdditionalRead()
+    public async Task PublicationCleanup_CompletePredecessorEvidenceNeedsNoAdditionalRead()
     {
         using var f = new Fixture();
-        var old = await f.Publish("11", "1.0", "older", platform: GogInstallPlatform.Linux, historicalReceipt: true);
+        var old = await f.Publish("11", "1.0", "older", platform: GogInstallPlatform.Linux);
         Assert.Equal(GogArchivePackageReceipt.CurrentSchema, old.SchemaVersion);
+        Assert.True(Assert.Single(old.Files).RecordedFileIdentity.HasMode);
         var next = await f.Publish("11", "2.0", "new", previous: [old], platform: GogInstallPlatform.Linux);
         using var opens = new GogArchiveManifestTests.OpenMonitor([f.PartPath(old), f.PartPath(next)]);
         Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings, [], () => true));
@@ -142,14 +143,14 @@ public sealed partial class GogArchiveCleanupTests
         Assert.Equal(0, opens.CountOpens()[f.PartPath(old)]);
     }
 
-    [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    public async Task PublicationCleanup_HistoricalManagedModesRequireOneContentVerification(int schema)
+    [Fact]
+    public async Task PublicationCleanup_UnknownModesRequireOneContentVerification()
     {
         using var f = new Fixture();
         var old = await f.Publish("11", "1.0", "older", platform: GogInstallPlatform.Linux, legacyLayout: true);
-        WriteHistoricalFixture(f, old, schema);
+        RemoveRecordedModes(f, old);
+        Assert.All(Find(await f.Store.PreviewCleanupAsync(f.Settings), old).Previous.Files,
+            part => Assert.False(part.RecordedFileIdentity.HasMode));
         var next = await f.Publish("11", "2.0", "new", previous: [old], platform: GogInstallPlatform.Linux);
         using var opens = new GogArchiveManifestTests.OpenMonitor([f.PartPath(old), f.PartPath(next)]);
         Assert.Equal(GogArchiveCleanupRun.Finished, await f.Store.RunCleanupAsync(f.Settings, [], () => true));

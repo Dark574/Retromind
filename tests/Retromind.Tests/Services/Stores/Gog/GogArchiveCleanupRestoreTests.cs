@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Retromind.Services;
 using Retromind.Services.Stores.Gog;
@@ -129,23 +130,75 @@ public sealed partial class GogArchiveCleanupTests
 
 
     [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    public async Task DevelopmentReceiptIsProtected(int schema)
+    [InlineData("2", true)]
+    [InlineData("3", true)]
+    [InlineData("4", true)]
+    [InlineData("5", true)]
+    [InlineData(null, false)]
+    [InlineData("\"6\"", false)]
+    [InlineData("6.5", false)]
+    public async Task V6ReceiptWithChangedSchemaVersionIsRejectedAndBlocksCleanup(string? versionJson, bool unsupported)
     {
         using var fixture = new Fixture();
-        var receipt = await fixture.Publish("11", "1", "previous");
-        var path = ReceiptPath(fixture, receipt);
-        ChangeSchema(path, schema);
+        var old = await fixture.Publish("11", "1", "previous");
+        var replacement = await fixture.Publish("11", "2", "replacement", [old]);
+        var path = ReceiptPath(fixture, replacement);
+        var sibling = ReceiptPath(fixture, old);
+        var siblingBytes = File.ReadAllBytes(sibling);
+        var payloads = fixture.PayloadSnapshot();
+
+        // Keep the published V6 body and change only its version field.
+        var receipt = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+        Assert.Equal(6, receipt["schemaVersion"]!.GetValue<int>());
+        if (versionJson == null)
+            receipt.Remove("schemaVersion");
+        else
+            receipt["schemaVersion"] = JsonNode.Parse(versionJson);
+        File.WriteAllText(path, receipt.ToJsonString());
+
         var before = File.ReadAllBytes(path);
+        AssertOnDiskVersion(before, versionJson);
         var overview = await fixture.Store.LoadOverviewAsync(fixture.Settings);
-        Assert.Empty(overview.Receipts);
-        Assert.Contains(overview.Issues, issue => issue.Problem == GogArchiveReceiptProblem.UnsupportedVersion);
+        Assert.Equal(old.GenerationId, Assert.Single(overview.Receipts).GenerationId);
+        var issue = Assert.Single(overview.Issues);
+        Assert.Equal(Path.GetRelativePath(fixture.Archive, path), issue.RelativePath);
+        Assert.Equal(unsupported ? GogArchiveReceiptProblem.UnsupportedVersion : GogArchiveReceiptProblem.Damaged, issue.Problem);
+        AssertUnchanged();
+        Assert.DoesNotContain((await fixture.Store.PreviewCleanupAsync(fixture.Settings)).Rows, row => row.IsCandidate);
         Assert.Equal(GogArchiveCleanupRun.Protected, await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true));
+        AssertUnchanged();
+
+        void AssertUnchanged()
+        {
+            Assert.Equal(before, File.ReadAllBytes(path));
+            Assert.Equal(siblingBytes, File.ReadAllBytes(sibling));
+            Assert.Equal(new[] { path, sibling }.Order(StringComparer.Ordinal),
+                Directory.EnumerateFiles(fixture.Archive, GogArchivePackageReceipt.Prefix + "*.json", SearchOption.AllDirectories)
+                    .Order(StringComparer.Ordinal));
+            Assert.Equal(payloads, fixture.PayloadSnapshot());
+        }
+    }
+
+    [Fact]
+    public async Task PublishedV6ReceiptIsReadAndPreservesTheCleanupCandidate()
+    {
+        using var fixture = new Fixture();
+        var old = await fixture.Publish("11", "1", "previous");
+        var replacement = await fixture.Publish("11", "2", "replacement", [old]);
+        var path = ReceiptPath(fixture, replacement);
+        var before = File.ReadAllBytes(path);
+        var payloads = fixture.PayloadSnapshot();
+        AssertOnDiskVersion(before, "6");
+
+        var preview = await fixture.Store.PreviewCleanupAsync(fixture.Settings);
+        Assert.Empty(preview.Overview.Issues);
+        var receipt = Assert.Single(preview.Overview.Receipts, item => item.GenerationId == replacement.GenerationId);
+        Assert.Equal(6, receipt.SchemaVersion);
+        var candidate = Assert.Single(preview.Rows, row => row.IsCandidate);
+        Assert.Equal(old.GenerationId, candidate.Previous.GenerationId);
+        Assert.Equal(receipt.GenerationId, candidate.Replacement!.GenerationId);
         Assert.Equal(before, File.ReadAllBytes(path));
-        Assert.True(File.Exists(fixture.PartPath(receipt)));
+        Assert.Equal(payloads, fixture.PayloadSnapshot());
     }
 
     [Fact]
@@ -165,6 +218,7 @@ public sealed partial class GogArchiveCleanupTests
         ChangeSchema(path, 99);
         var bytes = File.ReadAllBytes(path);
         var payloads = fixture.PayloadSnapshot();
+        AssertOnDiskVersion(bytes, "99");
         Assert.Equal(GogArchiveReceiptProblem.UnsupportedVersion, Assert.Single(
             (await fixture.Store.LoadOverviewAsync(fixture.Settings)).Issues).Problem);
         await Assert.ThrowsAsync<IOException>(() => fixture.Publish("11", "3", "next"));
@@ -180,6 +234,15 @@ public sealed partial class GogArchiveCleanupTests
 
     private static string ReceiptPath(Fixture fixture, GogArchivePackageReceipt receipt) =>
         Path.Combine(fixture.Archive, receipt.Assignment.RelativePath, receipt.FileName);
+
+    private static void AssertOnDiskVersion(byte[] bytes, string? versionJson)
+    {
+        using var json = JsonDocument.Parse(bytes);
+        var hasVersion = json.RootElement.TryGetProperty("schemaVersion", out var version);
+        Assert.Equal(versionJson != null, hasVersion);
+        if (hasVersion)
+            Assert.Equal(versionJson, version.GetRawText());
+    }
 
     private static void ChangeSchema(string path, int version)
     {

@@ -362,26 +362,26 @@ keyring writers are coordinated across multiple Retromind processes.
   remain visible and are neither counted toward retention nor deleted automatically. Restore validates
   again independently of any earlier listing
 - format 3 includes independently versioned and checksummed GOG, itch.io and local archive sections when
-  available. Format 2 and published format 1 remain readable. The GOG section retains its version 3
-  file index and existing restoration and emergency-recovery contract. The manifest store captures registered
-  assignments, known package metadata and the exact archive volume marker with a shared archive lease
-  before ZIP publication. Automatic rotation retains the last complete ZIP per provider and archive ID,
-  or the latest usable partial section if no complete section exists, in addition to the ten automatic backups. Archive-only restore requires a confirmed current medium and an explicit selection
-  of missing entries. Library and settings restore use the existing transaction and preserve an existing live archive binding.
-  Archive section version 3 records the volume marker and directory binding and current V6 receipts.
+  available. The [archive format table](#archive-and-queue-formats) lists the versions accepted at each
+  layer. The GOG manifest store captures the exact volume marker, directory binding, manifest and
+  in-scope installer metadata with a shared lease before ZIP publication. Automatic rotation retains
+  the last complete ZIP per provider and archive ID, or the latest usable partial section if no complete
+  section exists, in addition to the ten automatic backups. Archive-only restore requires a confirmed
+  current medium and an explicit selection of missing entries. Library and settings restore use the
+  existing transaction and preserve an existing live archive binding.
   The archive section is bounded to 32,768 metadata files, 128 MiB of metadata and an 8 MiB index.
   The writer budgets the encoded JSON path length, preserving the index limit without the former
-  sixfold estimate for every path. Public format-1 library/settings ZIPs remain readable.
-  Fresh backups convert executable GOG replacement and removal state to historical outcomes; live receipts
-  and negative protection decisions remain untouched. A missing marker can be restored separately after confirmation, with a matching configured archive ID,
+  sixfold estimate for every path.
+  A missing marker can be restored separately after confirmation, with a matching configured archive ID,
   a valid surviving manifest and a matching directory binding. The ext filesystem binding can confirm a
   remount. Otherwise the recorded unique Linux mount, boot and directory identities must still match.
   Marker recovery requires the keep-all retention setting in the running and persisted profile before
   publishing the marker without replacing any existing directory entry.
-  Package receipt schema 3 separates confirmed removal history from executable cleanup and completion
-  state. The store still reads schema 2. A restored receipt can retain confirmed and uncertain file outcomes
-  as observations. It carries forward no executable deletion steps. The live archive's original-installer
-  authority snapshot stays outside metadata backups and protects against replay of older approvals.
+  A restored V6 receipt can retain confirmed and uncertain file outcomes as non-executable
+  `RemovalHistory`. Backup capture strips replacement authority, import consent and active cleanup
+  progress from the ZIP copy and preserves the live receipts. Restore also strips action state and clears
+  the source directory identity on rewritten receipts. Negative protection decisions are merged by key
+  with those already on the medium.
   A receipt for an entirely removed managed generation can be restored
   into the confirmed product directory when its generation directory is gone. Files that appear again at
   recorded paths are treated as new local findings.
@@ -448,6 +448,25 @@ keyring writers are coordinated across multiple Retromind processes.
   preceding state; Retromind closes and loads the restored files on its next start
 - metadata backups intentionally exclude `Library/`, themes, portable HOME data, runners, games, media,
   external saves, and host-secret-store credentials; full portable-folder copies remain the disaster backup
+
+### Archive and queue formats
+
+The published 0.2.5-alpha inputs include the original GOG archive paths and layouts, the V1 volume
+marker and profile binding, flat markers, V1 installer payloads, the download queue, and format-1
+library/settings ZIPs. The queue reader also accepts its older array representation. Earlier managed GOG
+receipts, manifest V1, and GOG backup index versions before V3 were development formats. The ZIP container
+and its GOG index have independent versions.
+
+| Format | Purpose | Current writes | Accepted input and rejection | Implementation |
+| --- | --- | --- | --- | --- |
+| GOG volume marker V1 | Confirms the configured archive medium. | A 32-byte ASCII GUID in `.retromind-gog-archive-volume-v1` and a profile binding `v1:<id>:<mount depth>`. | Only a valid V1 binding and matching marker confirm the configured medium. Invalid binding or marker data leave it unverified. Missing and different media have separate outcomes. | [GogArchiveVolume](../Services/Stores/Gog/GogArchiveVolume.cs) |
+| Flat GOG installer marker | Identifies a legacy package by product, platform and revision. | The legacy flat publisher can still write an empty `.retromind-gog-<product>-<platform>-<revision>` file. Managed publication writes a package receipt. | Inventory recognizes empty files with a valid product, supported platform and 64 hex digits. It also recognizes the matching key in a legacy `Versions` directory name. Invalid names or nonempty files supply no flat-marker evidence to inventory. A marker alone supplies no managed cleanup consent. | [GogInstallerArchive](../Services/Stores/Gog/GogInstallerArchive.cs), [GogArchiveInventory.Receipts](../Services/Stores/Gog/GogArchiveInventory.Receipts.cs) |
+| GOG installer payload V1 | Records prepared or historical installer filenames, sizes and local SHA-256 digests. | JSON `Version: 1` in `.retromind-gog-payload-v1-<package revision>.json` when local payload evidence is needed. | Callers require version 1 and validate the package binding and relevant file evidence. An invalid or unsupported payload cannot confirm reuse or historical verification. Backup validation rejects an invalid indexed payload. | [GogInstallerPayload](../Services/Stores/Gog/GogInstallerPayload.cs), [GogArchiveInventory.Receipts](../Services/Stores/Gog/GogArchiveInventory.Receipts.cs), [GogArchiveManifestStore.Backup](../Services/Stores/Gog/GogArchiveManifestStore.Backup.cs) |
+| Download queue | Persists jobs, pause state and pending handoffs. | Unversioned JSON object with `Jobs`, `IsPaused` and optional pending state. | Accepts a valid state object or a valid legacy job array, which loads unpaused. There is no version field. Malformed or invalid state and unknown object members fail loading and put the manager in persistence failure. | [DownloadQueueStore](../Services/Downloads/DownloadQueueStore.cs), [DownloadManagerService](../Services/Downloads/DownloadManagerService.cs) |
+| Metadata backup ZIP | Backs up library/settings and optional archive sections. | `backup-manifest.json` with `formatVersion: 3` and checksums. | Accepts format 1 (published library/settings only), 2 (GOG section when present) and 3 (optional independent provider sections). Each section must pass its own current validation. Invalid or unsupported ZIPs cannot be restored or counted toward automatic retention. | [MetadataBackupService](../Services/MetadataBackupService.cs), [published V1 backup test](../tests/Retromind.Tests/Services/MetadataProviderBackupTests.cs) |
+| GOG backup section V3 | Captures metadata on the confirmed archive for selective restore and emergency recovery. | `gog-archive/index.json` with `version: 3`, directory binding and a checksummed file index including the volume marker. | Accepts only index V3 with a valid binding, checksums and in-scope metadata, including a V2 manifest and V6 managed receipts. Flat markers and V1 payloads can be included as historical metadata. Invalid or unsupported indexed data invalidate the ZIP. Live capture can skip unsafe or unreadable metadata and report a partial section. | [MetadataBackupService.Archive](../Services/MetadataBackupService.Archive.cs), [GogArchiveManifestStore.Backup](../Services/Stores/Gog/GogArchiveManifestStore.Backup.cs) |
+| GOG archive manifest V2 | Registers product assignments, installer sets, ignored imports and whether the suppression document is required. | `schemaVersion: 2` for the ordinary manifest. The removal executor can temporarily write its separate journal schema. | The ordinary decoder accepts only V2. A different integer gives `UnsupportedVersion`, and absent or invalid schema fields give `Damaged`. A valid backup of a damaged manifest can be offered for explicit recovery. The removal/recovery path recognizes its temporary schema. | [GogArchiveManifest](../Services/Stores/Gog/GogArchiveManifest.cs), [GogArchiveManifestStore](../Services/Stores/Gog/GogArchiveManifestStore.cs), [GogArchiveManifestStore.RemovalJournal](../Services/Stores/Gog/GogArchiveManifestStore.RemovalJournal.cs) |
+| Managed GOG package receipt V6 | Records generation identity, provenance, verification, and any replacement or removal state. | `schemaVersion: 6`. | Only V6 is read. Other integer schemas, including development versions 2–5, give `UnsupportedVersion`. An absent or invalid schema field gives `Damaged`. A V6 body still has to pass archive, path, identity and evidence checks. Rejected receipts are protected from conversion, overwrite and automatic cleanup. | [GogArchivePackageReceipt](../Services/Stores/Gog/GogArchivePackageReceipt.cs), [GogArchiveManifestStore.Packages](../Services/Stores/Gog/GogArchiveManifestStore.Packages.cs), [receipt reader tests](../tests/Retromind.Tests/Services/Stores/Gog/GogArchiveCleanupRestoreTests.cs) |
 
 ## Central error output
 
@@ -1661,15 +1680,21 @@ using their own current handles, package receipts and approval documents.
   Known settled generation links keep intentionally retained older versions distinct from the active tip.
   An independently queued download can reuse the exact package already published by the game update,
   even after the original pinned predecessor has been retired.
-  Every managed GOG package receipt uses V6. The receipt records the actual origin, directory role,
-  file evidence (including an explicitly unknown mode), and exact package, payload and generation identities.
-  The pending receipt captures the exact predecessor and optional current consent in a single replacement
-  record. Final durable publication enables the recorded operation. Installation outcomes and library entries
-  are independent. The schema-2 manifest identifies the required negative protection document. Individual
-  revocations and consumed decisions persist as compact negative keys. Backup/restore merges negative keys
-  monotonically and restored receipts lose executable cleanup authority. The public 0.2.5 V1 volume,
-  installer payload, flat marker, queue and library/settings backup formats retain their original readers.
-  Unreleased managed receipt versions and manifests are rejected before writes.
+  A [V6 managed receipt](#archive-and-queue-formats) records origin, directory layout, package, payload
+  and generation identities, and when and how the files were verified. Provider evidence records GOG
+  checksums alongside local file sizes, SHA-256 digests and filesystem observations. Locally checked
+  downloads and historical V1 payloads use restricted evidence. An omitted or null mode means unknown.
+  A recorded numeric zero means mode `0000`. Unknown modes remain unknown on restore and require
+  content verification when the recorded observations are insufficient for automatic cleanup.
+  The pending receipt captures the exact predecessor's generation, package and payload identities in
+  one `Replacement` record. The link can exist without cleanup permission. When authorized, it also
+  records the current cleanup consent and operation ID, and the imported-installer consent where
+  applicable. The successor must be durably published before the operation can run. Installation
+  outcomes and library entries are independent of this authorization.
+  The V2 manifest can require a checksummed suppression document. Revoked, consumed and held decisions
+  persist by product and installer path. A missing required or invalid suppression document blocks
+  automatic cleanup. Backup captures these decisions, and restore merges the keys into the live set.
+  Restored receipts retain their verification evidence and any removal history without reactivating cleanup.
   Manual deletion of an assigned GOG installer uses a selection-specific local removal plan,
   including installers without a package receipt. The inventory shares a reference index across
   selections. The plan records the current file and parent identities, mount evidence, exact
@@ -1783,9 +1808,9 @@ using their own current handles, package receipts and approval documents.
   An unsupported operation stops removal before any payload is moved; no overwrite fallback
   is permitted. Filesystem identity and recovery proofs remain independently required.
 
-  The archive and Download Manager presentation have independent default-enabled options in
-  download settings. Archive identity and paths remain available for backups, safe path
-  containment and recovery when the archive is disabled. The queue pauses outstanding archive
+  The archive and Download Manager have independent options in download settings. New profiles start
+  with the archive disabled and the Download Manager enabled. Archive identity and paths remain
+  available for backups, safe path containment and recovery. The queue pauses outstanding archive
   writes and stops provider retirement while disabled. Explicit itch.io installs use the same
   persisted job and execution service in either presentation, with a direct progress window
   when the manager interface is disabled. Existing GOG and Epic direct installation
@@ -1892,10 +1917,15 @@ using their own current handles, package receipts and approval documents.
   scope. A current manual selection can supersede an automatic preflight failure only before physical
   intent or workspace creation. It uses presently observed file identities. The optional imported-installer
   consent is captured on verified imports in the V6 receipt as `ImportCleanupConsent`. The replacement
-  publication must have captured the same current global and import consent. Only its directly linked,
-  newer verified predecessor can be removed. Negative decisions remain binding after restoration and new
-  publication. The overview permits recording a durable revocation. Turning either setting off invalidates
-  its earlier permission. Re-enabling a setting applies to future verified imports and publications.
+  publication must have captured the same current global and import consent. For regular and imported
+  installers, the older predecessor is eligible only when its directly linked successor is durably
+  published, provider verified, unambiguously newer and has different installer bytes. The current
+  assignment, variant and file evidence must match, and active consumers, shared or ignored files,
+  a provider rollback or a negative protection decision block removal. Imported predecessors also
+  need verified import provenance and a current binding to the same assignment. Negative decisions
+  remain binding after restoration and new publication. The overview permits recording a durable
+  revocation. Turning either setting off invalidates its earlier permission. Re-enabling a setting
+  applies to future verified imports and publications.
   Confirmed base-game installation/update/reinstall results from both store workflows also reconcile matching
   update jobs through the download workflow. Matching uses item/store identity, platform and installed revision;
   offline-installer jobs and different target versions remain untouched. In-flight preflights cannot install
@@ -2826,17 +2856,20 @@ The selected archive directory has its own marker and versioned manifest. Each a
 confirmed volume and publishes an immutable generation with a relative package path and a matching
 receipt. An archive-only order uses a stable product key without creating a library item. An installation
 can publish the same package before extracting it. Full package validation runs without writing an
-expanded game. Only full Wharf archives enter this pipeline.
+expanded game. Wharf downloads use complete build archives.
 
 Publication uses an unpublished directory on the archive volume. A queue-owned package can move on
 the same mount. Between mounts Retromind verifies a staging copy before publishing it. A user-owned
 source stays in place. Retromind uses a reflink for that source when the filesystem allows it. The receipt and package become visible together. The manifest is updated atomically
-afterwards. A retry can recover a generation already published by the same queue order. It retains all
-published versions. Local SHA-256 values describe the stored bytes. Only available scoped HTTP
+afterwards. A retry can recover a generation already published by the same queue order. Published
+generations are retained by default. Optional predecessor removal requires explicit consent and an
+unambiguous technical Wharf successor. Classic uploads remain outside automatic predecessor removal.
+Local SHA-256 values describe the stored bytes. Only available scoped HTTP
 validators and the provider's metadata describe the remote package. A manual association carries no
 provider verification. The manifest and receipts store no account credentials or download URLs.
-The version 2 manifest can also point to existing packages registered in place by an explicitly confirmed
-import. It keeps their relative paths and records the origin as manual. Versions 1, 2 and 4 remain readable.
+Manifests from version 2 onward can also point to existing packages registered in place by an explicitly
+confirmed import. They keep the relative paths and record the origin as manual. The current V6 reader
+accepts manifest versions 1, 2, 4, 5 and 6 subject to their layout and metadata checks.
 Packages imported from outside the archive use the existing staging and publication procedure. Explicit imports
 can reuse an existing receipt with matching content and association. An already registered path or digest with
 conflicting content or association stops the import.
