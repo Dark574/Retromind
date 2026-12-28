@@ -27,7 +27,7 @@ internal sealed class ShelfBackArtwork(AsyncImageHelper.BitmapLease? original, A
         var transferred = false;
         try
         {
-            original = await Load(originalPath, null);
+            original = await ShelfAssetImage.LoadAsync(item, AssetType.CoverBack, originalPath, null, acquire, token);
             token.ThrowIfCancellationRequested();
             if (original == null)
             {

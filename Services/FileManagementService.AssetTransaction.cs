@@ -150,7 +150,11 @@ public partial class FileManagementService
             _assetTypes.Add(type);
         }
 
-        public void Commit()
+        public void Commit() => Complete(raiseLibraryChanged: true);
+
+        internal void CommitAfterLibrarySave() => Complete(raiseLibraryChanged: false);
+
+        private void Complete(bool raiseLibraryChanged)
         {
             if (_completed)
                 return;
@@ -158,7 +162,8 @@ public partial class FileManagementService
                 throw new InvalidOperationException("An asset transaction cannot be committed after rollback has started.");
 
             _completed = true;
-            _owner.RaiseLibraryChanged();
+            if (raiseLibraryChanged)
+                _owner.RaiseLibraryChanged();
             TryDeleteQuarantine();
         }
 

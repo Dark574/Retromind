@@ -66,7 +66,7 @@ public partial class ShelfPackagingEditorView : UserControl
         Refresh();
         if (_editor.HasPreview)
         {
-            var item = _editor.IsPreviewProtected ? null : _editor.Item;
+            var item = _editor.IsPreviewProtected ? null : _editor.ArtworkItem ?? _editor.Item;
             _box.DataContext = item ?? new MediaItem(ShelfStrings.Text("PreviewExample")) { Id = "category-shelf-example" };
         }
     }
@@ -81,9 +81,11 @@ public partial class ShelfPackagingEditorView : UserControl
             return;
         }
 
-        var artwork = editor.Item is { } item && !editor.IsPreviewProtected ? ShelfArtwork.For(item) : new(ShelfPackageKind.Carton);
+        var artwork = editor.Item is { } item && !editor.IsPreviewProtected
+            ? ShelfArtwork.For(item, editor.ArtworkItem ?? item)
+            : new(ShelfPackageKind.Carton);
         var resolution = editor.Resolve(artwork.Kind);
-        var preview = artwork.WithResolution(resolution, detail: true) with { Box = null };
+        var preview = artwork.WithResolution(resolution, detail: true) with { Box = null, AllowOriginal = false };
         var labels = Labels(preview, resolution);
         (ModelResult.Text, FormatResult.Text, ColorResult.Text, ThicknessResult.Text) = labels;
         PreviewLabel.Text = ShelfStrings.Text(editor.IsCategory || editor.IsPreviewProtected ? "PreviewExample" : "PackagingPreview");

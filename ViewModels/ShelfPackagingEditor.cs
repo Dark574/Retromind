@@ -37,6 +37,7 @@ public sealed partial class ShelfPackagingEditor : ObservableObject
 
     internal DesktopShelfPreferences Preferences { get; }
     internal MediaItem? Item { get; }
+    internal MediaItem? ArtworkItem { get; init; }
     internal MediaNode? Category { get; }
     internal IReadOnlyList<MediaItem> Selection { get; }
     internal bool IsPreviewProtected { get; }

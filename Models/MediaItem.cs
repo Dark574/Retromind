@@ -160,6 +160,8 @@ public partial class MediaItem : ObservableObject
     [JsonIgnore]
     public bool HasTransientAssetPreviews => _transientAssetPreviewPaths.Count > 0;
 
+    internal string? GetActiveAssetPath(AssetType type) => _activeAssets.GetValueOrDefault(type);
+
     // Helper for internal logic (returns RELATIVE path)
     public string? GetPrimaryAssetPath(AssetType type)
     {
@@ -297,6 +299,9 @@ public partial class MediaItem : ObservableObject
 
     // --- UI Properties (Binding Sources) ---
     public string? PrimaryCoverPath => GetPrimaryAssetAbsolutePath(AssetType.Cover);
+    [JsonIgnore] public string? PrimaryBox3DPath => GetPrimaryAssetAbsolutePath(AssetType.Box3D);
+    [JsonIgnore] public string? PrimaryCoverSpinePath => GetPrimaryAssetAbsolutePath(AssetType.CoverSpine);
+    [JsonIgnore] public string? PrimaryCoverBackPath => GetPrimaryAssetAbsolutePath(AssetType.CoverBack);
     public string? PrimaryWallpaperPath => GetPrimaryAssetAbsolutePath(AssetType.Wallpaper);
     public string? PrimaryScreenshotPath => GetPrimaryAssetAbsolutePath(AssetType.Screenshot);
     public string? PrimaryLogoPath => GetPrimaryAssetAbsolutePath(AssetType.Logo);
@@ -506,6 +511,9 @@ public partial class MediaItem : ObservableObject
     public void NotifyAssetPathsChanged()
     {
         OnPropertyChanged(nameof(PrimaryCoverPath));
+        OnPropertyChanged(nameof(PrimaryBox3DPath));
+        OnPropertyChanged(nameof(PrimaryCoverSpinePath));
+        OnPropertyChanged(nameof(PrimaryCoverBackPath));
         OnPropertyChanged(nameof(PrimaryWallpaperPath));
         OnPropertyChanged(nameof(PrimaryScreenshotPath));
         OnPropertyChanged(nameof(PrimaryLogoPath));
@@ -523,6 +531,9 @@ public partial class MediaItem : ObservableObject
         var propertyName = type switch
         {
             AssetType.Cover => nameof(PrimaryCoverPath),
+            AssetType.Box3D => nameof(PrimaryBox3DPath),
+            AssetType.CoverSpine => nameof(PrimaryCoverSpinePath),
+            AssetType.CoverBack => nameof(PrimaryCoverBackPath),
             AssetType.Wallpaper => nameof(PrimaryWallpaperPath),
             AssetType.Screenshot => nameof(PrimaryScreenshotPath),
             AssetType.Logo => nameof(PrimaryLogoPath),

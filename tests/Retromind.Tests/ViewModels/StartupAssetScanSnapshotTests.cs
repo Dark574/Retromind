@@ -9,6 +9,29 @@ namespace Retromind.Tests.ViewModels;
 public sealed class StartupAssetScanSnapshotTests
 {
     [Fact]
+    public void StartupKeepsAnExplicitSharedBoxAssignmentAndDoesNotRediscoverARemovedOne()
+    {
+        using var profile = new TemporaryDirectory();
+        using var env = new EnvironmentVariableScope(("APPIMAGE", profile.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        var scanner = new FileManagementService(profile.CreateDirectory("Library"), new RecordingErrorService());
+        const string boxPath = "Library/Games/Box3D/Original__12345678_Box3D_01.png";
+        const string coverPath = "Library/Games/Cover/Original__12345678_Cover_01.png";
+        profile.CreateFile(boxPath);
+        profile.CreateFile(coverPath);
+        var first = new MediaItem("Original") { Id = "12345678-1" };
+        var shared = new MediaAsset { Type = AssetType.Box3D, RelativePath = boxPath };
+        var second = new MediaItem("Other") { Assets = [shared] };
+        var node = new MediaNode("Games") { Items = [first, second] };
+        ObservableCollection<MediaNode> roots = [node];
+        var snapshot = StartupAssetScanSnapshot.Capture(roots, node, default)!;
+        var scanned = scanner.ScanItemsAssets(snapshot.Items, static item => item.Prefix, snapshot.NodePath);
+
+        Assert.True(snapshot.ApplyBatch(roots, scanned, 0, default));
+        Assert.Equal(AssetType.Cover, Assert.Single(first.Assets).Type);
+        Assert.Same(shared, Assert.Single(second.Assets));
+    }
+
+    [Fact]
     public void BatchMatchesIndividualScans_WithCollidingPrefixesAndPortablePaths()
     {
         using var profile = new TemporaryDirectory();

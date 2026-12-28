@@ -6451,4 +6451,34 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="Shelf.Package.BookSlipcase" xml:space="preserve">
     <value>Buchschuber</value>
   </data>
+  <data name="Shelf.Box3D" xml:space="preserve">
+    <value>Fertiges 3D-Boxbild</value>
+  </data>
+  <data name="Shelf.CoverSpine" xml:space="preserve">
+    <value>Verpackungsrücken</value>
+  </data>
+  <data name="Shelf.CoverBack" xml:space="preserve">
+    <value>Rückseite</value>
+  </data>
+  <data name="Shelf.ArtworkAdd" xml:space="preserve">
+    <value>Bilder hinzufügen …</value>
+  </data>
+  <data name="Shelf.ArtworkRemove" xml:space="preserve">
+    <value>Entfernen</value>
+  </data>
+  <data name="Shelf.PackagingImages" xml:space="preserve">
+    <value>Verpackungsbilder</value>
+  </data>
+  <data name="Shelf.ImportBox3D" xml:space="preserve">
+    <value>Fertige 3D-Boxbilder hinzufügen</value>
+  </data>
+  <data name="Shelf.ImportCoverSpine" xml:space="preserve">
+    <value>Verpackungsrücken hinzufügen</value>
+  </data>
+  <data name="Shelf.ImportCoverBack" xml:space="preserve">
+    <value>Rückseiten hinzufügen</value>
+  </data>
+  <data name="Shelf.ArtworkRecovery" xml:space="preserve">
+    <value>Die Bibliothek konnte nach einem Schreibfehler nicht wiederhergestellt werden. Retromind hat die Originaldateien und die vorbereiteten Bilddateien zur Wiederherstellung behalten.</value>
+  </data>
 </root>

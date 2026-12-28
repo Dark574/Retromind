@@ -700,7 +700,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
             epicUninstall,
             epicManageDlcs);
         _metadataSuggestionService = new MetadataSuggestionService(_rootNodes, _parentNode);
-        _assetsChangedHandler = (_, _) => ScheduleSortAssets();
+        _assetsChangedHandler = (_, _) => OnEditedAssetsChanged();
         _editedAssets.CollectionChanged += _assetsChangedHandler;
 
         // Prefix commands
@@ -1251,6 +1251,8 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     }
 
     internal IReadOnlyList<AssetRemoval> SavedAssetRemovals { get; private set; } = [];
+    internal Func<MediaArtworkEdit, Task<bool>>? PersistArtworkEdit { get; set; }
+    internal bool ArtworkEditPersisted { get; private set; }
 
     private async Task SaveAndCloseCoreAsync(Window? window)
     {
@@ -1274,7 +1276,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         {
             try
             {
-                Save();
+                ApplyEditorMetadata(_originalItem);
                 DetachAssetHandlers();
                 IsSavingAssetChanges = false;
                 _originalItem.ClearTransientAssetPreviews();
@@ -1341,27 +1343,42 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
                 }
             }
 
-            try
-            {
-                _originalItem.Assets.Clear();
-                foreach (var asset in committedAssets)
-                    _originalItem.Assets.Add(asset);
+            var packaging = ShelfEditor is { } editor
+                ? editor.BuildPatch().ApplyTo(_originalItem.ShelfPackaging)
+                : _originalItem.ShelfPackaging;
+            var edit = new MediaArtworkEdit(_originalItem, committedAssets, packaging, ApplyEditorMetadata);
 
-                Save();
+            if (PersistArtworkEdit is { } persist)
+            {
+                try
+                {
+                    if (!IsItchVersionEditValid() || !await persist(edit))
+                        throw new IOException("The staged artwork could not be published.");
+                }
+                catch (ArtworkLibraryRecoveryException)
+                {
+                    // A published library may still refer to the prepared copies.
+                    transaction.CommitAfterLibrarySave();
+                    throw;
+                }
+                ArtworkEditPersisted = true;
+            }
+            else
+            {
+                try { edit.Publish(); }
+                catch
+                {
+                    _originalItem.Assets = new ObservableCollection<MediaAsset>(originalAssets);
+                    _originalItem.NotifyAssetPathsChanged();
+                    throw;
+                }
+            }
+            if (ArtworkEditPersisted)
+                transaction.CommitAfterLibrarySave();
+            else
                 transaction.Commit();
-                SavedAssetRemovals = removals;
-                _originalItem.ResetActiveAssets();
-                _originalItem.ClearTransientAssetPreviews();
-            }
-            catch
-            {
-                _originalItem.Assets.Clear();
-                foreach (var asset in originalAssets)
-                    _originalItem.Assets.Add(asset);
-
-                transaction.Rollback();
-                throw;
-            }
+            SavedAssetRemovals = removals;
+            _originalItem.ClearTransientAssetPreviews();
 
             HasAssetChanges = false;
             DetachAssetHandlers();
@@ -1372,8 +1389,11 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
         {
             Console.WriteLine($"Error saving staged asset changes: {ex}");
             ResetEditedAssetsFromOriginal();
+            ResetShelfEditorAfterFailure();
             _originalItem.ClearTransientAssetPreviews();
-            SaveErrorMessage = T(
+            SaveErrorMessage = ex is ArtworkLibraryRecoveryException
+                ? ShelfStrings.Text("ArtworkRecovery")
+                : T(
                 "AssetEdit.SaveFailed",
                 "Media changes could not be saved. Existing files and assignments were preserved.");
         }
@@ -1389,6 +1409,9 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     private static readonly AssetType[] AssetTypeOrder =
     {
         AssetType.Cover,
+        AssetType.Box3D,
+        AssetType.CoverSpine,
+        AssetType.CoverBack,
         AssetType.Wallpaper,
         AssetType.Screenshot,
         AssetType.Logo,
@@ -1692,7 +1715,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
 
     private async Task ImportAssetAsync(AssetType type)
     {
-        if (StorageProvider == null) return;
+        if (StorageProvider == null || IsEditorBusy || !CanShowEditorImages && PackagingImageTypes.Contains(type)) return;
 
         // Create file type filters based on the selected asset type.
         var fileTypes = type switch
@@ -1720,17 +1743,26 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
 
         var result = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = $"Import {type}",
+            Title = PackagingImageTypes.Contains(type) ? ShelfStrings.Text("Import" + type) : $"Import {type}",
             AllowMultiple = true,
             FileTypeFilter = fileTypes
         });
 
         if (result == null || result.Count == 0) return;
 
-        foreach (var file in result)
+        try { StageAssetImports(type, result.Select(file => file.Path.LocalPath)); }
+        finally
         {
-            var sourcePath = file.Path.LocalPath;
-            if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+            foreach (var file in result)
+                file.Dispose();
+        }
+    }
+
+    internal void StageAssetImports(AssetType type, IEnumerable<string> sources)
+    {
+        foreach (var sourcePath in sources)
+        {
+            if (!Path.IsPathFullyQualified(sourcePath) || !File.Exists(sourcePath))
                 continue;
 
             var stagedAsset = new MediaAsset
@@ -1751,15 +1783,19 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     {
         if (SelectedAsset == null) 
             return Task.CompletedTask;
-
-        var asset = SelectedAsset;
-        var type = asset.Type;
-        _editedAssets.Remove(asset);
-        _pendingAssetImports.Remove(asset.Id);
-        UpdateLiveAssetPreview(type);
-        HasAssetChanges = true;
-        SelectedAsset = null;
+        RemoveEditedAsset(SelectedAsset);
         return Task.CompletedTask;
+    }
+
+    private void RemoveEditedAsset(MediaAsset asset)
+    {
+        if (!_editedAssets.Remove(asset))
+            return;
+        _pendingAssetImports.Remove(asset.Id);
+        UpdateLiveAssetPreview(asset.Type);
+        HasAssetChanges = true;
+        if (ReferenceEquals(SelectedAsset, asset))
+            SelectedAsset = null;
     }
 
     private async Task ChangePrimaryFileAsync()

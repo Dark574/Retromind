@@ -12,6 +12,72 @@ namespace Retromind.Tests.Views;
 public sealed class ShelfArtworkTests
 {
     [Fact]
+    public void LegacyAssetTypeNumbersAndRolesAreStable()
+    {
+        AssetType[] existing =
+        [
+            AssetType.Unknown, AssetType.Cover, AssetType.Wallpaper, AssetType.Logo, AssetType.Video, AssetType.Marquee,
+            AssetType.Music, AssetType.Banner, AssetType.Bezel, AssetType.ControlPanel, AssetType.Manual, AssetType.Screenshot
+        ];
+        Assert.Equal(Enumerable.Range(0, 12), existing.Select(type => (int)type));
+        Assert.Equal(12, (int)AssetType.Box3D);
+        Assert.Equal(13, (int)AssetType.CoverSpine);
+        Assert.Equal(14, (int)AssetType.CoverBack);
+        var legacy = Retromind.Services.MediaDataService.ReadValidatedLibrary(
+            """[{"Name":"Games","Items":[{"Title":"Game","Assets":[{"Type":1,"RelativePath":"Library/Games/Cover/box-shaped.png"}]}]}]""");
+        Assert.Equal(AssetType.Cover, Assert.Single(legacy.Single().Items.Single().Assets).Type);
+    }
+
+    [Theory]
+    [InlineData((int)AssetType.Box3D)]
+    [InlineData((int)AssetType.CoverSpine)]
+    [InlineData((int)AssetType.CoverBack)]
+    public async Task PackagingImagePrefersActiveThenTriesRemainingDraftEntries(int category)
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        var type = (AssetType)category;
+        using var temp = new TemporaryDirectory();
+        string broken = temp.CreateFile("broken.png", "not an image");
+        string valid = temp.GetPath("valid.png");
+        using (var pixels = new SKBitmap(8, 8))
+        using (var stream = File.Create(valid))
+        using (var png = pixels.Encode(SKEncodedImageFormat.Png, 100))
+            png.SaveTo(stream);
+
+        var active = new MediaAsset { Type = type, RelativePath = "broken.png", TransientPreviewPath = broken };
+        var alternate = new MediaAsset { Type = type, RelativePath = "valid.png", TransientPreviewPath = valid };
+        var other = new MediaAsset { Type = AssetType.Cover, RelativePath = "front.png", TransientPreviewPath = valid };
+        var draft = new MediaItem("Draft") { Assets = [alternate, other, active] };
+        draft.SetActiveAsset(type, active.RelativePath);
+        var calls = new List<string>();
+        await UiThreadHelper.InvokeAsync(async () =>
+        {
+            using (var result = await ShelfAssetImage.LoadAsync(draft, type, null, null, Acquire, default))
+                Assert.NotNull(result);
+            Assert.Equal([broken, valid], calls);
+            draft.Assets.Remove(active);
+            calls.Clear();
+            using (var result = await ShelfAssetImage.LoadAsync(draft, type, null, null, Acquire, default))
+                Assert.NotNull(result);
+            Assert.Equal([valid], calls);
+            draft.Assets.Remove(alternate);
+            calls.Clear();
+            Assert.Null(await ShelfAssetImage.LoadAsync(draft, type, null, null, Acquire, default));
+            Assert.Empty(calls);
+        });
+
+        Task<AsyncImageHelper.BitmapLease?> Acquire(string path, int? _, bool transient, CancellationToken token)
+        {
+            calls.Add(path);
+            Assert.True(transient);
+            if (path == broken)
+                return Task.FromResult<AsyncImageHelper.BitmapLease?>(null);
+            var bitmap = new Bitmap(path);
+            return Task.FromResult<AsyncImageHelper.BitmapLease?>(new(bitmap, bitmap.Dispose));
+        }
+    }
+
+    [Fact]
     public void FrontBandsOnlyCoverUnusedSpaceInsideTheFrame()
     {
         var inner = new Rect(10, 10, 180, 180);

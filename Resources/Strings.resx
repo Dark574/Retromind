@@ -6449,4 +6449,34 @@ Remaining download size: {4}</value>
   <data name="Shelf.Package.BookSlipcase" xml:space="preserve">
     <value>Book slipcase</value>
   </data>
+  <data name="Shelf.Box3D" xml:space="preserve">
+    <value>Original 3D box image</value>
+  </data>
+  <data name="Shelf.CoverSpine" xml:space="preserve">
+    <value>Spine</value>
+  </data>
+  <data name="Shelf.CoverBack" xml:space="preserve">
+    <value>Back cover</value>
+  </data>
+  <data name="Shelf.ArtworkAdd" xml:space="preserve">
+    <value>Add images…</value>
+  </data>
+  <data name="Shelf.ArtworkRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="Shelf.PackagingImages" xml:space="preserve">
+    <value>Packaging images</value>
+  </data>
+  <data name="Shelf.ImportBox3D" xml:space="preserve">
+    <value>Add original 3D box images</value>
+  </data>
+  <data name="Shelf.ImportCoverSpine" xml:space="preserve">
+    <value>Add spine images</value>
+  </data>
+  <data name="Shelf.ImportCoverBack" xml:space="preserve">
+    <value>Add back covers</value>
+  </data>
+  <data name="Shelf.ArtworkRecovery" xml:space="preserve">
+    <value>The library could not be restored after a write error. Retromind kept the original and prepared artwork files for recovery.</value>
+  </data>
 </root>

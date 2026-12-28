@@ -67,6 +67,8 @@ public class MediaDataService
     /// </summary>
     public Task SaveJsonAsync(string json) => SaveJsonCoreAsync(json, restoring: false);
 
+    internal Task SaveArtworkEditAsync(string json) => SaveJsonCoreAsync(json, restoring: false, preserveArtworkReferences: true);
+
     /// <summary>
     /// Validates and restores a serialized library through the normal atomic write gate.
     /// </summary>
@@ -76,7 +78,7 @@ public class MediaDataService
         return SaveJsonCoreAsync(json, restoring: true);
     }
 
-    private async Task SaveJsonCoreAsync(string json, bool restoring)
+    private async Task SaveJsonCoreAsync(string json, bool restoring, bool preserveArtworkReferences = false)
     {
         ArgumentNullException.ThrowIfNull(json);
         await _ioGate.WaitAsync().ConfigureAwait(false);
@@ -99,8 +101,13 @@ public class MediaDataService
                 if (!restoring && !_loadedFromBackup)
                     MetadataFileStorage.TryPublishCopy(FilePath, BackupPath);
 
-                MetadataFileStorage.Publish(TempPath, FilePath);
-                LinuxFileSystemHelper.FlushDirectory(Path.GetDirectoryName(FilePath)!);
+                if (preserveArtworkReferences)
+                    PublishArtworkEdit();
+                else
+                {
+                    MetadataFileStorage.Publish(TempPath, FilePath);
+                    LinuxFileSystemHelper.FlushDirectory(Path.GetDirectoryName(FilePath)!);
+                }
                 _loadFailure = null;
                 _loaded = true;
                 _loadedFromBackup = false;
@@ -113,6 +120,46 @@ public class MediaDataService
         finally
         {
             _ioGate.Release();
+        }
+    }
+
+    private void PublishArtworkEdit()
+    {
+        var primary = FilePath;
+        var directory = Path.GetDirectoryName(primary)!;
+        var rollback = MetadataFileStorage.Exists(primary) ? primary + "." + Guid.NewGuid().ToString("N") + ".rollback" : null;
+        var retainRecovery = false;
+        try
+        {
+            if (rollback != null)
+                MetadataFileStorage.CopyNew(primary, rollback);
+            MetadataFileStorage.Publish(TempPath, primary);
+            try
+            {
+                LinuxFileSystemHelper.FlushDirectory(directory);
+            }
+            catch (IOException writeFailure)
+            {
+                try
+                {
+                    if (rollback != null)
+                        MetadataFileStorage.Publish(rollback, primary);
+                    else
+                        File.Delete(primary);
+                    LinuxFileSystemHelper.FlushDirectory(directory);
+                }
+                catch (Exception recoveryFailure) when (recoveryFailure is IOException or UnauthorizedAccessException)
+                {
+                    retainRecovery = true;
+                    throw new ArtworkLibraryRecoveryException(writeFailure, recoveryFailure);
+                }
+                throw;
+            }
+        }
+        finally
+        {
+            if (!retainRecovery && rollback != null)
+                MetadataFileStorage.TryDeleteTemporaryFile(rollback);
         }
     }
 

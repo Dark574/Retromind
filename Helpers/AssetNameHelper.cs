@@ -8,6 +8,9 @@ public static class AssetNameHelper
 {
     public const string DisplayMarker = "__RM__";
 
+    internal static bool IsPackagingImage(AssetType type) =>
+        type is AssetType.Box3D or AssetType.CoverSpine or AssetType.CoverBack;
+
     public static bool RequiresDisplayPrefix(AssetType type)
     {
         return type == AssetType.Manual || type == AssetType.Music;

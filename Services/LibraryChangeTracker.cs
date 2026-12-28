@@ -319,6 +319,7 @@ public class LibraryChangeTracker
                     return (Edit: edit, Roots: roots, Snapshot: (ObservableCollection<MediaNode>?)null, Version: 0);
                 }
                 if (roots == null || edit.Category is { } category && !_trackedNodes.Contains(category.Node) ||
+                    edit.Artwork is { } artwork && !_trackedItems.Contains(artwork.Item) ||
                     !edit.Items.Keys.All(_trackedItems.Contains))
                     return (Edit: edit, Roots: roots, Snapshot: (ObservableCollection<MediaNode>?)null, Version: 0);
 
@@ -329,7 +330,10 @@ public class LibraryChangeTracker
                 return;
 
             var json = await Task.Run(() => _dataService.Serialize(prepared.Snapshot)).ConfigureAwait(false);
-            await _dataService.SaveJsonAsync(json).ConfigureAwait(false);
+            if (prepared.Edit.Artwork != null)
+                await _dataService.SaveArtworkEditAsync(json).ConfigureAwait(false);
+            else
+                await _dataService.SaveJsonAsync(json).ConfigureAwait(false);
             await UiThreadHelper.InvokeAsync(() =>
             {
                 if (!ReferenceEquals(prepared.Roots, _trackedRoots))
@@ -343,6 +347,8 @@ public class LibraryChangeTracker
                     foreach (var item in prepared.Edit.Items.Keys)
                         if (_trackedItems.Contains(item))
                             prepared.Edit.Apply(item, item);
+                    if (prepared.Edit.Artwork is { } artwork && _trackedItems.Contains(artwork.Item))
+                        artwork.Publish();
                 }
                 finally
                 {
@@ -665,19 +671,19 @@ public class LibraryChangeTracker
     {
         if (sender is not MediaItem item)
             return;
-        if (_publishingShelfEdit && e.PropertyName == nameof(MediaItem.ShelfPackaging))
-            return;
+        var publishingShelfProperty = _publishingShelfEdit &&
+            e.PropertyName is nameof(MediaItem.ShelfPackaging) or nameof(MediaItem.GameSystemId);
         
         var isProtectionProperty = e.PropertyName == nameof(MediaItem.IsProtected);
         var skipDirtyTracking = isProtectionProperty;
         
-        if (!skipDirtyTracking &&
+        if (!publishingShelfProperty && !skipDirtyTracking &&
             (string.IsNullOrWhiteSpace(e.PropertyName) ||
              DirtyTrackedItemProperties.Contains(e.PropertyName)))
         {
             MarkDirtyAndSaveSoon();
         }
-        if (e.PropertyName is nameof(MediaItem.ShelfPackaging) or nameof(MediaItem.GameSystemId))
+        if (!publishingShelfProperty && e.PropertyName is nameof(MediaItem.ShelfPackaging) or nameof(MediaItem.GameSystemId))
             ShelfAppearanceChanged?.Invoke();
         
         // 2. Parental Refresh

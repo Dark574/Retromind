@@ -1,5 +1,6 @@
 using System;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Retromind.Models;
 
 namespace Retromind.ViewModels;
 
@@ -96,19 +97,19 @@ public partial class EditMediaViewModel
         }
     }
 
-    private void SavePlayStatistics()
+    private void SavePlayStatistics(MediaItem item)
     {
-        _originalItem.PlayCount = decimal.ToInt32(decimal.Clamp(
+        item.PlayCount = decimal.ToInt32(decimal.Clamp(
             decimal.Truncate(PlayCount),
             0,
             int.MaxValue));
 
         if (_playTimeWasEdited)
-            _originalItem.TotalPlayTime = BuildTotalPlayTime();
+            item.TotalPlayTime = BuildTotalPlayTime();
 
         if (_lastPlayedWasEdited)
         {
-            _originalItem.LastPlayed = LastPlayedDate is { } date
+            item.LastPlayed = LastPlayedDate is { } date
                 ? DateTime.SpecifyKind(date.Date + (LastPlayedTime ?? TimeSpan.Zero), DateTimeKind.Local)
                 : null;
         }

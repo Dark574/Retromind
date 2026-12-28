@@ -10,6 +10,76 @@ namespace Retromind.Tests.ViewModels;
 
 public sealed class EditMediaViewModelAssetTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PackagingArtworkAndModelShareTheSameLibraryWrite(bool failWrite)
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        using var temp = new TemporaryDirectory();
+        using var environment = UseDataRoot(temp.RootPath);
+        var oldPath = temp.CreateFile("Library/Games/Box3D/Game__12345678_Box3D_01.png", "old original");
+        var replacement = temp.CreateFile("Sources/replacement.png", "replacement original");
+        var item = new MediaItem("Game") { Id = "12345678-test", ShelfPackaging = new(Kind: "jewel") };
+        var old = new MediaAsset { Type = AssetType.Box3D, RelativePath = Path.GetRelativePath(AppPaths.DataRoot, oldPath) };
+        item.Assets.Add(old);
+        var shared = new MediaItem("Shared") { Assets = [new MediaAsset { Type = old.Type, RelativePath = old.RelativePath }] };
+        var parent = new MediaNode("Games") { Items = [item, shared] };
+        var roots = new ObservableCollection<MediaNode> { parent };
+        var data = new MediaDataService();
+        await data.SaveJsonAsync(data.Serialize(roots));
+        if (failWrite)
+            temp.CreateDirectory("retromind_tree.tmp");
+
+        var tracker = new LibraryChangeTracker(data, (_, _) => { });
+        var files = new FileManagementService(AppPaths.LibraryRoot, new RecordingErrorService());
+        try
+        {
+            await UiThreadHelper.InvokeAsync(async () =>
+            {
+                tracker.Initialize(roots);
+                using var editor = CreateViewModel(item, parent: parent, roots: roots);
+                editor.ConfigureShelfEditor(new DesktopShelfPreferences(() => roots, null), previewProtected: false);
+                editor.PersistArtworkEdit = edit => tracker.CommitShelfEditAsync(() =>
+                    new(new Dictionary<MediaItem, ShelfPackaging?>(), Artwork: edit));
+                editor.RemovePackagingImageCommand.Execute(editor.Assets.Single());
+                editor.StageAssetImports(AssetType.Box3D, [replacement]);
+                editor.ShelfEditor!.Model = editor.ShelfEditor.Models.Single(choice => choice.Id == "dvd");
+                Assert.Equal(replacement, editor.PackagingImages[0].Assets.Single().ImagePreviewPath);
+                Assert.Same(old, item.Assets.Single());
+
+                await editor.SaveAndCloseCommand.ExecuteAsync(null);
+
+                Assert.Equal(failWrite, editor.HasSaveError);
+                Assert.Equal(!failWrite, editor.ArtworkEditPersisted);
+                if (!failWrite)
+                {
+                    Assert.True(await tracker.SaveAndConfirmAsync(() => files.RemoveUnreferencedAssets(editor.SavedAssetRemovals, roots)));
+                    Assert.Equal("replacement original", File.ReadAllText(item.Assets.Single().AbsolutePath));
+                    Assert.True(Path.IsPathFullyQualified(item.Assets.Single().AbsolutePath));
+                    Assert.False(Path.IsPathRooted(item.Assets.Single().RelativePath));
+                }
+                else
+                {
+                    Assert.Same(old, item.Assets.Single());
+                    Assert.Equal(old.Id, editor.Assets.Single().Id);
+                    Assert.Equal("jewel", editor.ShelfEditor!.Model?.Id);
+                }
+            });
+
+            var stored = (await new MediaDataService().LoadAsync()).Single().Items;
+            Assert.Equal(failWrite ? "jewel" : "dvd", item.ShelfPackaging!.Kind);
+            Assert.Equal(item.ShelfPackaging, stored[0].ShelfPackaging);
+            Assert.Equal(item.Assets.Single().RelativePath, stored[0].Assets.Single().RelativePath);
+            Assert.Equal(old.RelativePath, stored[1].Assets.Single().RelativePath);
+            Assert.Equal("old original", File.ReadAllText(oldPath));
+            Assert.Equal("replacement original", File.ReadAllText(replacement));
+            Assert.Equal(failWrite ? 1 : 2, Directory.EnumerateFiles(Path.GetDirectoryName(oldPath)!).Count());
+            Assert.True(SearchQueryMatcher.Create("missing:cover").Matches(item));
+        }
+        finally { await UiThreadHelper.InvokeAsync(tracker.StopTracking); }
+    }
+
     [Fact]
     public async Task DeleteThenCancel_LeavesOriginalAssetAndFileUntouched()
     {

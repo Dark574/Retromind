@@ -26,7 +26,7 @@ public partial class FileManagementService
     // Group 2: Type (e.g., "Wallpaper", "Manual")
     // Group 3: Number (e.g., "01")
     private static readonly Regex AssetRegex = new Regex(
-        @"^(.+)_(Wallpaper|Cover|Logo|Video|Marquee|Music|Banner|Bezel|ControlPanel|Manual|Screenshot)_(\d+)\..*$",
+        @"^(.+)_(Wallpaper|Cover|Logo|Video|Marquee|Music|Banner|Bezel|ControlPanel|Manual|Screenshot|Box3D|CoverSpine|CoverBack)_(\d+)\..*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly string libraryRootPath; // Readonly for immutability
@@ -307,7 +307,7 @@ public partial class FileManagementService
         foreach (var type in Enum.GetValues<AssetType>())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (type == AssetType.Unknown)
+            if (type == AssetType.Unknown || AssetNameHelper.IsPackagingImage(type))
                 continue;
 
             var typeFolder = Path.Combine(nodeFolder, type.ToString());

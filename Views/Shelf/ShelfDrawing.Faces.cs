@@ -192,7 +192,7 @@ internal static partial class ShelfDrawing
                 item.ReleaseDate?.Year.ToString(CultureInfo.CurrentUICulture), item.Genre, item.Platform }
             .Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!.Trim())
             .Distinct(StringComparer.CurrentCultureIgnoreCase));
-        var metadata = credits.Length != 0 ? Text(credits, 14, 248, 45, bold: false) : null;
+        var metadata = credits.Length != 0 && (hasText || screenshots.Count > 0) ? Text(credits, 14, 248, 45, bold: false) : null;
         var bottom = metadata != null ? 324 : 376;
         var y = logo == null ? 31d : 99d;
         var imageHeight = screenshots.Count == 0 ? 0 : hasText ? Math.Min(120, (bottom - y) * .44) : bottom - y;

@@ -586,8 +586,10 @@ public partial class MainWindowViewModel
             StorageProvider = StorageProvider ?? owner.StorageProvider 
         };
         if (_desktopContent.ShelfPreferences is { } preferences)
-            editVm.ShelfEditor = new(preferences, item: item, systemId: () => editVm.SelectedGameSystem?.Id,
-                previewProtected: IsParentalFilterActive && item.IsProtected);
+            editVm.ConfigureShelfEditor(preferences, IsParentalFilterActive && item.IsProtected);
+        editVm.PersistArtworkEdit = edit => _metadataBackups.RequiresRestart
+            ? Task.FromResult(false)
+            : _libraryTracker.CommitShelfEditAsync(() => new(new Dictionary<MediaItem, ShelfPackaging?>(), Artwork: edit));
         
         var dialog = new EditMediaView { DataContext = editVm };
         
@@ -596,11 +598,20 @@ public partial class MainWindowViewModel
         
         if (result == true)
         {
-            _libraryTracker.MarkDirty();
-            if (editVm.ShelfEditor?.BuildPatch() is { HasChanges: true } packaging &&
-                !await CommitShelfEditAsync(owner, () => ItemPackagingEdit([item], packaging)))
-                return;
-            await SaveDataAndReleaseAssetsAsync(editVm.SavedAssetRemovals);
+            if (!editVm.ArtworkEditPersisted)
+            {
+                _libraryTracker.MarkDirty();
+                if (editVm.ShelfEditor?.BuildPatch() is { HasChanges: true } packaging &&
+                    !await CommitShelfEditAsync(owner, () => ItemPackagingEdit([item], packaging)))
+                    return;
+            }
+            var saved = await SaveDataAndReleaseAssetsAsync(editVm.SavedAssetRemovals);
+            if (saved && !editVm.ArtworkEditPersisted)
+            {
+                MediaArtworkEdit.InvalidateImages(item.Assets.Where(asset => asset.Type is AssetType.Cover or
+                    AssetType.Box3D or AssetType.CoverSpine or AssetType.CoverBack));
+                item.NotifyAssetPathsChanged();
+            }
 
             if (parentNode != null)
                 await RefreshItemPresentationAsync(parentNode);

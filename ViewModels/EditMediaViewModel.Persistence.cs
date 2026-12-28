@@ -11,31 +11,30 @@ namespace Retromind.ViewModels;
 
 public partial class EditMediaViewModel
 {
-    private void Save()
+    private void ApplyEditorMetadata(MediaItem item)
     {
-        if (!IsItchVersionEditValid()) throw new InvalidOperationException("The installation version changed while the editor was open.");
         // File changes are prepared before publishing the edited metadata.
-        _originalItem.Title = Title;
-        _originalItem.Publisher = NormalizeOptionalText(Publisher);
-        _originalItem.Platform = NormalizeOptionalText(Platform);
-        _originalItem.GameSystemId = GameSystemCatalog.NormalizeId(SelectedGameSystem?.Id);
-        _originalItem.RetroAchievementsGame = CloneRetroAchievementsGameIdentity(
+        item.Title = Title;
+        item.Publisher = NormalizeOptionalText(Publisher);
+        item.Platform = NormalizeOptionalText(Platform);
+        item.GameSystemId = GameSystemCatalog.NormalizeId(SelectedGameSystem?.Id);
+        item.RetroAchievementsGame = CloneRetroAchievementsGameIdentity(
             _stagedRetroAchievementsGame);
-        _originalItem.Source = NormalizeOptionalText(Source);
-        _originalItem.Developer = Developer;
-        _originalItem.Genre = Genre;
-        _originalItem.Series = NormalizeOptionalText(Series);
-        _originalItem.ReleaseType = NormalizeOptionalText(ReleaseType);
-        _originalItem.SortTitle = NormalizeOptionalText(SortTitle);
-        _originalItem.PlayMode = NormalizeOptionalText(PlayMode);
-        _originalItem.MaxPlayers = NormalizeOptionalText(MaxPlayers);
-        _originalItem.ReleaseDate = ReleaseDate?.DateTime;
-        _originalItem.Status = Status;
-        _originalItem.Description = Description;
-        _originalItem.CustomFields = BuildCustomFieldsDictionary();
-        SavePlayStatistics();
+        item.Source = NormalizeOptionalText(Source);
+        item.Developer = Developer;
+        item.Genre = Genre;
+        item.Series = NormalizeOptionalText(Series);
+        item.ReleaseType = NormalizeOptionalText(ReleaseType);
+        item.SortTitle = NormalizeOptionalText(SortTitle);
+        item.PlayMode = NormalizeOptionalText(PlayMode);
+        item.MaxPlayers = NormalizeOptionalText(MaxPlayers);
+        item.ReleaseDate = ReleaseDate?.DateTime;
+        item.Status = Status;
+        item.Description = Description;
+        item.CustomFields = BuildCustomFieldsDictionary();
+        SavePlayStatistics(item);
 
-        ApplyLaunchConfiguration(_originalItem);
+        ApplyLaunchConfiguration(item);
     }
 
     private void ApplyLaunchConfiguration(MediaItem item)

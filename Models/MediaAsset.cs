@@ -35,7 +35,10 @@ public enum AssetType
     /// Additional in-game or scene screenshots.
     /// Can be used as secondary background artwork when no wallpaper exists.
     /// </summary>
-    Screenshot
+    Screenshot,
+    Box3D,
+    CoverSpine,
+    CoverBack
 }
 
 /// <summary>
@@ -61,7 +64,8 @@ public partial class MediaAsset : ObservableObject
     public string? ImagePreviewPath => Type is
         AssetType.Cover or AssetType.Wallpaper or AssetType.Logo or
         AssetType.Marquee or AssetType.Banner or AssetType.Bezel or
-        AssetType.ControlPanel or AssetType.Screenshot
+        AssetType.ControlPanel or AssetType.Screenshot or
+        AssetType.Box3D or AssetType.CoverSpine or AssetType.CoverBack
             ? AbsolutePath
             : null;
 

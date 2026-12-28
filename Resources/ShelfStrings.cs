@@ -1,3 +1,5 @@
+using Retromind.Models;
+
 namespace Retromind.Resources;
 
 public static class ShelfStrings
@@ -36,4 +38,18 @@ public static class ShelfStrings
     public static string MediaFiles => Text(nameof(MediaFiles));
     public static string PreferOriginal => Text(nameof(PreferOriginal));
     public static string CategoryBoard => Text(nameof(CategoryBoard));
+    public static string Box3D => Text(nameof(Box3D));
+    public static string CoverSpine => Text(nameof(CoverSpine));
+    public static string CoverBack => Text(nameof(CoverBack));
+    public static string ArtworkAdd => Text(nameof(ArtworkAdd));
+    public static string ArtworkRemove => Text(nameof(ArtworkRemove));
+    public static string PackagingImages => Text(nameof(PackagingImages));
+
+    internal static string ArtworkName(AssetType type) => type switch
+    {
+        AssetType.Box3D => Box3D,
+        AssetType.CoverSpine => CoverSpine,
+        AssetType.CoverBack => CoverBack,
+        _ => type.ToString()
+    };
 }

@@ -515,7 +515,7 @@ public partial class FileManagementService
         }
     }
 
-    private static void TryInvalidateImageCache(string path)
+    internal static void TryInvalidateImageCache(string path)
     {
         try
         {

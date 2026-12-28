@@ -70,8 +70,11 @@ internal sealed class StartupAssetScanSnapshot
             if (AssetsMatch(existing, assets))
                 continue;
 
+            var packaging = existing.Where(asset => AssetNameHelper.IsPackagingImage(asset.Type)).ToArray();
             existing.Clear();
             foreach (var asset in assets)
+                existing.Add(asset);
+            foreach (var asset in packaging)
                 existing.Add(asset);
             changed = true;
         }
@@ -80,12 +83,16 @@ internal sealed class StartupAssetScanSnapshot
 
     private static bool AssetsMatch(IList<MediaAsset> existing, List<MediaAsset> scanned)
     {
-        if (existing.Count != scanned.Count)
-            return false;
-
         var paths = new HashSet<(AssetType Type, string Path)>(existing.Count);
+        var scannedTypeCount = 0;
         foreach (var asset in existing)
-            paths.Add((asset.Type, asset.RelativePath));
+            if (!AssetNameHelper.IsPackagingImage(asset.Type))
+            {
+                paths.Add((asset.Type, asset.RelativePath));
+                scannedTypeCount++;
+            }
+        if (scannedTypeCount != scanned.Count)
+            return false;
 
         foreach (var asset in scanned)
         {

@@ -63,27 +63,31 @@ internal sealed class ShelfFrontArtwork(IImage image, ShelfFrontKind kind, Color
 
         async Task<AsyncImageHelper.BitmapLease?> Load(string? preferredPath, AssetType type)
         {
-            var preferred = await LoadLocal(preferredPath);
+            var stagedPrimary = item.Assets.FirstOrDefault(asset => asset.Type == type && asset.HasTransientPreview &&
+                asset.RelativePath == item.GetPrimaryAssetPath(type));
+            if (stagedPrimary != null)
+                preferredPath = stagedPrimary.AbsolutePath;
+            var preferred = await LoadLocal(preferredPath, stagedPrimary != null);
             if (preferred != null || transient || item.Assets.Count == 0)
                 return preferred;
 
             token.ThrowIfCancellationRequested();
             var alternatives = item.Assets.Where(asset => asset.Type == type)
-                .Select(asset => AppPaths.ResolveDataPathInsideRootOrEmpty(asset.RelativePath))
-                .Where(path => path.Length != 0 && !string.Equals(path, preferredPath, StringComparison.Ordinal))
-                .Distinct(StringComparer.Ordinal)
+                .Select(asset => (Path: asset.AbsolutePath, Transient: asset.HasTransientPreview))
+                .Where(candidate => candidate.Path.Length != 0 && !string.Equals(candidate.Path, preferredPath, StringComparison.Ordinal))
+                .DistinctBy(candidate => candidate.Path, StringComparer.Ordinal)
                 .ToArray();
-            foreach (var path in alternatives)
+            foreach (var (path, staged) in alternatives)
             {
-                if (await LoadLocal(path) is { } alternative)
+                if (await LoadLocal(path, staged) is { } alternative)
                     return alternative;
             }
             return null;
         }
 
-        Task<AsyncImageHelper.BitmapLease?> LoadLocal(string? path) =>
+        Task<AsyncImageHelper.BitmapLease?> LoadLocal(string? path, bool staged = false) =>
             !string.IsNullOrEmpty(path) && System.IO.Path.IsPathFullyQualified(path)
-                ? acquire(path, width, transient, token)
+                ? acquire(path, width, transient || staged, token)
                 : Task.FromResult<AsyncImageHelper.BitmapLease?>(null);
 
         ShelfFrontArtwork Compose(ShelfFrontKind source, Color color)

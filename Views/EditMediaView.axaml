@@ -1039,6 +1039,18 @@
                                         Command="{Binding ImportAssetCommand}"
                                         CommandParameter="{x:Static m:AssetType.Cover}"
                                         Margin="0,0,5,5"/>
+                                <Button Content="{x:Static p:ShelfStrings.Box3D}"
+                                        Command="{Binding ImportAssetCommand}"
+                                        CommandParameter="{x:Static m:AssetType.Box3D}"
+                                        IsVisible="{Binding CanShowEditorImages}" Margin="0,0,5,5"/>
+                                <Button Content="{x:Static p:ShelfStrings.CoverSpine}"
+                                        Command="{Binding ImportAssetCommand}"
+                                        CommandParameter="{x:Static m:AssetType.CoverSpine}"
+                                        IsVisible="{Binding CanShowEditorImages}" Margin="0,0,5,5"/>
+                                <Button Content="{x:Static p:ShelfStrings.CoverBack}"
+                                        Command="{Binding ImportAssetCommand}"
+                                        CommandParameter="{x:Static m:AssetType.CoverBack}"
+                                        IsVisible="{Binding CanShowEditorImages}" Margin="0,0,5,5"/>
                                 <Button Content="{x:Static p:Strings.Button_Wall}"
                                         Command="{Binding ImportAssetCommand}"
                                         CommandParameter="{x:Static m:AssetType.Wallpaper}"
@@ -1097,7 +1109,7 @@
                                         <Image Grid.Row="0" 
                                                helpers:AsyncImageHelper.Url="{Binding ImagePreviewPath}"
                                                helpers:AsyncImageHelper.DisableCache="{Binding HasTransientPreview}"
-                                               Stretch="Uniform" Margin="5"/>
+                                               Stretch="Uniform" Margin="5" IsVisible="{Binding $parent[Window].((vm:EditMediaViewModel)DataContext).CanShowEditorImages}"/>
                                         
                                         <!-- Manual/document icon overlay (centered), only visible for AssetType.Manual -->
                                         <TextBlock Grid.Row="0"
@@ -1128,7 +1140,7 @@
                                         <!-- Type label + relative path -->
                                         <Border Grid.Row="1" Background="#80000000" Padding="5">
                                             <StackPanel>
-                                                <TextBlock Text="{Binding Type}" Foreground="White" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Type, Converter={x:Static views:EditMediaView.MediaFileTypeLabel}}" Foreground="White" FontWeight="Bold" HorizontalAlignment="Center"/>
                                                 <TextBlock Text="{Binding DisplayLabel}" Foreground="#CCC" FontSize="9" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RelativePath}"/>
                                             </StackPanel>
                                         </Border>
@@ -1173,7 +1185,49 @@
                     <TabItem x:Name="PackageMediaTab" Header="{x:Static p:ShelfStrings.PackageKind}"
                              IsVisible="{Binding ShelfEditor, Converter={x:Static helpers:ObjectConverters.IsNotNull}}">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <views:ShelfPackagingEditorView x:Name="MediaPackaging" Margin="10,12,16,10" DataContext="{Binding ShelfEditor}"/>
+                            <StackPanel Margin="10,12,16,10" Spacing="12">
+                                <views:ShelfPackagingEditorView x:Name="MediaPackaging" DataContext="{Binding ShelfEditor}"/>
+                                <TextBlock Text="{x:Static p:ShelfStrings.PackagingImages}" FontWeight="SemiBold"
+                                           IsVisible="{Binding CanShowEditorImages}"/>
+                                <ItemsControl x:Name="PackagingArtworkList" ItemsSource="{Binding PackagingImages}"
+                                              IsVisible="{Binding CanShowEditorImages}" IsEnabled="{Binding !IsEditorBusy}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PackagingImageGroup">
+                                            <StackPanel Spacing="6" Margin="0,0,0,12">
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                                    <Button Grid.Column="1" Content="{x:Static p:ShelfStrings.ArtworkAdd}"
+                                                            AutomationProperties.Name="{Binding Label}"
+                                                            Command="{Binding $parent[Window].((vm:EditMediaViewModel)DataContext).ImportAssetCommand}"
+                                                            CommandParameter="{Binding Type}"/>
+                                                </Grid>
+                                                <ItemsControl ItemsSource="{Binding Assets}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8"/></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="m:MediaAsset">
+                                                            <Border Width="132" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                                                                    BorderThickness="1" CornerRadius="4" Padding="6">
+                                                                <StackPanel Spacing="4">
+                                                                    <Image Height="76" Stretch="Uniform" AutomationProperties.Name="{Binding DisplayLabel}"
+                                                                           helpers:AsyncImageHelper.Url="{Binding ImagePreviewPath}"
+                                                                           helpers:AsyncImageHelper.DisableCache="{Binding HasTransientPreview}"/>
+                                                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis"
+                                                                               ToolTip.Tip="{Binding DisplayLabel}" FontSize="11"/>
+                                                                    <Button Content="{x:Static p:ShelfStrings.ArtworkRemove}"
+                                                                            Command="{Binding $parent[Window].((vm:EditMediaViewModel)DataContext).RemovePackagingImageCommand}"
+                                                                            CommandParameter="{Binding .}"/>
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </ScrollViewer>
                     </TabItem>
                 </TabControl>

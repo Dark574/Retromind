@@ -1,10 +1,14 @@
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
+using Retromind.Models;
+using Retromind.Resources;
 using Retromind.ViewModels;
 
 namespace Retromind.Views;
 
 public partial class EditMediaView : Window
 {
+    public static IValueConverter MediaFileTypeLabel { get; } = new FuncValueConverter<AssetType, string>(ShelfStrings.ArtworkName);
     public EditMediaView()
     {
         InitializeComponent();
