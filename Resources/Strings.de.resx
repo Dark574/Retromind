@@ -6355,4 +6355,100 @@ Verbleibende Downloadgröße: {4}</value>
   <data name="Shelf.Format.Square" xml:space="preserve">
     <value>Quadratisch</value>
   </data>
+  <data name="Shelf.Inherit" xml:space="preserve">
+    <value>Vererben</value>
+  </data>
+  <data name="Shelf.Unchanged" xml:space="preserve">
+    <value>Unverändert</value>
+  </data>
+  <data name="Shelf.Different" xml:space="preserve">
+    <value>Unterschiedlich</value>
+  </data>
+  <data name="Shelf.MediaFiles" xml:space="preserve">
+    <value>Mediendateien</value>
+  </data>
+  <data name="Shelf.PreferOriginal" xml:space="preserve">
+    <value>Fertige 3D-Boxbilder bevorzugen</value>
+  </data>
+  <data name="Shelf.PackagingPreview" xml:space="preserve">
+    <value>Verpackungsvorschau</value>
+  </data>
+  <data name="Shelf.PreviewExample" xml:space="preserve">
+    <value>Beispielverpackung</value>
+  </data>
+  <data name="Shelf.PreviewProtected" xml:space="preserve">
+    <value>Die Kindersicherung blendet das Cover aus.</value>
+  </data>
+  <data name="Shelf.PreviewGenerated" xml:space="preserve">
+    <value>Vorschau des erzeugten Modells. Das fertige 3D-Boxbild behält seine Perspektive.</value>
+  </data>
+  <data name="Shelf.PackagingInputError" xml:space="preserve">
+    <value>Verwende #RRGGBB für die Farbe und eine Dicke von 0,02 bis 0,38.</value>
+  </data>
+  <data name="Shelf.PackagingSaveFailed" xml:space="preserve">
+    <value>Die Regaleinstellungen konnten nicht gespeichert werden. Die bisherige Verpackung bleibt aktiv.</value>
+  </data>
+  <data name="Shelf.ColorNotApplicable" xml:space="preserve">
+    <value>Farbe wirkt bei diesem Material nicht</value>
+  </data>
+  <data name="Shelf.Board.Unavailable" xml:space="preserve">
+    <value>Nicht verfügbarer Regalboden</value>
+  </data>
+  <data name="Shelf.CategoryBoard" xml:space="preserve">
+    <value>Regalboden</value>
+  </data>
+  <data name="Shelf.Source.Model" xml:space="preserve">
+    <value>Modellstandard</value>
+  </data>
+  <data name="Shelf.Source.Medium" xml:space="preserve">
+    <value>Dieses Medium</value>
+  </data>
+  <data name="Shelf.Source.Category" xml:space="preserve">
+    <value>Kategorie „{0}“</value>
+  </data>
+  <data name="Shelf.Source.GameSystem" xml:space="preserve">
+    <value>Spielsystem „{0}“</value>
+  </data>
+  <data name="Shelf.Source.Global" xml:space="preserve">
+    <value>Globale Einstellung</value>
+  </data>
+  <data name="Shelf.Package.VhsSleeve" xml:space="preserve">
+    <value>VHS-Schuber</value>
+  </data>
+  <data name="Shelf.Package.VhsCase" xml:space="preserve">
+    <value>VHS-Kunststoffhülle</value>
+  </data>
+  <data name="Shelf.Package.Uhd" xml:space="preserve">
+    <value>UHD-Blu-ray-Hülle</value>
+  </data>
+  <data name="Shelf.Package.Steelbook" xml:space="preserve">
+    <value>Steelbook</value>
+  </data>
+  <data name="Shelf.Package.Mediabook" xml:space="preserve">
+    <value>Mediabook</value>
+  </data>
+  <data name="Shelf.Package.Collection" xml:space="preserve">
+    <value>Sammelbox</value>
+  </data>
+  <data name="Shelf.Package.Hardcover" xml:space="preserve">
+    <value>Hardcover</value>
+  </data>
+  <data name="Shelf.Package.Paperback" xml:space="preserve">
+    <value>Taschenbuch</value>
+  </data>
+  <data name="Shelf.Package.Leather" xml:space="preserve">
+    <value>Ledereinband</value>
+  </data>
+  <data name="Shelf.Package.ComicIssue" xml:space="preserve">
+    <value>Comic-Heft</value>
+  </data>
+  <data name="Shelf.Package.ComicAlbum" xml:space="preserve">
+    <value>Comic-Album</value>
+  </data>
+  <data name="Shelf.Package.Manga" xml:space="preserve">
+    <value>Manga</value>
+  </data>
+  <data name="Shelf.Package.BookSlipcase" xml:space="preserve">
+    <value>Buchschuber</value>
+  </data>
 </root>

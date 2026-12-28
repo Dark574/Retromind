@@ -50,11 +50,22 @@ public sealed class MediaBulkEditPatch
     public PlayStatus Status { get; init; }
     public IReadOnlyList<TextMetadataPatch> TextMetadata { get; init; } = [];
     public IReadOnlyList<CustomFieldPatch> CustomFields { get; init; } = [];
+    public ShelfPackagingPatch ShelfPackaging { get; init; } = new();
+    internal bool HasMetadataChanges => ChangeStatus || TextMetadata.Count > 0 || CustomFields.Count > 0;
 
     public bool ApplyTo(MediaItem item)
     {
-        ArgumentNullException.ThrowIfNull(item);
+        var changed = ApplyMetadataTo(item);
+        var packaging = ShelfPackaging.ApplyTo(item.ShelfPackaging);
+        if (packaging == item.ShelfPackaging)
+            return changed;
+        item.ShelfPackaging = packaging;
+        return true;
+    }
 
+    internal bool ApplyMetadataTo(MediaItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
         var changed = false;
         if (ChangeStatus && item.Status != Status)
         {

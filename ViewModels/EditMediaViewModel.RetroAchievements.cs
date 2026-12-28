@@ -181,6 +181,7 @@ public partial class EditMediaViewModel
         GameSystemSelectionOption? oldValue,
         GameSystemSelectionOption? newValue)
     {
+        ShelfEditor?.Refresh();
         if (oldValue == null)
         {
             IdentifyRetroAchievementsCommand?.NotifyCanExecuteChanged();

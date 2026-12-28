@@ -33,4 +33,7 @@ public static class ShelfStrings
     public static string ResetSystem => Text(nameof(ResetSystem));
     public static string ResetAllSystems => Text(nameof(ResetAllSystems));
     public static string ApplySystems => Text(nameof(ApplySystems));
+    public static string MediaFiles => Text(nameof(MediaFiles));
+    public static string PreferOriginal => Text(nameof(PreferOriginal));
+    public static string CategoryBoard => Text(nameof(CategoryBoard));
 }

@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Helpers;
@@ -42,6 +43,7 @@ public class LibraryChangeTracker
     private DateTime _saveDueAtUtc;
     private readonly TimeSpan _saveDebounce = TimeSpan.FromMilliseconds(800);
     private readonly LibrarySaveSequencer _saveSequencer = new();
+    private bool _publishingShelfEdit;
     
     private static readonly HashSet<string> DirtyTrackedItemProperties = new(StringComparer.Ordinal)
     {
@@ -300,6 +302,71 @@ public class LibraryChangeTracker
             }).ConfigureAwait(false);
         }).ConfigureAwait(false);
         return confirmed;
+    }
+
+    internal async Task<bool> CommitShelfEditAsync(Func<ShelfLibraryEdit> createEdit)
+    {
+        var saved = false;
+        await _saveSequencer.RunAsync(async () =>
+        {
+            var prepared = await UiThreadHelper.InvokeAsync(() =>
+            {
+                var edit = createEdit();
+                var roots = _trackedRoots;
+                if (!edit.HasChanges)
+                {
+                    saved = true;
+                    return (Edit: edit, Roots: roots, Snapshot: (ObservableCollection<MediaNode>?)null, Version: 0);
+                }
+                if (roots == null || edit.Category is { } category && !_trackedNodes.Contains(category.Node) ||
+                    !edit.Items.Keys.All(_trackedItems.Contains))
+                    return (Edit: edit, Roots: roots, Snapshot: (ObservableCollection<MediaNode>?)null, Version: 0);
+
+                _onBeforeSaveMigration?.Invoke(roots);
+                return (Edit: edit, Roots: roots, Snapshot: _dataService.CreateSnapshot(roots, edit), Version: DirtyVersion);
+            }).ConfigureAwait(false);
+            if (prepared.Snapshot == null)
+                return;
+
+            var json = await Task.Run(() => _dataService.Serialize(prepared.Snapshot)).ConfigureAwait(false);
+            await _dataService.SaveJsonAsync(json).ConfigureAwait(false);
+            await UiThreadHelper.InvokeAsync(() =>
+            {
+                if (!ReferenceEquals(prepared.Roots, _trackedRoots))
+                    return;
+
+                _publishingShelfEdit = true;
+                try
+                {
+                    if (prepared.Edit.Category is { } category && _trackedNodes.Contains(category.Node))
+                        prepared.Edit.Apply(category.Node, category.Node);
+                    foreach (var item in prepared.Edit.Items.Keys)
+                        if (_trackedItems.Contains(item))
+                            prepared.Edit.Apply(item, item);
+                }
+                finally
+                {
+                    _publishingShelfEdit = false;
+                }
+
+                var publishedVersion = prepared.Version;
+                lock (_stateLock)
+                {
+                    if (_libraryDirtyVersion == prepared.Version)
+                    {
+                        publishedVersion = ++_libraryDirtyVersion;
+                        _isLibraryDirty = false;
+                        _retryAttempt = 0;
+                    }
+                }
+
+                NotifyLibraryPublished(publishedVersion, prepared.Snapshot);
+                ShelfAppearanceChanged?.Invoke();
+                SaveSucceeded?.Invoke();
+                saved = true;
+            }).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return saved;
     }
 
     internal async Task<bool> TrySealAsync(Func<bool> canSeal)
@@ -581,6 +648,9 @@ public class LibraryChangeTracker
     
     private void OnNodePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (_publishingShelfEdit && e.PropertyName is nameof(MediaNode.ShelfPackaging) or
+                nameof(MediaNode.ShelfBoard) or nameof(MediaNode.ShelfPreferOriginal))
+            return;
         if (e.PropertyName == nameof(MediaNode.ShelfView))
             MarkDirtyAndSaveSoon();
         else if (e.PropertyName is nameof(MediaNode.ShelfBoard) or nameof(MediaNode.ShelfPackaging) or
@@ -594,6 +664,8 @@ public class LibraryChangeTracker
     private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not MediaItem item)
+            return;
+        if (_publishingShelfEdit && e.PropertyName == nameof(MediaItem.ShelfPackaging))
             return;
         
         var isProtectionProperty = e.PropertyName == nameof(MediaItem.IsProtected);

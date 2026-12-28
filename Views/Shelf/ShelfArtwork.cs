@@ -22,16 +22,17 @@ internal sealed record ShelfArtwork(ShelfPackageKind Kind, string? Side = null, 
         if (preferences == null)
             return artwork;
 
-        var resolved = preferences.PackagingFor(item, artwork.Kind);
-        return artwork with
-        {
-            Kind = resolved.Kind ?? artwork.Kind,
-            Format = resolved.Format ?? artwork.Format,
-            PlasticColor = resolved.PlasticColor is { } color ? Color.Parse(color) : artwork.PlasticColor,
-            Thickness = resolved.Thickness ?? artwork.Thickness,
-            Box = detail || resolved.PreferOriginal ? artwork.Box : null
-        };
+        return artwork.WithResolution(preferences.PackagingFor(item, artwork.Kind), detail);
     }
+
+    internal ShelfArtwork WithResolution(ShelfPackagingResolution resolved, bool detail) => this with
+        {
+            Kind = resolved.Kind ?? Kind,
+            Format = resolved.Format ?? Format,
+            PlasticColor = resolved.UseModelColor ? null : resolved.PlasticColor is { } color ? Color.Parse(color) : PlasticColor,
+            Thickness = resolved.UseModelThickness ? null : resolved.Thickness ?? Thickness,
+            Box = detail || resolved.PreferOriginal ? Box : null
+        };
 
     internal static void SetPreview(MediaItem item, ShelfArtwork artwork)
     {

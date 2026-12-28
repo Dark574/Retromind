@@ -746,6 +746,8 @@ public partial class MainWindowViewModel
         // so node-level assets end up in the same folder structure as media items.
         var nodePath = PathHelper.GetNodePath(node, RootItems);
         var wasSelected = SelectedNode == node;
+        var previousPresentation = Presentation(node);
+        var previousAssets = AssetPaths(node).ToArray();
         
         var vm = new NodeSettingsViewModel(
             node,
@@ -755,6 +757,8 @@ public partial class MainWindowViewModel
             nodePath,
             _errorService,
             message => ShowConfirmDialog(owner, message));
+        if (_desktopContent.ShelfPreferences is { } preferences)
+            vm.ShelfEditor = new(preferences, category: node, systemId: () => vm.SelectedGameSystem?.Id);
         
         var dialog = new NodeSettingsView { DataContext = vm };
         
@@ -771,11 +775,18 @@ public partial class MainWindowViewModel
         if (saved)
         {
             _libraryTracker.MarkDirty();
+            var shelfChanged = vm.ShelfEditor?.CategoryDraft() is { } draft &&
+                (node.ShelfPackaging != draft.Packaging || node.ShelfBoard != draft.Board || node.ShelfPreferOriginal != draft.PreferOriginal);
+            if (shelfChanged && !await CommitShelfEditAsync(owner, () => new(
+                    new Dictionary<MediaItem, ShelfPackaging?>(), vm.ShelfEditor!.CategoryDraft())))
+                return;
             if (vm.LastNodeAssetOperation is { Success: true } move)
                 await SaveDataAndReleaseAssetsAsync(move.OriginalAssets, () => CleanRelocatedCategoryFolders(move));
             else
                 await SaveData();
             NotifyNodeCommandsCanExecuteChanged();
+            if (shelfChanged && previousPresentation == Presentation(node) && previousAssets.SequenceEqual(AssetPaths(node)))
+                return;
             
             if (wasSelected)
             {
@@ -787,6 +798,14 @@ public partial class MainWindowViewModel
                 UpdateContent();
             }
         }
+
+        static IEnumerable<(Guid Id, AssetType Type, string RelativePath)> AssetPaths(MediaNode entry)
+            => entry.Assets.Select(asset => (asset.Id, asset.Type, asset.RelativePath));
+
+        static (string Name, string? Theme, bool? Covers, bool? Music, bool Protected,
+            bool Logo, bool Wallpaper, bool Video, bool Marquee) Presentation(MediaNode entry)
+            => (entry.Name, entry.ThemePath, entry.RandomizeCovers, entry.RandomizeMusic, entry.AutoProtectNewChildren,
+                entry.LogoFallbackEnabled, entry.WallpaperFallbackEnabled, entry.VideoFallbackEnabled, entry.MarqueeFallbackEnabled);
     }
 
     private Task TestPlayMediaAsync(MediaItem? item)

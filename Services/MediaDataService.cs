@@ -48,12 +48,15 @@ public class MediaDataService
     /// This should be called on the UI thread to avoid cross-thread access.
     /// </summary>
     public ObservableCollection<MediaNode> CreateSnapshot(ObservableCollection<MediaNode> nodes)
+        => CreateSnapshot(nodes, null);
+
+    internal ObservableCollection<MediaNode> CreateSnapshot(ObservableCollection<MediaNode> nodes, ShelfLibraryEdit? shelfEdit)
     {
         var snapshot = new ObservableCollection<MediaNode>();
         if (nodes == null) return snapshot;
 
         foreach (var node in nodes)
-            snapshot.Add(CloneNode(node));
+            snapshot.Add(CloneNode(node, shelfEdit));
 
         return snapshot;
     }
@@ -356,7 +359,7 @@ public class MediaDataService
     private static JsonException InvalidNull(string path) =>
         new($"Library member '{path}' must not be null.");
 
-    private static MediaNode CloneNode(MediaNode node)
+    private static MediaNode CloneNode(MediaNode node, ShelfLibraryEdit? shelfEdit)
     {
         var clone = new MediaNode
         {
@@ -395,7 +398,7 @@ public class MediaDataService
         if (node.Items != null)
         {
             foreach (var item in node.Items)
-                items.Add(CloneItem(item));
+                items.Add(CloneItem(item, shelfEdit));
         }
         clone.Items = items;
 
@@ -403,14 +406,15 @@ public class MediaDataService
         if (node.Children != null)
         {
             foreach (var child in node.Children)
-                children.Add(CloneNode(child));
+                children.Add(CloneNode(child, shelfEdit));
         }
         clone.Children = children;
 
+        shelfEdit?.Apply(node, clone);
         return clone;
     }
 
-    private static MediaItem CloneItem(MediaItem item)
+    private static MediaItem CloneItem(MediaItem item, ShelfLibraryEdit? shelfEdit)
     {
         var clone = new MediaItem
         {
@@ -476,6 +480,7 @@ public class MediaDataService
         }
         clone.Assets = assets;
 
+        shelfEdit?.Apply(item, clone);
         return clone;
     }
 

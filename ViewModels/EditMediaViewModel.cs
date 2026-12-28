@@ -582,6 +582,7 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     public IRelayCommand ApplyPortableXdgPresetCommand { get; }
     public IRelayCommand ApplyPortableXdgAndHomePresetCommand { get; }
     public IAsyncRelayCommand<Window?> SaveAndCloseCommand { get; }
+    public ShelfPackagingEditor? ShelfEditor { get; internal set; }
     public IRelayCommand<Window?> CancelAndCloseCommand { get; }
 
 
@@ -1254,6 +1255,11 @@ public partial class EditMediaViewModel : ViewModelBase, IDisposable
     private async Task SaveAndCloseCoreAsync(Window? window)
     {
         SaveErrorMessage = null;
+        if (ShelfEditor is { IsValid: false } shelf)
+        {
+            SaveErrorMessage = shelf.ValidationMessage;
+            return;
+        }
 
         if (!IsItchVersionEditValid())
         {

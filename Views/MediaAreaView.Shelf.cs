@@ -170,7 +170,7 @@ public partial class MediaAreaView
         }, DispatcherPriority.Background);
     }
 
-    private static SceneMotionMode DesktopShelfMotion()
+    internal static SceneMotionMode DesktopShelfMotion()
     {
         // KDE exposes a disabled animation preference as a zero duration factor.
         if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")?.Contains("KDE", StringComparison.OrdinalIgnoreCase) == true)

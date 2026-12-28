@@ -251,6 +251,9 @@ public partial class NodeSettingsViewModel : ViewModelBase
 
     
     public IAsyncRelayCommand SaveCommand { get; }
+    public ShelfPackagingEditor? ShelfEditor { get; internal set; }
+
+    partial void OnSelectedGameSystemChanged(GameSystemSelectionOption? value) => ShelfEditor?.Refresh();
     public IRelayCommand CancelCommand { get; }
     public IRelayCommand ClearThemeCommand { get; }
     public IRelayCommand UseNameSuggestionCommand { get; }
@@ -1036,6 +1039,11 @@ public partial class NodeSettingsViewModel : ViewModelBase
 
     private async Task SaveCoreAsync()
     {
+        if (ShelfEditor is { IsValid: false } shelf)
+        {
+            SaveErrorMessage = shelf.ValidationMessage;
+            return;
+        }
         var traversal = NodeAssetFolderHelper.ValidateTraversal(_rootNodes);
         if (!traversal.Success)
         {

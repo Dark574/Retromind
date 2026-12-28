@@ -998,6 +998,8 @@
 
             <!-- TAB 4: MEDIA -->
             <TabItem Header="{x:Static p:Strings.EditMedia_Tab_MediaAssets}" FontSize="16">
+                <TabControl x:Name="MediaEditorTabs">
+                    <TabItem Header="{x:Static p:ShelfStrings.MediaFiles}">
                 <Grid RowDefinitions="Auto, *, Auto" Margin="0,10,0,0">
                     
                     <!-- Top toolbar: import buttons for different asset types -->
@@ -1167,6 +1169,14 @@
                         </Grid>
                     </Border>
                 </Grid>
+                    </TabItem>
+                    <TabItem x:Name="PackageMediaTab" Header="{x:Static p:ShelfStrings.PackageKind}"
+                             IsVisible="{Binding ShelfEditor, Converter={x:Static helpers:ObjectConverters.IsNotNull}}">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <views:ShelfPackagingEditorView x:Name="MediaPackaging" Margin="10,12,16,10" DataContext="{Binding ShelfEditor}"/>
+                        </ScrollViewer>
+                    </TabItem>
+                </TabControl>
             </TabItem>
         </TabControl>
 

@@ -585,6 +585,9 @@ public partial class MainWindowViewModel
         { 
             StorageProvider = StorageProvider ?? owner.StorageProvider 
         };
+        if (_desktopContent.ShelfPreferences is { } preferences)
+            editVm.ShelfEditor = new(preferences, item: item, systemId: () => editVm.SelectedGameSystem?.Id,
+                previewProtected: IsParentalFilterActive && item.IsProtected);
         
         var dialog = new EditMediaView { DataContext = editVm };
         
@@ -594,6 +597,9 @@ public partial class MainWindowViewModel
         if (result == true)
         {
             _libraryTracker.MarkDirty();
+            if (editVm.ShelfEditor?.BuildPatch() is { HasChanges: true } packaging &&
+                !await CommitShelfEditAsync(owner, () => ItemPackagingEdit([item], packaging)))
+                return;
             await SaveDataAndReleaseAssetsAsync(editVm.SavedAssetRemovals);
 
             if (parentNode != null)

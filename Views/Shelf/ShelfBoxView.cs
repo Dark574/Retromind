@@ -65,6 +65,9 @@ public sealed class ShelfBoxView : Control
     private bool _spatialMode;
     private Rect _flatRect;
     private ShelfDrawing.OriginalBase? _originalBase;
+    private ShelfArtwork? _editorArtwork;
+    private ShelfBoardKind? _editorBoard;
+    private Bitmap? _editorBoardTexture;
 
     private readonly record struct Pose(double Yaw, double Pitch, double Zoom);
 
@@ -340,8 +343,17 @@ public sealed class ShelfBoxView : Control
     }
 
     private ShelfArtwork? ResolveArtwork() => _item is { } item
-        ? ShelfArtwork.For(item, ShelfPreferences ?? _shelfGrid?.ShelfPreferences, IsDetail)
+        ? _editorArtwork ?? ShelfArtwork.For(item, ShelfPreferences ?? _shelfGrid?.ShelfPreferences, IsDetail)
         : null;
+
+    internal void UpdateEditorPreview(ShelfArtwork? artwork, ShelfBoardKind? board = null, Bitmap? texture = null)
+    {
+        _editorArtwork = artwork;
+        _editorBoard = board;
+        _editorBoardTexture = texture;
+        RefreshAppearance();
+        InvalidateVisual();
+    }
 
     internal void RefreshAppearance()
     {
@@ -432,6 +444,13 @@ public sealed class ShelfBoxView : Control
             return;
         var size = Bounds.Size;
         var box = ImageFor(Surface.Box);
+        if (_editorBoard is { } board)
+        {
+            ShelfDrawing.DrawBoard(dc, size.Width, size, 0,
+                ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark, 1, false, board, _editorBoardTexture);
+            RenderShelf(dc, size, null, _title);
+            return;
+        }
         if (!IsDetail)
         {
             if (size.Width >= 1 && size.Height >= 1)
@@ -480,7 +499,8 @@ public sealed class ShelfBoxView : Control
             dc.DrawEllipse(GetSelectionBrush(), null, new(size.Width / 2, size.Height * .48), size.Width * .45, size.Height * .43);
         }
 
-        var contact = _shelfGrid?.HasShelfBoard == false ? 0 : ShelfDrawing.ContactOpacity(progress);
+        var contact = _shelfGrid?.HasShelfBoard == false || _editorBoard == ShelfBoardKind.None
+            ? 0 : ShelfDrawing.ContactOpacity(progress);
         var front = FrontArtwork;
         var package = _package.Size;
         var aspect = front?.Size ?? new Size(package.X, package.Y);

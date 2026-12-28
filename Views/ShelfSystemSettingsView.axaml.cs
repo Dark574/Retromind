@@ -36,7 +36,7 @@ public partial class ShelfSystemSettingsView : Window
     {
         DataContext = editor;
         PreviewHost.Child = _preview;
-        foreach (var color in new[] { "#F3F4F2", "#B9C1C9", "#25262B", "#3575B4", "#196439", "#DA2533", "#9A5E29" })
+        foreach (var color in ShelfPackagingEditor.Palette)
         {
             var swatch = new Button
             {

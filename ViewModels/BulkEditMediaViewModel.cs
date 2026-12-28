@@ -191,6 +191,7 @@ public sealed partial class BulkEditMediaViewModel : ViewModelBase
     public bool HasValidationMessage => !string.IsNullOrWhiteSpace(ValidationMessage);
 
     public MediaBulkEditPatch? ResultPatch { get; private set; }
+    public ShelfPackagingEditor? ShelfEditor { get; private set; }
 
     public IRelayCommand AddCustomFieldPatchCommand { get; }
     public IRelayCommand<BulkCustomFieldPatchRow?> RemoveCustomFieldPatchCommand { get; }
@@ -253,6 +254,12 @@ public sealed partial class BulkEditMediaViewModel : ViewModelBase
         CancelCommand = new RelayCommand(() => RequestClose?.Invoke(false));
 
         CustomFieldPatches.CollectionChanged += OnCustomFieldPatchesChanged;
+    }
+
+    internal void SetShelfSelection(DesktopShelfPreferences preferences, IReadOnlyList<MediaItem> selectedItems)
+    {
+        ShelfEditor = new(preferences, selection: selectedItems);
+        ShelfEditor.Changed += NotifyPatchStateChanged;
     }
 
     partial void OnSelectedStatusOperationChanged(BulkMetadataOperationOption value)
@@ -319,11 +326,15 @@ public sealed partial class BulkEditMediaViewModel : ViewModelBase
     private bool CanApply()
         => (HasStatusChange ||
             TextMetadataFields.Any(row => row.HasChange) ||
-            CustomFieldPatches.Any(row => !IsUnusedRow(row))) &&
+            CustomFieldPatches.Any(row => !IsUnusedRow(row)) ||
+            ShelfEditor?.BuildPatch().HasChanges == true) &&
            string.IsNullOrEmpty(GetValidationMessage());
 
     private string GetValidationMessage()
     {
+        if (ShelfEditor is { IsValid: false } shelf)
+            return shelf.ValidationMessage!;
+
         var incompleteMetadataField = TextMetadataFields.FirstOrDefault(row =>
             row.IsSetOperation && string.IsNullOrWhiteSpace(row.Value));
         if (incompleteMetadataField != null)
@@ -382,6 +393,7 @@ public sealed partial class BulkEditMediaViewModel : ViewModelBase
         {
             ChangeStatus = HasStatusChange,
             Status = SelectedStatus.Value,
+            ShelfPackaging = ShelfEditor?.BuildPatch() ?? new(),
             TextMetadata = TextMetadataFields
                 .Where(row => row.HasChange)
                 .Select(row => new TextMetadataPatch(

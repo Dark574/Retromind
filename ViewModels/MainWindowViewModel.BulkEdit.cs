@@ -30,7 +30,7 @@ public partial class MainWindowViewModel
         foreach (var root in RootItems)
             CollectItemsRecursive(root, libraryItems);
 
-        var selectedItems = selection.ResolveFrom(libraryItems);
+        var selectedItems = selection.ResolveFrom(libraryItems.Where(item => !IsParentalFilterActive || !item.IsProtected));
         if (selectedItems.Count == 0)
         {
             selection.Clear();
@@ -38,10 +38,15 @@ public partial class MainWindowViewModel
         }
 
         var viewModel = new BulkEditMediaViewModel(selectedItems.Count, RootItems);
+        if (_desktopContent.ShelfPreferences is { } preferences)
+            viewModel.SetShelfSelection(preferences, selectedItems);
         var dialog = new BulkEditMediaView { DataContext = viewModel };
         var accepted = await dialog.ShowDialog<bool>(owner);
 
         if (!accepted || viewModel.ResultPatch is not { } patch)
+            return;
+
+        if (!patch.HasMetadataChanges && !ItemPackagingEdit(selectedItems, patch.ShelfPackaging).HasChanges)
             return;
 
         try
@@ -58,18 +63,23 @@ public partial class MainWindowViewModel
             return;
         }
 
-        var changed = selectedItems.Aggregate(
+        var metadataChanged = selectedItems.Aggregate(
             false,
-            (anyChanged, item) => patch.ApplyTo(item) || anyChanged);
+            (anyChanged, item) => patch.ApplyMetadataTo(item) || anyChanged);
+
+        if (metadataChanged)
+            _libraryTracker.MarkDirty();
+        var savedShelf = !patch.ShelfPackaging.HasChanges ||
+            await CommitShelfEditAsync(owner, () => ItemPackagingEdit(selectedItems, patch.ShelfPackaging));
 
         // A completed operation starts a fresh batch while keeping selection mode active.
-        selection.Clear();
-
-        if (!changed)
+        if (savedShelf)
+            selection.Clear();
+        if (!metadataChanged)
             return;
 
-        _libraryTracker.MarkDirty();
-        await SaveData();
+        if (savedShelf)
+            await SaveData();
 
         if (_desktopContent.SearchArea is { } currentSearchVm)
         {

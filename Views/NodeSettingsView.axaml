@@ -279,6 +279,11 @@
             <TabItem Header="{x:Static p:Strings.NodeSettings_PresentationAndAssets}" FontSize="16">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="10,10,20,20" Spacing="16">
+                        <Expander x:Name="ShelfCategorySection" Header="{x:Static p:ShelfStrings.Settings}"
+                                  IsVisible="{Binding ShelfEditor, Converter={x:Static helpers:ObjectConverters.IsNotNull}}">
+                            <views:ShelfPackagingEditorView x:Name="CategoryPackaging" DataContext="{Binding ShelfEditor}"/>
+                        </Expander>
+
                         <Border Classes="section">
                             <StackPanel Spacing="6">
                                 <TextBlock Text="{x:Static p:Strings.NodeSettings_BigModeThemeHint}"

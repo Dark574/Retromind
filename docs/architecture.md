@@ -178,6 +178,9 @@ Callers distinguish durable completion from applied in-memory or filesystem work
   persists the applied model. Reordering within one parent retains its debounced-save behavior.
 - Imports, edits, scraping, statistics and bulk edits retain their applied changes on a failed save.
   They rely on the central persistence notice rather than claiming durable success or adding dialogs.
+  Shelf packaging edits are staged separately on the detached library snapshot under the same save
+  sequencer. A successful atomic library write publishes the shelf fields as a single refresh. A
+  rejected shelf edit keeps its previous live values and has a dedicated result in the desktop dialog.
 - Existing deletion and runner-removal gates still require confirmed persistence before subsequent
   destructive work. Runner-assignment replacement and achievement identification keep their existing
   explicit unsaved-change feedback.

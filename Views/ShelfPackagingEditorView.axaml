@@ -1,0 +1,78 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Retromind.ViewModels"
+             xmlns:p="clr-namespace:Retromind.Resources"
+             x:Class="Retromind.Views.ShelfPackagingEditorView" x:DataType="vm:ShelfPackagingEditor">
+    <UserControl.Resources>
+        <DataTemplate x:Key="ShelfChoiceTemplate" x:DataType="vm:ShelfSettingChoice">
+            <TextBlock Text="{Binding Label}" />
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <StackPanel Spacing="6">
+            <TextBlock Text="{x:Static p:ShelfStrings.PackageKind}" FontWeight="SemiBold"/>
+            <ComboBox x:Name="PackageModel" ItemsSource="{Binding Models}" SelectedItem="{Binding Model, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource ShelfChoiceTemplate}" HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{x:Static p:ShelfStrings.PackageKind}"/>
+            <TextBlock x:Name="ModelResult" TextWrapping="Wrap" Opacity=".8"/>
+
+            <TextBlock Text="{x:Static p:ShelfStrings.PackageFormat}" FontWeight="SemiBold"/>
+            <ComboBox x:Name="PackageFormat" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource ShelfChoiceTemplate}" HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{x:Static p:ShelfStrings.PackageFormat}"/>
+            <TextBlock x:Name="FormatResult" TextWrapping="Wrap" Opacity=".8"/>
+
+            <TextBlock Text="{x:Static p:ShelfStrings.PlasticColor}" FontWeight="SemiBold"/>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <ComboBox x:Name="PackageColorSource" ItemsSource="{Binding Sources}" SelectedItem="{Binding ColorSource, Mode=TwoWay}"
+                          ItemTemplate="{StaticResource ShelfChoiceTemplate}" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="{x:Static p:ShelfStrings.PlasticColor}"/>
+                <TextBox x:Name="PackageColor" Grid.Column="1" IsVisible="{Binding UsesCustomColor}"
+                         Text="{Binding Color, Mode=TwoWay}" PlaceholderText="#RRGGBB" MaxLength="7" Width="120"
+                         AutomationProperties.Name="{x:Static p:ShelfStrings.PlasticColor}"/>
+            </Grid>
+            <WrapPanel x:Name="ColorPalette" ItemSpacing="5" LineSpacing="4"/>
+            <TextBlock x:Name="ColorResult" TextWrapping="Wrap" Opacity=".8"/>
+
+            <TextBlock Text="{x:Static p:ShelfStrings.PackageThickness}" FontWeight="SemiBold"/>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <ComboBox x:Name="PackageThicknessSource" ItemsSource="{Binding Sources}" SelectedItem="{Binding ThicknessSource, Mode=TwoWay}"
+                          ItemTemplate="{StaticResource ShelfChoiceTemplate}" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="{x:Static p:ShelfStrings.PackageThickness}"/>
+                <NumericUpDown x:Name="PackageThickness" Grid.Column="1" IsVisible="{Binding UsesCustomThickness}"
+                               Value="{Binding Thickness, Mode=TwoWay}" Minimum="0.02" Maximum="0.38" Increment="0.005"
+                               Width="120" FormatString="0.###" AutomationProperties.Name="{x:Static p:ShelfStrings.PackageThickness}"/>
+            </Grid>
+            <TextBlock x:Name="ThicknessResult" TextWrapping="Wrap" Opacity=".8"/>
+
+            <StackPanel IsVisible="{Binding IsCategory}" Spacing="6">
+                <TextBlock Text="{x:Static p:ShelfStrings.CategoryBoard}" FontWeight="SemiBold"/>
+                <ComboBox x:Name="PackageBoard" ItemsSource="{Binding Boards}" SelectedItem="{Binding Board, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch" AutomationProperties.Name="{x:Static p:ShelfStrings.CategoryBoard}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ShelfBoardChoice"><TextBlock Text="{Binding Label}"/></DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock x:Name="BoardResult" TextWrapping="Wrap" Opacity=".8"/>
+                <TextBlock Text="{x:Static p:ShelfStrings.PreferOriginal}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <ComboBox x:Name="PackageOriginal" ItemsSource="{Binding OriginalChoices}"
+                          SelectedItem="{Binding OriginalPreference, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="{x:Static p:ShelfStrings.PreferOriginal}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ShelfOriginalChoice"><TextBlock Text="{Binding Label}"/></DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock x:Name="OriginalResult" TextWrapping="Wrap" Opacity=".8"/>
+            </StackPanel>
+            <TextBlock Text="{Binding ValidationMessage}" IsVisible="{Binding !IsValid}" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Width="255" IsVisible="{Binding HasPreview}" Spacing="6">
+            <TextBlock x:Name="PreviewLabel" FontWeight="SemiBold"/>
+            <Border x:Name="PreviewHost" Height="248" CornerRadius="6"
+                    BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1"
+                    ClipToBounds="True"/>
+            <TextBlock x:Name="PreviewNote" TextWrapping="Wrap" Opacity=".8"/>
+        </StackPanel>
+    </Grid>
+</UserControl>

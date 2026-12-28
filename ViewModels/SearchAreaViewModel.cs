@@ -24,6 +24,7 @@ namespace Retromind.ViewModels;
 /// </summary>
 public partial class SearchAreaViewModel : ViewModelBase, IDisposable
 {
+    internal DesktopShelfPreferences? ShelfPreferences { get; init; }
     private const double ItemSpacing = 0.0;
     private const double ViewportPadding = 0.0;
 

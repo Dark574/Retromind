@@ -21,6 +21,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 - Store managed itch.io packages directly under the provider folder. A separate tool previews and moves older packages with a rollback journal.
 
 ### Added
+- Set or inherit 3D packaging for a category, an individual item, or a selection from the library or search. Preview the effective packaging before saving, see where each value comes from, and choose a shelf board and original box image preference for each category.
 - The 3D shelf and cover magnifier automatically choose packaging by game system. In general appearance settings, preview and customize each system's packaging, format, color and thickness.
 - Categories remember their own 2D or 3D view. General appearance settings include the default shelf board, custom board textures and shelf animation preferences.
 - Switch a desktop library category to a 3D shelf and open a selected game's cover with the magnifier or Space to rotate and zoom it.

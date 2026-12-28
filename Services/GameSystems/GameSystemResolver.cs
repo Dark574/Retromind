@@ -43,9 +43,9 @@ public static class GameSystemResolver
         return null;
     }
 
-    internal static string? ResolveForItem(MediaItem item, IEnumerable<MediaNode> nearestFirst)
+    internal static string? ResolveForIdentity(string? gameSystemId, IEnumerable<MediaNode> nearestFirst)
     {
-        if (GameSystemCatalog.NormalizeId(item.GameSystemId) is { } own)
+        if (GameSystemCatalog.NormalizeId(gameSystemId) is { } own)
             return own;
 
         foreach (var node in nearestFirst)

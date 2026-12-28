@@ -181,7 +181,8 @@ public partial class MainWindowViewModel
         {
             _selectedNode = null;
             OnPropertyChanged(nameof(SelectedNode));
-            return new SearchAreaViewModel(RootItems, _errorService, IsParentalFilterActive) { ItemWidth = ItemWidth };
+            return new SearchAreaViewModel(RootItems, _errorService, IsParentalFilterActive)
+                { ItemWidth = ItemWidth, ShelfPreferences = _desktopContent.ShelfPreferences };
         });
     }
 
