@@ -32,7 +32,7 @@ internal static partial class ShelfDrawing
     internal static void DrawFace(DrawingContext dc, ShelfGeometry.Face face, ShelfPackageModel model,
         Color color, IImage? artwork, FormattedText title, double frontAspect, double assembly = 1,
         Bitmap? spineLogo = null, Rect logoSource = default, ShelfSpineTitle? spineTitle = null,
-        ShelfSpineEdges? spineEdges = null)
+        ShelfSpineEdges? spineEdges = null, ShelfFrontKind? frontKind = null)
     {
         var material = model.Material;
         var regular = face.Side is ShelfFace.Front or ShelfFace.Back;
@@ -54,7 +54,11 @@ internal static partial class ShelfDrawing
         var inner = FaceBounds.Deflate(margin * assembly);
         var source = artwork?.Size ?? default;
         var aspect = regular ? frontAspect : model.Size.Z / model.Size.Y;
-        var fit = artwork == null ? default : Fit(new Size(source.Width / aspect, source.Height), inner);
+        var fit = default(Rect);
+        if (artwork != null)
+            fit = face.Side == ShelfFace.Front && frontKind == ShelfFrontKind.Original
+                ? inner
+                : Fit(new Size(source.Width / aspect, source.Height), inner);
         var coverColor = material switch
         {
             ShelfMaterial.ClearPlastic => Color.FromArgb(130, model.Shell.R, model.Shell.G, model.Shell.B),

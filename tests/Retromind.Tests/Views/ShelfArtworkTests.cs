@@ -248,9 +248,11 @@ public sealed class ShelfArtworkTests
     }
 
     [Theory]
-    [InlineData((int)ShelfMaterial.Plastic)]
-    [InlineData((int)ShelfMaterial.Metal)]
-    public Task FrontInlayPreservesTheArtworkAndShellAndFadesWithAssembly(int material) =>
+    [InlineData((int)ShelfMaterial.Plastic, (int)ShelfFrontKind.Wallpaper)]
+    [InlineData((int)ShelfMaterial.Metal, (int)ShelfFrontKind.Logo)]
+    [InlineData((int)ShelfMaterial.Plastic, (int)ShelfFrontKind.Screenshot)]
+    [InlineData((int)ShelfMaterial.Metal, (int)ShelfFrontKind.Title)]
+    public Task FrontInlayPreservesTheReplacementArtworkAndShellAndFadesWithAssembly(int material, int kind) =>
         AvaloniaTestDispatcher.InvokeAsync(_ =>
         {
             var shell = new ShelfPackageModel(new(.6f, .8f, .1f), (ShelfMaterial)material, Color.FromRgb(10, 55, 120));
@@ -280,7 +282,87 @@ public sealed class ShelfArtworkTests
                 using var output = new RenderTargetBitmap(new PixelSize(200, 200));
                 using (var context = output.CreateDrawingContext())
                     ShelfDrawing.DrawFace(context, new(side, Matrix.CreateScale(200, 200), 0, 1),
-                        model, coverColor, cover, title, 1, progress);
+                        model, coverColor, cover, title, 1, progress, frontKind: (ShelfFrontKind)kind);
+                using var png = new MemoryStream();
+                output.Save(png, new PngBitmapEncoderOptions());
+                png.Position = 0;
+                return SKBitmap.Decode(png);
+            }
+        });
+
+    [Theory]
+    [InlineData((int)ShelfPackageKind.Dvd, (int)ShelfPackageFormat.Portrait, 295, 500, .05, 1)]
+    [InlineData((int)ShelfPackageKind.Steelbook, (int)ShelfPackageFormat.Landscape, 96, 768, .04, 1)]
+    [InlineData((int)ShelfPackageKind.Jewel, (int)ShelfPackageFormat.Square, 768, 96, .05, 1)]
+    [InlineData((int)ShelfPackageKind.Carton, (int)ShelfPackageFormat.Square, 160, 160, .01, 1)]
+    [InlineData((int)ShelfPackageKind.Dvd, (int)ShelfPackageFormat.Portrait, 295, 500, .05, .4)]
+    public Task OriginalFrontFillsTheInnerFrameWithAllFourEdgesAndKeepsTransparentInkTransparent(
+        int kind, int format, int width, int height, double margin, double assembly) =>
+        AvaloniaTestDispatcher.InvokeAsync(_ =>
+        {
+            var model = ShelfPackageModel.For((ShelfPackageKind)kind).WithFormat((ShelfPackageFormat)format);
+            var aspect = (double)model.Size.X / model.Size.Y;
+            using var pixels = new SKBitmap(width, height);
+            using (var canvas = new SKCanvas(pixels))
+            using (var paint = new SKPaint())
+            {
+                canvas.Scale(width / 100f, height / 100f);
+                Fill(SKColors.White, 0, 0, 100, 4);
+                Fill(SKColors.White, 0, 96, 100, 4);
+                Fill(SKColors.White, 0, 4, 4, 92);
+                Fill(SKColors.White, 96, 4, 4, 92);
+                Fill(SKColors.Red, 4, 4, 38, 38);
+                Fill(SKColors.Lime, 58, 4, 38, 38);
+                Fill(SKColors.Blue, 4, 58, 38, 38);
+                Fill(SKColors.Yellow, 58, 58, 38, 38);
+
+                void Fill(SKColor color, float x, float y, float w, float h)
+                {
+                    paint.Color = color;
+                    canvas.DrawRect(x, y, w, h, paint);
+                }
+            }
+            using var encoded = pixels.Encode(SKEncodedImageFormat.Png, 100);
+            using var source = new Bitmap(encoded.AsStream());
+            using var front = Render(source);
+            using var bare = Render(new ShelfComposedImage(source.Size, _ => { }));
+
+            var red = Inner(.14, .14);
+            var green = Inner(.86, .14);
+            var blue = Inner(.14, .86);
+            var yellow = Inner(.86, .86);
+            Assert.True(red.Red > 200 && red.Green < 70 && red.Blue < 70);
+            Assert.True(green.Green > 200 && green.Red < 70 && green.Blue < 70);
+            Assert.True(blue.Blue > 200 && blue.Red < 70 && blue.Green < 70);
+            Assert.True(yellow.Red > 200 && yellow.Green > 200 && yellow.Blue < 70);
+
+            foreach (var edge in new[] { (.5, .02), (.98, .5), (.5, .98), (.02, .5) })
+            {
+                var ink = Inner(edge.Item1, edge.Item2);
+                Assert.True(ink.Red > 200 && ink.Green > 200 && ink.Blue > 200);
+            }
+            Assert.Equal(At(bare, .5, .5), At(front, .5, .5)); // The transparent centre shows the shell.
+            Assert.Equal(At(bare, margin * assembly / 2, .5), At(front, margin * assembly / 2, .5));
+            Assert.NotEqual(At(bare, .5, margin * assembly / 2), Inner(.5, .02));
+
+            SKColor Inner(double x, double y)
+            {
+                var inset = margin * assembly;
+                return At(front, inset + x * (1 - 2 * inset), inset + y * (1 - 2 * inset));
+            }
+
+            static SKColor At(SKBitmap bitmap, double x, double y) =>
+                bitmap.GetPixel((int)(bitmap.Width * x), (int)(bitmap.Height * y));
+
+            SKBitmap Render(IImage artwork)
+            {
+                const int targetHeight = 400;
+                var targetWidth = (int)Math.Round(targetHeight * aspect);
+                using var output = new RenderTargetBitmap(new PixelSize(targetWidth, targetHeight));
+                using (var context = output.CreateDrawingContext())
+                    ShelfDrawing.DrawFace(context, new(ShelfFace.Front, Matrix.CreateScale(targetWidth, targetHeight), 0, 1),
+                        model, Colors.Brown, artwork, ShelfDrawing.Text("", 10, 100, 100), aspect, assembly,
+                        frontKind: ShelfFrontKind.Original);
                 using var png = new MemoryStream();
                 output.Save(png, new PngBitmapEncoderOptions());
                 png.Position = 0;

@@ -590,7 +590,8 @@ public sealed class ShelfBoxView : Control
                 ShelfFace.Back => _backCover,
                 _ => null
             };
-            ShelfDrawing.DrawFace(dc, face, _package, _color, artwork, _title, _package.Size.X / _package.Size.Y);
+            ShelfDrawing.DrawFace(dc, face, _package, _color, artwork, _title, _package.Size.X / _package.Size.Y,
+                frontKind: face.Side == ShelfFace.Front ? FrontKind : null);
         }
     }
 
@@ -647,7 +648,7 @@ public sealed class ShelfBoxView : Control
             DrawSpine(dc, new(ShelfFace.Left, spine, 0, .74f), title, box.FrontAspect, progress);
         if (box.Front is { } projection)
             ShelfDrawing.DrawFace(dc, new(ShelfFace.Front, projection, 0, .95f), _package, _color,
-                front, title, box.FrontAspect, progress);
+                front, title, box.FrontAspect, progress, frontKind: FrontKind);
     }
 
     private void DrawSpine(DrawingContext dc, ShelfGeometry.Face face, FormattedText frontTitle, double frontAspect, double progress)

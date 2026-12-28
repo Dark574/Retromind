@@ -13,6 +13,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Changed
 - The Linux AppImage takes less space while retaining the original image quality of its built-in themes.
+- Original front covers fill the inner frame in the 3D shelf, magnifier and packaging preview while keeping the entire image visible.
 
 ### Fixed
 - The shelf magnifier opens smoothly from the selected cover, with the background dimming in step with it.
