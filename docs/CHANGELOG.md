@@ -11,25 +11,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ## [0.2.6-alpha] - unreleased
 
-### Changed
-- The Linux AppImage takes less space while retaining the original image quality of its built-in themes.
-- Original front covers fill the inner frame in the 3D shelf, magnifier and packaging preview while keeping the entire image visible.
-
-### Fixed
-- The shelf magnifier opens smoothly from the selected cover, with the background dimming in step with it.
-- Read fitted titles and local game logos on generated spines. Original spine artwork fills the surrounding strips with colors sampled from its edges.
-- Open the magnifier from the 3D shelf in the view you see there, and switch between the 3D cover and the rotatable box using two dedicated controls.
-- See the effective packaging defaults in game-system settings, including the shell color, and open the format list even when the editor needs a scrollbar.
-- Desktop covers now slide onto the 3D shelf as its boards appear, and glide back into the cover grid. Boxes stay upright on each board as you point at them, select them, or zoom.
-- Covers in the 3D shelf and magnifier use color-matched inserts when the artwork and case have different proportions.
-- Retromind keeps an older GOG installer when GOG offers it again, including after an account switch or a failed later check. Restricted download offers no longer appear as confirmed updates.
-- Retrying GOG DLC archiving waits for Retromind’s own background receipt check, avoiding a spurious “archive busy” error.
-- Replace manual itch.io packages, including HTML5 games, with a compatible local file when the archive is offline. Reinstall an unlinked manual game from its existing library entry and choose the runner for a Windows package after its start file is known.
-- Find archived itch.io browser games under the HTML5 platform filter. Keep pending archive packages out of the list of unrecorded files.
-- Keep linked local installers in their archive groups without listing them as independent games in the installer editor. Restore only compatible assignments and get the exact missing BIN filename for an incomplete ZIP installer set.
-- Store managed itch.io packages directly under the provider folder. A separate tool previews and moves older packages with a rollback journal.
-
 ### Added
+
 - The desktop help explains the 3D shelf, magnifier, packaging and shelf textures.
 - Select 3D covers, spines and back covers from supported scrapers, and pick individual images before importing. IGDB now supplies game logos to the existing logo import option.
 - Retromind picks up unassigned packaging images whose filenames match a single item. The library check lists ambiguous matches and mismatched image folders so you can resolve them in the media editor.
@@ -112,6 +95,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Changed
 
+- The Linux AppImage takes less space while retaining the original image quality of its built-in themes.
+- Original front covers fill the inner frame in the 3D shelf, magnifier and packaging preview while keeping the entire image visible.
 - Improve the game archive column layout, keep download manager actions accessible in narrow windows, and move the parental lock control out of the library tree.
 - Keep the game archive more responsive when opening large collections, searching, filtering and refreshing archive entries, with stable product and installer selections.
 - Create, list and validate metadata backups much faster for large GOG installer archives, including automatic startup backups and recovery previews.
@@ -152,6 +137,19 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 
 ### Fixed
+
+- The shelf magnifier opens smoothly from the selected cover, with the background dimming in step with it.
+- Read fitted titles and local game logos on generated spines. Original spine artwork fills the surrounding strips with colors sampled from its edges.
+- Open the magnifier from the 3D shelf in the view you see there, and switch between the 3D cover and the rotatable box using two dedicated controls.
+- See the effective packaging defaults in game-system settings, including the shell color, and open the format list even when the editor needs a scrollbar.
+- Desktop covers now slide onto the 3D shelf as its boards appear, and glide back into the cover grid. Boxes stay upright on each board as you point at them, select them, or zoom.
+- Covers in the 3D shelf and magnifier use color-matched inserts when the artwork and case have different proportions.
+- Retromind keeps an older GOG installer when GOG offers it again, including after an account switch or a failed later check. Restricted download offers no longer appear as confirmed updates.
+- Retrying GOG DLC archiving waits for Retromind’s own background receipt check, avoiding a spurious “archive busy” error.
+- Replace manual itch.io packages, including HTML5 games, with a compatible local file when the archive is offline. Reinstall an unlinked manual game from its existing library entry and choose the runner for a Windows package after its start file is known.
+- Find archived itch.io browser games under the HTML5 platform filter. Keep pending archive packages out of the list of unrecorded files.
+- Keep linked local installers in their archive groups without listing them as independent games in the installer editor. Restore only compatible assignments and get the exact missing BIN filename for an incomplete ZIP installer set.
+- Store managed itch.io packages directly under the provider folder. A separate tool previews and moves older packages with a rollback journal.
 - See matching installed and available version labels in GOG update checks for older installations, with an explanation of what the stored signature can verify.
 - Explain why a GOG installation revision cannot be verified, including older installer signatures, unknown languages and missing provider checksums. Recover a missing installer language from an exact, previously verified archive fingerprint when available.
 - Recognize duplicate identical GOG installer entries, report specific download restrictions and allow explicitly confirmed, locally checked archiving when provider checksums are unavailable.
