@@ -54,8 +54,8 @@ internal sealed partial class GogArchiveManifestStore
             GogArchivePackageReceipt[] Replacements(GogArchivePackageReceipt old) => complete[old.Assignment.ProductId]
                 .Where(replacement => replacement is { HasRemoval: false, Pending: null } &&
                     replacement.IsReplacementFor(old) && !ByteEvidence(replacement).SequenceEqual(ByteEvidence(old)) &&
-                    (ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) is > 0 ||
-                     ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) == null && Current(replacement) && !Current(old)) &&
+                    (GogArchivePublicationVersionComparer.Compare(replacement.VersionLabel, old.VersionLabel) is > 0 ||
+                     GogArchivePublicationVersionComparer.Compare(replacement.VersionLabel, old.VersionLabel) == null && Current(replacement) && !Current(old)) &&
                     !Contradicted(old, replacement)).Take(2).ToArray();
 
             if (Replacements(baseReceipt).Length != 1) return [];
@@ -100,7 +100,7 @@ internal sealed partial class GogArchiveManifestStore
                 if (!plan.CanPlan || plan.Operation != null || queue.GetRemovalUse(plan) != ArchiveUse.None)
                     return Block(GogFamilyRemovalProtection.Blocked, replacement, plan);
                 return new(child, installer, replacement, GogFamilyRemovalProtection.None, plan,
-                    ComparePublicationVersions(replacement.VersionLabel, old.VersionLabel) == null, account);
+                    GogArchivePublicationVersionComparer.Compare(replacement.VersionLabel, old.VersionLabel) == null, account);
             }
         }, ct);
 
@@ -160,7 +160,7 @@ internal sealed partial class GogArchiveManifestStore
                 current.SourceDirectory != replacement.SourceDirectory || current.SourceIdentity != replacement.SourceIdentity ||
                 !current.Files.SequenceEqual(replacement.Files) || current.HasRemoval || current.Pending != null)
                 return false;
-            var order = ComparePublicationVersions(current.VersionLabel, previous.VersionLabel);
+            var order = GogArchivePublicationVersionComparer.Compare(current.VersionLabel, previous.VersionLabel);
             if (ByteEvidence(current).SequenceEqual(ByteEvidence(previous)) ||
                 selection.Bulk && (order is not > 0 || !replacement.Replaces.Contains(GogArchivePredecessor.From(previous))) ||
                 order is <= 0 ||

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
 using Retromind.Models;
 using Retromind.Resources;
@@ -14,10 +13,6 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogArchiveCleanupTests
 {
-    private static readonly Func<string?, string?, int?> CompareVersions = typeof(GogArchiveManifestStore)
-        .GetMethod("ComparePublicationVersions", BindingFlags.NonPublic | BindingFlags.Static)!
-        .CreateDelegate<Func<string?, string?, int?>>();
-
     [Theory]
     [InlineData("Windows 1.7.2.2442 Release", "Windows 1.7.2.2533 Release", 1)]
     [InlineData("dno_1.0.223_r", "dno_1.0.225_r", 1)]
@@ -79,16 +74,8 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("", "", null)]
     [InlineData(" ", " ", null)]
     [InlineData("n/a", "n/a", null)]
-    public void F28G2_VersionOrderRequiresCompatibleSchemas(string? earlier, string? later, int? expected)
-    {
-        Assert.Equal(expected, CompareVersions(later, earlier));
-        Assert.Equal(-expected, CompareVersions(earlier, later));
-        if (expected != null)
-        {
-            Assert.Equal(0, CompareVersions(earlier, earlier));
-            Assert.Equal(0, CompareVersions(later, later));
-        }
-    }
+    public void F28G2_VersionOrderRequiresCompatibleSchemas(string? earlier, string? later, int? expected) =>
+        AssertPublicationOrderAcrossCultures(earlier, later, expected);
 
     [Theory]
     [InlineData("1.9", "1.10", "1.11")]
@@ -99,22 +86,47 @@ public sealed partial class GogArchiveCleanupTests
     [InlineData("2.7.0x GOG v1", "2.7.0x GOG v2", "2.7.0x GOG v3")]
     public void F28G2_OrderedSeriesIsConsistentAcrossCultures(string first, string second, string third)
     {
+        AssertPublicationOrderAcrossCultures(first, second, 1);
+        AssertPublicationOrderAcrossCultures(second, third, 1);
+        AssertPublicationOrderAcrossCultures(first, third, 1);
+        var oversized = new string('9', 4096);
+        Assert.Null(GogArchivePublicationVersionComparer.Compare(oversized, oversized));
+    }
+
+    [Fact]
+    public void F28G2_PublicationVersionLengthLimitAppliesToEitherArgument()
+    {
+        // Leading zeroes keep the numeric value in range on both sides of the limit.
+        var atLimit = "1." + "9".PadLeft(510, '0');
+        var overLimit = "1." + "9".PadLeft(511, '0');
+        AssertPublicationOrderAcrossCultures(atLimit, "1.9", 0);
+        AssertPublicationOrderAcrossCultures(atLimit, "1.10", 1);
+        AssertPublicationOrderAcrossCultures(overLimit, "1.10", null);
+        AssertPublicationOrderAcrossCultures(overLimit, overLimit, null);
+    }
+
+    [Fact]
+    public void F28G2_PublicationVersionPreservesOrdinalLetterDifference() =>
+        AssertPublicationOrderAcrossCultures("1.0a", "1.0z", 25);
+
+    private static void AssertPublicationOrderAcrossCultures(string? earlier, string? later, int? expected)
+    {
         var prior = CultureInfo.CurrentCulture;
         try
         {
             foreach (var culture in new[] { "de-DE", "en-US", "tr-TR" })
             {
                 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
-                Assert.Equal(1, CompareVersions(second, first));
-                Assert.Equal(1, CompareVersions(third, second));
-                Assert.Equal(1, CompareVersions(third, first));
-                Assert.Equal(-1, CompareVersions(first, third));
-                Assert.Equal(0, CompareVersions(second, second));
+                Assert.Equal(expected, GogArchivePublicationVersionComparer.Compare(later, earlier));
+                Assert.Equal(-expected, GogArchivePublicationVersionComparer.Compare(earlier, later));
+                if (expected != null)
+                {
+                    Assert.Equal(0, GogArchivePublicationVersionComparer.Compare(earlier, earlier));
+                    Assert.Equal(0, GogArchivePublicationVersionComparer.Compare(later, later));
+                }
             }
         }
         finally { CultureInfo.CurrentCulture = prior; }
-        var oversized = new string('9', 4096);
-        Assert.Null(CompareVersions(oversized, oversized));
     }
 
     [Theory]

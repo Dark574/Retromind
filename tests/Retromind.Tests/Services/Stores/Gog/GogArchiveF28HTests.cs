@@ -155,6 +155,39 @@ public sealed partial class GogArchiveCleanupTests
         Assert.True(File.Exists(f.PartPath(old)));
     }
 
+    [Theory]
+    [InlineData("2.0.0", false)]
+    [InlineData("1.9", false)]
+    [InlineData("new label", true)]
+    public async Task F28H_IndividualDlcRemovalDistinguishesUnknownOrderFromEqualityAndRollback(string offeredVersion, bool selectable)
+    {
+        using var f = new Fixture(enableCleanup: false, recordChecks: true);
+        var old = await f.Publish("11", "1.0", "base old", installerFileName: "base-old.exe");
+        await f.Publish("11", "2.0", "base new", installerFileName: "base-new.exe");
+        var dlc = await f.Publish("22", "2.0", "dlc old", parent: "11", installerFileName: "dlc-old.exe");
+        var replacement = await f.Publish("22", offeredVersion, "dlc new", parent: "11", installerFileName: "dlc-new.exe");
+        await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
+        var preview = await f.Store.InventoryAsync(f.Settings, default);
+        var index = new GogArchiveManifestStore.RemovalIndex(preview);
+        var main = await index.PrepareAsync(f.Settings, "11", old.GenerationId, q.Manager.GetManualArchiveUse);
+        var account = new string('A', 64);
+        var now = DateTimeOffset.UtcNow;
+        f.Checks.RecordOffers(GogArchiveTarget.Capture(f.Settings), preview.Overview.CheckBinding!, account,
+            [new("22", replacement.Platform, replacement.Language, replacement.GroupId, replacement.VersionLabel,
+                replacement.PackageRevision, "basis", [replacement.GenerationId], replacement.GenerationId, GogArchiveUpdateStatus.Current, now, now)]);
+
+        var choices = await index.PrepareFamilyAsync(f.Store, f.Settings, preview, main, q.Manager, default, account);
+        var choice = Assert.Single(choices, item => item.Installer.Receipt?.GenerationId == dlc.GenerationId);
+        Assert.Equal(selectable, choice.CanSelect);
+        Assert.False(choice.CanSelectAll);
+        Assert.Equal(selectable, choice.UnclearOrder);
+        var result = await index.RemoveFamilyAsync(f.Store, f.Settings, preview, main, [new(choice)], q.Manager, () => true, default);
+        Assert.Equal(selectable ? (ArchiveRemovalBlock.None, 2) : (ArchiveRemovalBlock.StaleMetadata, 0), result);
+        Assert.Equal(!selectable, File.Exists(f.PartPath(old)));
+        Assert.Equal(!selectable, File.Exists(f.PartPath(dlc)));
+        Assert.True(File.Exists(f.PartPath(replacement)));
+    }
+
     [Fact]
     public async Task F28H_FamilyRemovalOffersOlderChildrenAndPreservesCurrentAndUnchangedDlc()
     {

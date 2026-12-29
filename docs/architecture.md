@@ -1832,11 +1832,14 @@ using their own current handles, package receipts and approval documents.
   A missing GOG installer part may be repaired under a durable pending publication of the
   same generation while retaining the other verified files. A successful provider rollback
   can protect a predecessor from automatic GOG or itch.io retirement after a failed follow-up.
-  GOG publication compares bounded version labels only within compatible number and suffix
-  schemas. Explicit provider revisions and release-candidate numbers remain separate from
+  `GogArchivePublicationVersionComparer.Compare(current, previous)` compares two GOG publication
+  labels of up to 512 characters within compatible number and suffix schemas. A positive result
+  means newer, a negative result older, zero equal and `null` indeterminate. Explicit provider
+  revisions and release-candidate numbers remain separate from
   the version core. Ambiguous component or date formats and changed release
-  qualifiers cannot establish a replacement. A stored predecessor relationship and all
-  existing provider, consent, ownership and integrity checks still govern automatic removal.
+  qualifiers cannot establish a replacement. `GogArchiveManifestStore` uses this order for
+  publication, cleanup previews and manual family removal. It checks the stored predecessor,
+  content, provider evidence, consent, ownership and integrity before automatic removal.
   An unchanged itch.io manifest and removal journal reuse their reference index during a
   cleanup sweep. Actual removals retain the current lease and evidence checks.
 

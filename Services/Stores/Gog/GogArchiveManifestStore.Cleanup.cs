@@ -170,7 +170,7 @@ internal sealed partial class GogArchiveManifestStore
         if (others is not [var other]) return GogArchiveCleanupReason.UnlinkedReplacement;
         // A compacted/linked predecessor is not a potential replacement.
         if (receipt.Replaces.Contains(GogArchivePredecessor.From(other))) return GogArchiveCleanupReason.NoReplacement;
-        return ComparePublicationVersions(other.VersionLabel, receipt.VersionLabel) switch
+        return GogArchivePublicationVersionComparer.Compare(other.VersionLabel, receipt.VersionLabel) switch
         {
             > 0 => GogArchiveCleanupReason.UnlinkedReplacement,
             < 0 => GogArchiveCleanupReason.NoReplacement,
