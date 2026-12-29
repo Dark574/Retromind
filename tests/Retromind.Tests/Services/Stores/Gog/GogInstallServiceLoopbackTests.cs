@@ -142,7 +142,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     }
 
     private static async Task PauseAfterWritingAsync(HttpClient client, GogInstallerPackage package,
-        TemporaryDirectory temp, string prefix, long start, long? total)
+        TemporaryDirectory temp, string prefix, long start, long? total, Guid? queueJobId = null)
     {
         using var pause = new CancellationTokenSource();
         var progress = new List<GogInstallerDownloadProgress>();
@@ -153,7 +153,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
                 pause.Cancel();
         });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateService(client)
-            .DownloadInstallerPackageAsync(package, temp.RootPath, sink, pause.Token));
+            .DownloadInstallerPackageAsync(package, temp.RootPath, sink, null, null, pause.Token, queueJobId: queueJobId));
         Assert.True(pause.IsCancellationRequested);
         AssertTransferProgress(progress, start, prefix.Length, total);
         var part = temp.GetPath("setup.sh.part");
@@ -165,7 +165,7 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
         Assert.Equal(prefix.Length, saved.GetProperty("PartLength").GetInt64());
         Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(prefix))),
             saved.GetProperty("PartSha256").GetString());
-        Assert.Null(GogStagingEvidence.ReadId(temp.RootPath, package));
+        Assert.Null(GogStagingEvidence.ReadId(temp.RootPath, package, queueJobId: queueJobId));
     }
 
     private static void AssertTransferProgress(List<GogInstallerDownloadProgress> progress, long start, long end, long? total)

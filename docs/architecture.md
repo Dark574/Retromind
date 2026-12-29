@@ -2430,8 +2430,14 @@ prefix. It publishes neither a new item nor Store installation evidence.
   A full response starts at zero. A rejected range can use the single retry without range headers.
   The service owns resets, cancellation checkpoints, byte limits and publication. Logical progress
   includes reused bytes while network progress counts newly written bytes in this package transfer.
-  Only a verified set of all parts can complete the staging receipt. An interrupted transfer with
-  changed evidence stays protected when the queue restarts in a separate directory.
+  When a reset removes a recorded transfer, the service saves that change before the next request.
+  The previous target and local content receipt remain in place, but the reset cannot reinstate
+  their staging authorization. On retry, an older checkpoint naming only a missing pair of
+  `.part` and `.part.identity` files for the same installer can be discarded in memory after
+  checking the directory, job and package. All remaining file observations must still match.
+  This exception applies only to download preparation. Cleanup and shared use require complete
+  staging evidence. Installation uses the prepared source and its verified payload.
+  An interrupted transfer with changed files stays protected when the queue restarts in a separate directory.
   Each installer-file response is limited while streaming to its checksum,
   HTTP, or product-catalog total when available and always to an absolute 64 GiB ceiling; a response that
   understates its length is stopped after the first excess byte and its partial file is removed. Checksum XML is

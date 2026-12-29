@@ -906,9 +906,18 @@ public sealed partial class GogInstallService
         var stored = GogStagingEvidence.Read(directory);
         if (directory.ObserveFile(GogStagingEvidence.Name) != stored?.Stamp ||
             stored is { } previous && (previous.Evidence.QueueJobId != queueJobId ||
-                !previous.Evidence.MatchesPackage(package) || !previous.Evidence.MatchesParts(directory)))
+                !previous.Evidence.MatchesPackage(package)))
             throw GogStagingEvidence.Protected();
         var evidence = stored?.Evidence ?? GogStagingEvidence.Begin(directory, GogInstallerArchive.GetRevision(package), queueJobId);
+        // Older resets could remove both transfer files before recording their removal.
+        // Discard only that absent pair for this download, never authorize the previous payload.
+        if (evidence.Transfers is { Count: 2 } pending && fileNames.Any(name =>
+                pending.ContainsKey(name + ".part") && pending.ContainsKey(name + ".part.identity") &&
+                directory.ReadEntry(name + ".part", out _) == null &&
+                directory.ReadEntry(name + ".part.identity", out _) == null))
+            evidence = evidence with { Transfers = null, PayloadRevision = null };
+        if (!evidence.MatchesParts(directory))
+            throw GogStagingEvidence.Protected();
         evidence = evidence with { Transfers = evidence.Transfers ?? new(StringComparer.Ordinal),
             ArchiveReservation = newReservation ?? evidence.ArchiveReservation };
         if (directory.ObserveFile(GogInstallerPayload.ArchiveRetryName) != evidence.ArchiveReservation)
@@ -957,7 +966,7 @@ public sealed partial class GogInstallService
                 rateLimiter,
                 cachedPackageDirectories.Select(directory => Path.Combine(directory, safeName)),
                 requireCachedPayload,
-                ct, path, directory, evidence, SaveProof, safeName == executable).ConfigureAwait(false);
+                ct, path, directory, evidence, SaveTransferProof, safeName == executable).ConfigureAwait(false);
             if (downloaded is { } stamp && (!evidence.Parts.TryGetValue(safeName, out var existing) || existing != stamp))
             {
                 evidence.Parts[safeName] = stamp;
@@ -990,6 +999,14 @@ public sealed partial class GogInstallService
             result = result with { StagingEvidenceId = evidence.Id };
         }
         return result;
+
+        void SaveTransferProof()
+        {
+            // Removing the last transfer must not make an older installer ready again.
+            if (evidence.Transfers is { Count: 0 })
+                evidence = evidence with { PayloadRevision = null };
+            SaveProof();
+        }
 
         void SaveProof() => proofStamp = evidence.Save(path, directory, proofStamp, ArchivePublicationCheckpoint);
     }
@@ -1414,8 +1431,11 @@ public sealed partial class GogInstallService
 
         void ResetResume()
         {
+            var recorded = transfers.ContainsKey(partName) || transfers.ContainsKey(identityName);
             RemoveTransferEntry(partName, partStamp);
             RemoveTransferEntry(identityName, identityStamp);
+            if (recorded)
+                saveProof();
             part = null;
             partStamp = null;
             identityStamp = null;
