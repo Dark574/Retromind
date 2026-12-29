@@ -362,6 +362,24 @@ public sealed partial class GogArchiveCleanupTests
     }
 
     [Fact]
+    public async Task RenewedConsentAfterPreviewDoesNotAuthorizeAnEarlierReplacement()
+    {
+        using var fixture = new Fixture();
+        var (old, next) = await PublishPair(fixture);
+        var preview = await fixture.Store.PreviewReviewedCleanupAsync(fixture.Settings, default);
+        Assert.True(Find(preview, old).IsCandidate);
+        var payloads = fixture.PayloadSnapshot();
+        var renewed = GogArchiveVolume.Validate(fixture.Settings).AllowFutureCleanup(fixture.Settings);
+        Assert.NotEqual(preview.Consent, renewed.ConfirmedGogCleanupConsent);
+        Assert.NotNull(renewed.ConfirmedGogCleanupConsent);
+        Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(renewed, [], () => true));
+        Assert.Equal(payloads, fixture.PayloadSnapshot());
+        var current = await fixture.Store.PreviewCleanupAsync(renewed);
+        Assert.Equal(GogArchiveCleanupReason.NoCurrentConsent, Find(current, old).Reason);
+        Assert.Equal(next.GenerationId, Find(current, old).Replacement?.GenerationId);
+    }
+
+    [Fact]
     public async Task ReplacementDamageCurrentConsentAndCooperativeUsePreventFurtherDeletion()
     {
         using var fixture = new Fixture();
@@ -431,6 +449,8 @@ public sealed partial class GogArchiveCleanupTests
         var next = await fixture.Publish("11", "2", "two", [old]);
         var proof = Completion(fixture.Settings, next, old);
         var originalId = GogArchiveVolume.Validate(fixture.Settings).MountId;
+        Assert.True(Find(await fixture.Store.PreviewCleanupAsync(fixture.Settings), old).IsCandidate);
+        var payloads = fixture.PayloadSnapshot();
         using var held = new LinuxFileSystemHelper.DirectoryHandle(fixture.Archive,
             LinuxFileSystemHelper.ReadEntryIdentity(fixture.Archive)!.Value);
         fixture.Unmount(lazy: true);
@@ -451,6 +471,7 @@ public sealed partial class GogArchiveCleanupTests
         finally { GogArchiveManifestTests.MountCommand("umount", fixture.Archive); }
 
         fixture.Remount();
+        Assert.Equal(payloads, fixture.PayloadSnapshot());
         Assert.NotEqual(originalId, GogArchiveVolume.Validate(fixture.Settings).MountId);
         Assert.Equal(fixture.Settings, GogArchiveVolume.ConfirmWithRetention(fixture.Settings));
         Assert.Equal(GogArchiveCleanupRun.Finished, await fixture.Store.RunCleanupAsync(fixture.Settings, [proof], () => true));

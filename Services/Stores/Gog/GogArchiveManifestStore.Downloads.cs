@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.Downloads;
+using static Retromind.Services.Stores.Gog.GogArchiveCleanupRules;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -28,8 +29,7 @@ internal sealed partial class GogArchiveManifestStore
         $"({product}-{GogInstallerArchive.GetPlatformName(platform)}-{payloadRevision})";
 
     internal static bool IsManagedPublishedGeneration(GogArchivePackageReceipt receipt) =>
-        receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.Pending == null &&
-        receipt.SourceIdentity != null && GogArchiveStructure.IsPublishedGenerationPath(receipt);
+        GogArchiveStructure.IsManagedPublishedGeneration(receipt);
 
     private static bool OwnsGenerationDirectory(GogArchivePackageReceipt receipt) =>
         GogArchiveStructure.OwnsGenerationDirectory(receipt);
@@ -47,10 +47,6 @@ internal sealed partial class GogArchiveManifestStore
         volume.VerifyPath(volume.Root);
         return new(settings, volume, product, baseProduct, plan.RelativePath);
     }
-
-    private static IEnumerable<(string Sha256, long Size)> ByteEvidence(GogArchivePackageReceipt value) => value.Files
-        .Select(part => (Sha256: part.Sha256.ToUpperInvariant(), part.Size))
-        .OrderBy(part => part.Sha256, StringComparer.Ordinal).ThenBy(part => part.Size);
 
     // Inform the installation dialog using existing archive metadata. Installation still verifies the payload.
     internal Task<bool> HasQueuedInstallerAsync(DownloadSettings settings, string productId, string title,

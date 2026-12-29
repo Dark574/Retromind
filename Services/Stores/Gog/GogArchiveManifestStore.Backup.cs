@@ -363,7 +363,7 @@ internal sealed partial class GogArchiveManifestStore
     };
 
     private static bool SameBinding(GogArchiveAssignment left, GogArchiveAssignment right) =>
-        left.ProductId == right.ProductId && left.RelativePath == right.RelativePath && left.BaseProductId == right.BaseProductId;
+        GogArchiveStructure.SameBinding(left, right);
 
     private static byte[] ReadStableMetadata(LinuxFileSystemHelper.DirectoryHandle directory, string name, int maximum,
         LinuxFileSystemHelper.FileStamp expected)

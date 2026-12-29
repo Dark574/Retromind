@@ -269,6 +269,8 @@ public sealed partial class GogArchiveCleanupTests
         using var f = new Fixture();
         var old = await f.Publish("11", "1.0", "old");
         var next = await f.Publish("11", "2.0", "new", previous: [old]);
+        Assert.True(Find(await f.Store.PreviewCleanupAsync(f.Settings), old).IsCandidate);
+        var payloads = f.PayloadSnapshot();
         var component = Assert.IsType<GogPreparedInstallComponent>(
             GogArchiveManifestStore.CapturePreparedArchive(old, old.PackageRevision));
         var job = new DownloadJob(Guid.NewGuid(), "game", DownloadStore.Gog, DownloadKind.Update, old.PackageRevision,
@@ -283,6 +285,7 @@ public sealed partial class GogArchiveCleanupTests
         await using var q = new RemovalQueue(f.Root.RootPath, f.Settings);
         var store = new GogArchiveManifestStore(reserveCleanup: q.Manager.ReserveRemoval, archiveUse: q.Manager.GetArchiveUse);
         Assert.Equal(GogArchiveCleanupRun.Busy, await store.RunCleanupAsync(f.Settings, [], () => true));
+        Assert.Equal(payloads, f.PayloadSnapshot());
         Assert.All(PartPaths(f, old), path => Assert.True(File.Exists(path)));
         Assert.True(q.Manager.Change(job.Id, DownloadAction.Cancel));
         Assert.Equal(GogArchiveCleanupRun.Finished, await store.RunCleanupAsync(f.Settings, [], () => true));

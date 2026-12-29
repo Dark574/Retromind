@@ -472,7 +472,7 @@ internal sealed partial class GogArchiveManifestStore
         name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
     private static bool IsHex(string? value, int size) => GogArchiveStructure.IsHex(value, size);
     internal static bool ContainsDirectory(string root, string source) => GogArchiveStructure.ContainsDirectory(root, source);
-    private static string FromDirectory(string directory, string name) => directory == "." ? name : directory + "/" + name;
+    private static string FromDirectory(string directory, string name) => GogArchiveStructure.FromDirectory(directory, name);
     private sealed class AdoptionChangedException(GogArchiveAdoptionStatus status) : IOException
     {
         internal GogArchiveAdoptionStatus Status { get; } = status;

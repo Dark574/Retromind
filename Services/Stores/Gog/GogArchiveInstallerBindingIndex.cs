@@ -14,7 +14,7 @@ internal sealed class GogArchiveInstallerBindingIndex(IEnumerable<GogArchiveAssi
 
     internal bool Includes(GogArchiveAssignment assignment, string source, IEnumerable<string> names)
     {
-        if (!GogArchiveManifestStore.ContainsDirectory(assignment.RelativePath, source))
+        if (!GogArchiveStructure.ContainsDirectory(assignment.RelativePath, source))
             return false;
 
         var included = assignment.HasDirectoryScope;

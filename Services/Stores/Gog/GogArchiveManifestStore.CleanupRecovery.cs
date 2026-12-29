@@ -7,6 +7,7 @@ using System.Threading;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services.ArchiveRemoval;
+using static Retromind.Services.Stores.Gog.GogArchiveCleanupRules;
 
 namespace Retromind.Services.Stores.Gog;
 
@@ -57,7 +58,7 @@ internal sealed partial class GogArchiveManifestStore
             var inspected = Inspect(recorded, receipt.SourceDirectory,
                 step => (receipt.Files[step.Index].RelativePath, receipt.Files[step.Index].RecordedFileIdentity.HasMode
                     ? receipt.Files[step.Index].FileIdentity : null), receipt.SourceIdentity,
-                intermediate => save(receipt with { Cleanup = intermediate }), IsSuppressed(receipt, suppressions) ||
+                intermediate => save(receipt with { Cleanup = intermediate }), IsSuppressed(receipt, suppressions?.Entries) ||
                 rollbacks?.Contains(receipt.GenerationId) == true ||
                 !receipts.Any(r => r.GenerationId == recorded.Replacement && r.Replacement?.Operation == recorded.JobId &&
                     r.CleanupConsent == recorded.Consent));
@@ -181,19 +182,6 @@ internal sealed partial class GogArchiveManifestStore
             step.ReviewedStamp is { } reviewed && reviewed.Identity.MountId == source.Identity.MountId &&
             archive.Directory.ReadExtFileSystemBinding() != null &&
             GogArchiveRecordedFileStamp.SameLocalIdentity(historical, source.Identity);
-    }
-
-    private static HashSet<string> CleanupProtectedReplacements(IEnumerable<GogArchivePackageReceipt> receipts)
-    {
-        var protectedGenerations = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var receipt in receipts)
-        {
-            if (receipt.Cleanup is { HasRemoval: true } progress && !receipt.IsFullyRemoved)
-                protectedGenerations.Add(progress.Replacement);
-            if (receipt.RemovalHistory is { Replacement: { } replacement } && !receipt.IsFullyRemoved)
-                protectedGenerations.Add(replacement);
-        }
-        return protectedGenerations;
     }
 
     private static IReadOnlyDictionary<string, GogCleanupPartPresence> ObserveCleanupParts(Archive archive, string path,

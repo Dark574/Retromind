@@ -10,6 +10,7 @@ using Retromind.Models;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Services.Downloads;
 using static Retromind.Helpers.LinuxFileSystemHelper;
+using static Retromind.Services.Stores.Gog.GogArchiveCleanupRules;
 
 namespace Retromind.Services.Stores.Gog;
 

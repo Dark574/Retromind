@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 
 namespace Retromind.Services.Stores.Gog;
@@ -53,4 +54,16 @@ internal static class GogArchiveStructure
 
     internal static bool OwnsGenerationDirectory(GogArchivePackageReceipt receipt) =>
         receipt.Layout == GogArchivePublicationLayout.SeparateDirectory && IsPublishedGenerationPath(receipt);
+
+    internal static string FromDirectory(string directory, string name) => directory == "." ? name : directory + "/" + name;
+
+    internal static bool IsInstallerEntry(string name) =>
+        Path.GetExtension(name)?.ToLowerInvariant() is ".exe" or ".sh" or ".run";
+
+    internal static bool SameBinding(GogArchiveAssignment left, GogArchiveAssignment right) =>
+        left.ProductId == right.ProductId && left.RelativePath == right.RelativePath && left.BaseProductId == right.BaseProductId;
+
+    internal static bool IsManagedPublishedGeneration(GogArchivePackageReceipt receipt) =>
+        receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.Pending == null &&
+        receipt.SourceIdentity != null && IsPublishedGenerationPath(receipt);
 }
