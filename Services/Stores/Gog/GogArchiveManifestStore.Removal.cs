@@ -84,7 +84,7 @@ internal sealed partial class GogArchiveManifestStore
                     var changes = RelatedReceipts(assignment, receipt, binding).ToArray();
                     var next = ReleaseBinding(latest.Document!, plan);
                     if (Validate(null, next) != GogArchiveManifestStatus.Ready ||
-                        changes.Any(r => !ValidateReceipt(r, archive.Id, folder, r.FileName) ||
+                        changes.Any(r => !GogArchiveReceiptValidator.Validate(r, archive.Id, folder, r.FileName) ||
                             JsonSerializer.SerializeToUtf8Bytes(r, JsonOptions).Length > MaxReceiptBytes)) return;
                     if (changes.Any(r => _busy.Contains(r.GenerationId) || r.Pending != null))
                     {

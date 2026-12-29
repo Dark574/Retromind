@@ -1689,7 +1689,13 @@ using their own current handles, package receipts and approval documents.
   An independently queued download can reuse the exact package already published by the game update,
   even after the original pinned predecessor has been retired.
   A [V6 managed receipt](#archive-and-queue-formats) records origin, directory layout, package, payload
-  and generation identities, and when and how the files were verified. Provider evidence records GOG
+  and generation identities, and when and how the files were verified.
+  [GogArchiveReceiptValidator](../Services/Stores/Gog/GogArchiveReceiptValidator.cs) checks the recorded
+  evidence, publication layout and removal state against the expected archive ID, assignment path and
+  receipt filename. It shares assignment and path rules with the store through `GogArchiveStructure`.
+  The manifest store reads and decodes JSON, classifies errors, verifies the live archive under the
+  appropriate lease and controls publication, cleanup authorization and recovery. A structurally valid
+  receipt alone grants no permission to remove files. Provider evidence records GOG
   checksums alongside local file sizes, SHA-256 digests and filesystem observations. Locally checked
   downloads and historical V1 payloads use restricted evidence. An omitted or null mode means unknown.
   A recorded numeric zero means mode `0000`. Unknown modes remain unknown on restore and require

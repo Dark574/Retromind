@@ -164,29 +164,7 @@ internal sealed partial class GogArchiveManifestStore
         return GogArchiveManifestStatus.Ready;
     }
 
-    private static bool IsAssignment(GogArchiveAssignment? entry) =>
-        entry != null && GogInstallService.IsArchiveProductId(entry.ProductId) &&
-        (entry.ProductTitle == null || entry.ProductTitle.Length <= 512 && !string.IsNullOrWhiteSpace(entry.ProductTitle)) &&
-        (entry.BaseProductId == null || GogInstallService.IsArchiveProductId(entry.BaseProductId) &&
-                                        entry.BaseProductId != entry.ProductId) &&
-        IsRelativeDirectory(entry.RelativePath) && entry.BoundInstallers.All(reference =>
-            reference != null && IsRelativeDirectory(reference.Directory) &&
-            ContainsDirectory(entry.RelativePath, reference.Directory) && IsReceiptPart(reference.FileName));
-
-    internal static bool IsRelativeDirectory(string? path)
-    {
-        if (path == ".")
-            return true;
-        if (string.IsNullOrWhiteSpace(path) || path.Length > 4096 || path.Contains('\\') || path.Any(char.IsControl))
-            return false;
-        if (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':')
-            return false;
-        return path.Split('/').All(component => component.Length > 0 && component is not ("." or "..") &&
-            !IsReserved(component));
-    }
-
-    private static bool IsReserved(string component) =>
-        component.StartsWith(".retromind-", StringComparison.OrdinalIgnoreCase) ||
-        component.StartsWith(".incoming-", StringComparison.OrdinalIgnoreCase) &&
-        Guid.TryParseExact(component.AsSpan(".incoming-".Length), "N", out _);
+    private static bool IsAssignment(GogArchiveAssignment? entry) => GogArchiveStructure.IsAssignment(entry);
+    internal static bool IsRelativeDirectory(string? path) => GogArchiveStructure.IsRelativeDirectory(path);
+    private static bool IsReserved(string component) => GogArchiveStructure.IsReserved(component);
 }

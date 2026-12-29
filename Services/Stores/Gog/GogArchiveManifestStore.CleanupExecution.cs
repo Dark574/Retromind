@@ -191,20 +191,4 @@ internal sealed partial class GogArchiveManifestStore
             }
         }
     }
-
-    private static bool ValidCleanupWorkspace(GogArchiveCleanupProgress state, int count,
-        Func<int, string?> expectedName)
-    {
-        if (state.Workspace is not { } workspace) return true;
-        var progress = workspace.Progress;
-        return workspace.Source.IsDirectory && progress != null && progress.Operation != Guid.Empty &&
-            progress.Workspace.IsDirectory && Enum.IsDefined(progress.Phase) &&
-            !progress.Parts.IsDefaultOrEmpty && progress.Parts.Length <= count &&
-            progress.Parts.All(part => part != null && IsReceiptPart(part.Name) && part.Original.Identity.IsRegularFile &&
-                part.Original.Size > 0 && Enum.IsDefined(part.State) &&
-                (part.Captured == null || part.Captured.Value.Identity.IsRegularFile) &&
-                (part.State is RemovalStep.Pending or RemovalStep.Moving ? part.Captured == null : part.Captured != null) &&
-                Enumerable.Range(0, count).Any(i => expectedName(i) == null || expectedName(i) == part.Name)) &&
-            progress.Parts.DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Count() == progress.Parts.Length;
-    }
 }

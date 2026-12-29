@@ -29,18 +29,10 @@ internal sealed partial class GogArchiveManifestStore
 
     internal static bool IsManagedPublishedGeneration(GogArchivePackageReceipt receipt) =>
         receipt.Origin == GogArchiveReceiptOrigin.Downloaded && receipt.Pending == null &&
-        receipt.SourceIdentity != null && IsPublishedGenerationPath(receipt);
-
-    private static bool IsPublishedGenerationPath(GogArchivePackageReceipt receipt) => receipt.Layout switch
-    {
-        GogArchivePublicationLayout.Flat => receipt.SourceDirectory == receipt.Assignment.RelativePath,
-        GogArchivePublicationLayout.SeparateDirectory => receipt.SourceDirectory != receipt.Assignment.RelativePath &&
-            ContainsDirectory(receipt.Assignment.RelativePath, receipt.SourceDirectory),
-        _ => false
-    };
+        receipt.SourceIdentity != null && GogArchiveStructure.IsPublishedGenerationPath(receipt);
 
     private static bool OwnsGenerationDirectory(GogArchivePackageReceipt receipt) =>
-        receipt.Layout == GogArchivePublicationLayout.SeparateDirectory && IsPublishedGenerationPath(receipt);
+        GogArchiveStructure.OwnsGenerationDirectory(receipt);
 
     private static bool CanHaveRemovedGenerationDirectory(GogArchivePackageReceipt receipt) =>
         receipt.IsFullyRemoved && (IsManagedPublishedGeneration(receipt) && OwnsGenerationDirectory(receipt) ||
@@ -541,7 +533,7 @@ internal sealed partial class GogArchiveManifestStore
                     : prior! with { Files = [.. parts], SourceIdentity = repairSource.Identity,
                         Pending = new(temporary, staging.Identity, Repair: true) };
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(pending, JsonOptions);
-                if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(pending, archive.Id, assignment.RelativePath, pending.FileName))
+                if (bytes.Length > MaxReceiptBytes || !GogArchiveReceiptValidator.Validate(pending, archive.Id, assignment.RelativePath, pending.FileName))
                     throw new IOException("The installer publication receipt is invalid or exceeds the archive limit.");
                 var registered = Read(archive);
                 void VerifyPlan()
@@ -749,7 +741,7 @@ internal sealed partial class GogArchiveManifestStore
         void SaveReceipt(GogArchivePackageReceipt value, LinuxFileSystemHelper.FileStamp? expected)
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
-            if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(value, archive.Id, assignment.RelativePath, value.FileName))
+            if (bytes.Length > MaxReceiptBytes || !GogArchiveReceiptValidator.Validate(value, archive.Id, assignment.RelativePath, value.FileName))
                 throw new IOException("The GOG installer package receipt is invalid or exceeds the archive limit.");
             Write(archive, value.FileName, expected?.Identity, bytes, () => { }, () =>
             {

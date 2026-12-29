@@ -72,7 +72,7 @@ internal sealed partial class GogArchiveManifestStore
     {
         if (journal.Receipt is { } receipt)
             return journal.Binding == null && receipt.Assignment != null &&
-                ValidateReceipt(receipt, archiveId, receipt.Assignment.RelativePath, receipt.FileName) &&
+                GogArchiveReceiptValidator.Validate(receipt, archiveId, receipt.Assignment.RelativePath, receipt.FileName) &&
                 journal.Selection.Length == receipt.Files.Length &&
                 journal.Selection.Select(file => file?.Name).ToHashSet(StringComparer.Ordinal)
                     .SetEquals(receipt.Files.Select(part => part.RelativePath));

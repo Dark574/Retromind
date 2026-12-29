@@ -207,6 +207,5 @@ public sealed partial class GogInstallService
         return new GogArchiveFileMetadata(part.Id, name.Length == 0 ? null : name, checksum?.TotalSize, checksum?.Md5);
     }
 
-    internal static bool IsArchiveProductId(string? id) =>
-        id is { Length: > 0 and <= 24 } && id.All(char.IsAsciiDigit);
+    internal static bool IsArchiveProductId(string? id) => GogArchiveStructure.IsArchiveProductId(id);
 }

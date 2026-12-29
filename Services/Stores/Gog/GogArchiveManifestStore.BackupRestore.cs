@@ -23,7 +23,7 @@ internal sealed partial class GogArchiveManifestStore
                 RemovalHistory: null, ImportCleanupConsent: null }) return file.Bytes;
         var updated = WithoutCleanupAuthority(receipt) with { SourceIdentity = null };
         var restored = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
-        if (restored.Length > MaxReceiptBytes || !ValidateReceipt(updated, receipt.ArchiveId, binding.Directory, binding.Name))
+        if (restored.Length > MaxReceiptBytes || !GogArchiveReceiptValidator.Validate(updated, receipt.ArchiveId, binding.Directory, binding.Name))
             throw new InvalidDataException("The restored GOG package receipt is invalid or exceeds the archive limit.");
         return restored;
     }

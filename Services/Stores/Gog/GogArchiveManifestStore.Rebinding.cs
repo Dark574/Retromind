@@ -97,7 +97,7 @@ internal sealed partial class GogArchiveManifestStore
                             Files = receipt.Files.Select((part, index) => part with { FileIdentity = candidate.Files[index] }).ToImmutableArray()
                         };
                         var bytes = JsonSerializer.SerializeToUtf8Bytes(replacement, JsonOptions);
-                        if (bytes.Length <= MaxReceiptBytes && ValidateReceipt(replacement, archive.Id, receipt.Assignment.RelativePath, receipt.FileName))
+                        if (bytes.Length <= MaxReceiptBytes && GogArchiveReceiptValidator.Validate(replacement, archive.Id, receipt.Assignment.RelativePath, receipt.FileName))
                         {
                             Write(archive, receipt.FileName, candidate.ReceiptStamp.Identity, bytes, () => { }, () =>
                             {

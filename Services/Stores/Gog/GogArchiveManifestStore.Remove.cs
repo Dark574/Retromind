@@ -505,7 +505,7 @@ internal sealed partial class GogArchiveManifestStore
         using var folder = archive.OpenDirectory(updated.Assignment.RelativePath) ?? throw new CleanupStateException();
         var expected = folder.ObserveFile(updated.FileName) ?? throw new CleanupStateException();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions);
-        if (bytes.Length > MaxReceiptBytes || !ValidateReceipt(updated, archive.Id, updated.Assignment.RelativePath, updated.FileName))
+        if (bytes.Length > MaxReceiptBytes || !GogArchiveReceiptValidator.Validate(updated, archive.Id, updated.Assignment.RelativePath, updated.FileName))
             throw new CleanupStateException();
         Write(archive, updated.FileName, expected.Identity, bytes, () => { }, () =>
         {

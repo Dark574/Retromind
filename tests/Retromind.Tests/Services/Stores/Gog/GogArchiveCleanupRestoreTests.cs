@@ -143,10 +143,6 @@ public sealed partial class GogArchiveCleanupTests
         var old = await fixture.Publish("11", "1", "previous");
         var replacement = await fixture.Publish("11", "2", "replacement", [old]);
         var path = ReceiptPath(fixture, replacement);
-        var sibling = ReceiptPath(fixture, old);
-        var siblingBytes = File.ReadAllBytes(sibling);
-        var payloads = fixture.PayloadSnapshot();
-
         // Keep the published V6 body and change only its version field.
         var receipt = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
         Assert.Equal(6, receipt["schemaVersion"]!.GetValue<int>());
@@ -158,11 +154,65 @@ public sealed partial class GogArchiveCleanupTests
 
         var before = File.ReadAllBytes(path);
         AssertOnDiskVersion(before, versionJson);
+        await AssertProtected(fixture, old, path, unsupported ? GogArchiveReceiptProblem.UnsupportedVersion : GogArchiveReceiptProblem.Damaged);
+    }
+
+    [Theory]
+    [InlineData("foreign")]
+    [InlineData("conflict")]
+    [InlineData("foreign and conflict")]
+    [InlineData("unsupported and foreign")]
+    [InlineData("missing version and foreign")]
+    [InlineData("symlink")]
+    public async Task UnreadableReplacementProtectsBothPackages(string scenario)
+    {
+        using var fixture = new Fixture();
+        var old = await fixture.Publish("11", "1", "previous");
+        var replacement = await fixture.Publish("11", "2", "replacement", [old]);
+        var path = ReceiptPath(fixture, replacement);
+        var receipt = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+        if (scenario.Contains("foreign", StringComparison.Ordinal))
+            receipt["archiveId"] = "00112233445566778899aabbccddeeff";
+        if (scenario.Contains("conflict", StringComparison.Ordinal))
+            receipt["files"]![0]!["size"] = 0;
+        if (scenario == "unsupported and foreign")
+            receipt["schemaVersion"] = 5;
+        if (scenario == "missing version and foreign")
+            receipt.Remove("schemaVersion");
+        if (scenario == "symlink")
+        {
+            var target = Path.Combine(fixture.Root.RootPath, "outside.json");
+            File.Move(path, target);
+            File.CreateSymbolicLink(path, target);
+        }
+        else
+            File.WriteAllText(path, receipt.ToJsonString());
+
+        await AssertProtected(fixture, old, path, scenario switch
+        {
+            "foreign" or "foreign and conflict" => GogArchiveReceiptProblem.ForeignArchive,
+            "conflict" => GogArchiveReceiptProblem.Conflicting,
+            "unsupported and foreign" => GogArchiveReceiptProblem.UnsupportedVersion,
+            "missing version and foreign" => GogArchiveReceiptProblem.Damaged,
+            "symlink" => GogArchiveReceiptProblem.Unsafe,
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        });
+    }
+
+    private static async Task AssertProtected(Fixture fixture, GogArchivePackageReceipt old, string path,
+        GogArchiveReceiptProblem expected)
+    {
+        var before = File.ReadAllBytes(path);
+        var target = new FileInfo(path).LinkTarget;
+        var sibling = ReceiptPath(fixture, old);
+        var siblingBytes = File.ReadAllBytes(sibling);
+        var payloads = fixture.PayloadSnapshot();
+
         var overview = await fixture.Store.LoadOverviewAsync(fixture.Settings);
         Assert.Equal(old.GenerationId, Assert.Single(overview.Receipts).GenerationId);
         var issue = Assert.Single(overview.Issues);
         Assert.Equal(Path.GetRelativePath(fixture.Archive, path), issue.RelativePath);
-        Assert.Equal(unsupported ? GogArchiveReceiptProblem.UnsupportedVersion : GogArchiveReceiptProblem.Damaged, issue.Problem);
+        Assert.Equal(expected, issue.Problem);
         AssertUnchanged();
         Assert.DoesNotContain((await fixture.Store.PreviewCleanupAsync(fixture.Settings)).Rows, row => row.IsCandidate);
         Assert.Equal(GogArchiveCleanupRun.Protected, await fixture.Store.RunCleanupAsync(fixture.Settings, [], () => true));
@@ -170,6 +220,7 @@ public sealed partial class GogArchiveCleanupTests
 
         void AssertUnchanged()
         {
+            Assert.Equal(target, new FileInfo(path).LinkTarget);
             Assert.Equal(before, File.ReadAllBytes(path));
             Assert.Equal(siblingBytes, File.ReadAllBytes(sibling));
             Assert.Equal(new[] { path, sibling }.Order(StringComparer.Ordinal),
