@@ -1709,6 +1709,12 @@ using their own current handles, package receipts and approval documents.
   persist by product and installer path. A missing required or invalid suppression document blocks
   automatic cleanup. Backup captures these decisions, and restore merges the keys into the live set.
   Restored receipts retain their verification evidence and any removal history without reactivating cleanup.
+  [GogArchiveCleanupPreviewBuilder](../Services/Stores/Gog/GogArchiveCleanupPreviewBuilder.cs) derives
+  candidates, protection reasons and reclaimable bytes from one archive snapshot, the effective settings,
+  suppression decisions and observed rollbacks. A partial inventory refresh reuses local presence
+  observations and recomputes these decisions across the merged archive. The store supplies observations,
+  measures elapsed time and rechecks authorization under the lease. Automatic cleanup uses the receipts
+  reconciled during recovery and the rollback observations already collected for that run.
   Manual deletion of an assigned GOG installer uses a selection-specific local removal plan,
   including installers without a package receipt. The inventory shares a reference index across
   selections. The plan records the current file and parent identities, mount evidence, exact

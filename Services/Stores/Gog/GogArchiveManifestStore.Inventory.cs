@@ -53,14 +53,17 @@ internal sealed partial class GogArchiveManifestStore
                             Directories = before.Directories.Where(d => !Affected(d.Key)).Concat(current.Directories)
                                 .ToDictionary(d => d.Key, d => d.Value, StringComparer.Ordinal)
                         };
-                        var rows = previous.Rows.Where(r => !products.Contains(r.Previous.Assignment.ProductId))
-                            .Concat(fresh.Rows).ToDictionary(r => r.Previous.GenerationId);
+                        // Presence is local to the generation. Protection and the byte estimate depend on the whole archive.
+                        var presence = previous.Rows.Where(r => !products.Contains(r.Previous.Assignment.ProductId))
+                            .Concat(fresh.Rows).Where(r => r.Presence != null)
+                            .ToDictionary(r => r.Previous.GenerationId, r => r.Presence);
                         var combined = Build(merged);
                         var sets = merged.Manifest.Assignments.SelectMany(a =>
                             (products.Contains(a.ProductId) ? fresh : previous).InstallerPresence[a.ProductId]);
                         return combined with
                         {
-                            Rows = [.. combined.Rows.Select(r => rows.GetValueOrDefault(r.Previous.GenerationId, r))],
+                            Rows = [.. combined.Rows.Select(r => presence.TryGetValue(r.Previous.GenerationId, out var observedParts)
+                                ? r with { Presence = observedParts } : r)],
                             RemovedGenerations = previous.RemovedGenerations.Where(id => merged.Receipts.Any(r =>
                                 r.GenerationId == id && !products.Contains(r.Assignment.ProductId))).Concat(fresh.RemovedGenerations).ToHashSet(),
                             InstallerPresence = new(merged, sets)
