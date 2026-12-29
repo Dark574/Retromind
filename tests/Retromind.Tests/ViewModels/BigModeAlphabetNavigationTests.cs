@@ -103,7 +103,7 @@ public sealed class BigModeAlphabetNavigationTests(ITestOutputHelper output)
             Button(service, GameControllerButton.DpadRight, true);
             dispatcher.RunJobs(DispatcherPriority.Input);
             Assert.Equal(1, fixture.Vm.SelectedEntryIndex);
-            Assert.True(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.True(fixture.Preview.Scrolling);
             if (button == ControllerButton.LeftTrigger) Trigger(service, true);
             else Button(service, GameControllerButton.Rightstick, true);
             Button(service, GameControllerButton.A, true); // Queued before opening is processed.
@@ -111,7 +111,7 @@ public sealed class BigModeAlphabetNavigationTests(ITestOutputHelper output)
             Assert.True(fixture.Vm.IsAlphabetNavigationOpen);
             Assert.Equal("B", SelectedGroup(fixture));
             BigModeInputLifecycleTests.AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
             Button(service, GameControllerButton.DpadRight, true); // Duplicate held source is consumed.
             dispatcher.RunJobs(DispatcherPriority.Input);
             Assert.Equal("B", SelectedGroup(fixture));
@@ -233,20 +233,14 @@ public sealed class BigModeAlphabetNavigationTests(ITestOutputHelper output)
             fixture.Session.ActivateSelected();
             fixture.Vm.CanShowVideo = true;
             fixture.Set("_isViewReady", true);
-            fixture.Set("_previewPlayGeneration", 7);
-            fixture.Set("_currentPreviewVideoPath", path);
-            fixture.Set("_presentedPreviewVideoPath", pending ? null : path);
-            fixture.Set("_pendingPreviewVideoPath", pending ? path : null);
-            fixture.Set("_mainVideoIsPlayingA", !pending);
-            fixture.Set("_mainVideoHasFrameA", !pending);
-            fixture.Set("_activePreviewIndex", pending ? -1 : 0);
+            var generation = fixture.SeedPreview(path, pending).Generation;
             fixture.Vm.OpenAlphabetNavigation();
             SelectGroup(fixture, "Z");
             fixture.Vm.ConfirmAlphabetNavigation();
             fixture.Call("OnPreviewDebounceTimerTick", null, EventArgs.Empty);
-            Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
-            Assert.Equal(path, fixture.Get<string?>("_currentPreviewVideoPath"));
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.Equal(generation, fixture.Preview.Generation);
+            Assert.Equal(path, fixture.Preview.TargetPath);
+            Assert.False(fixture.Preview.Scrolling);
         });
 
     [Fact]
@@ -344,19 +338,14 @@ public sealed class BigModeAlphabetNavigationTests(ITestOutputHelper output)
             fixture.Session.ActivateSelected();
             fixture.Vm.CanShowVideo = true;
             fixture.Set("_isViewReady", true);
-            fixture.Set("_previewPausedForScroll", true);
-            fixture.Set("_suspendPreviewDuringScroll", true);
-            fixture.Set("_pausedPreviewIndex", 0);
-            fixture.Set("_pausedPreviewVideoPath", path);
-            fixture.Set("_currentPreviewVideoPath", path);
-            fixture.Set("_mainVideoIsPlayingA", true);
+            fixture.SeedPreview(path, paused: true);
             fixture.Vm.OpenAlphabetNavigation();
-            Assert.False(fixture.Get<bool>("_mainVideoIsPlayingA"));
+            Assert.False(fixture.Preview.IsPlaying(0));
             fixture.Vm.CloseAlphabetNavigation();
             try
             {
                 fixture.Call("OnPreviewDebounceTimerTick", null, EventArgs.Empty);
-                Assert.Equal(path, fixture.Get<string?>("_pendingPreviewVideoPath"));
+                Assert.Equal(path, fixture.Preview.Rendering?.Path);
             }
             finally { fixture.Call("StopVideo"); }
         });

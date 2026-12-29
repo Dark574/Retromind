@@ -36,9 +36,8 @@ public partial class BigModeViewModel
 
         // Invalidate UI work before transferring native ownership to the worker.
         _isViewReady = false;
-        Interlocked.Increment(ref _previewPlayGeneration);
+        _preview.Close();
         Interlocked.Increment(ref _overlayFadeGeneration);
-        ClearPendingPreviewStart();
         ExpectVideoStop(0);
         ExpectVideoStop(1);
         ExpectVideoStop(2);

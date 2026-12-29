@@ -184,16 +184,24 @@ public sealed class BigModeVlcOwnershipTests
             var owned = MediaReference.Create(new IntPtr(1));
             fixture.Set("_isViewReady", true);
             fixture.Set("_currentPreviewMediaA", owned);
-            fixture.Set("_previewPlayGeneration", 7);
-            fixture.Set("_expectedPreviewFrameGeneration", 7);
-            fixture.Set("_expectedPreviewSurfaceIndex", 0);
-            fixture.Call("BeginVideoPlayback", 0, "previous.mp4", 7, true);
+            var obsolete = fixture.SeedPreview("previous.mp4", awaitingFrame: true);
+            fixture.Call("BeginVideoPlayback", 0, obsolete.Path, obsolete.Generation, true);
             fixture.Call("OnMainVideoFrameReady", 0);
 
-            fixture.Set("_previewPlayGeneration", 8);
-            fixture.Call("BeginVideoPlayback", 0, "replacement.mp4", 8, true);
-            fixture.Call("CompleteDelayedPreviewStop", 0, 7, 1);
+            var next = fixture.Preview.Request("replacement.mp4", allowed: true).Start!;
+            Assert.True(fixture.Preview.AfterRender(next, allowed: true));
+            fixture.Call("BeginVideoPlayback", 0, next.Path, next.Generation, true);
+            fixture.Preview.StartCompleted(next, succeeded: true);
+            Assert.NotNull(fixture.Preview.FirstFrame(next, 0, fade: false));
+            fixture.Call("StopVideoIfPreviewPathChanged", "incoming.mp4");
+            var incoming = fixture.Preview.Request("incoming.mp4", allowed: true).Start!;
+            Assert.Equal(0, incoming.Previous);
+            Assert.NotNull(fixture.Preview.Request("newer.mp4", allowed: true).Start);
+            fixture.Vm.CompletePreviewTimeout(incoming);
             dispatcher.RunJobs();
+
+            Assert.True(fixture.Preview.CanReuse(next.Path));
+            Assert.Equal(1, fixture.Vm.MainVideoFrameRevision);
 
             Assert.Same(owned, fixture.Get<Media>("_currentPreviewMediaA"));
             Assert.Equal(0, owned.DisposeCount);

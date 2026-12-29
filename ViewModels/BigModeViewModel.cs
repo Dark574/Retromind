@@ -59,7 +59,6 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
     private Media? _secondaryBackgroundMedia;
 
     private bool _isViewReady;
-    private string? _currentPreviewVideoPath;
 
     // --- Caches ---
     private readonly Dictionary<string, string?> _itemVideoPathCache = new();

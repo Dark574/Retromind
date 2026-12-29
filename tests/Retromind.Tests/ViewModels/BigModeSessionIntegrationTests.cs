@@ -14,6 +14,7 @@ using Retromind.Helpers;
 using Retromind.Helpers.Video;
 using Retromind.Models;
 using Retromind.Services;
+using Retromind.Services.BigMode;
 using Retromind.Services.Stores.Security;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
@@ -33,6 +34,11 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
     // Keep the application lifetime, SDL monitor and portable data root local to this
     // process. All ten cycles share one desktop, dispatcher and gamepad service.
     [Theory]
+    [InlineData("reuse-boundaries")]
+    [InlineData("reuse-theme-frame-fade")]
+    [InlineData("reuse-direction-frame-cut")]
+    [InlineData("reuse-theme-timeout-cut")]
+    [InlineData("reuse-direction-timeout-fade")]
     [InlineData("cycles")]
     [InlineData("disabled")]
     [InlineData("rollback")]
@@ -226,36 +232,44 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
             Assert.Equal(0, playback.Pauses);
             Assert.Equal(1, vm.MainVideoFrameRevision);
 
-            await MoveAsync(desktop, vm, controller: false);
-            Selection(2);
-            var own = await playback.NextAsync(Own);
-            Assert.False(shared.Stopped.Task.IsCompleted);
-            Assert.False(vm.GetPreviewPresentationState().CanReuseCurrentFrame);
-            Assert.Equal(1, vm.MainVideoFrameRevision);
-            if (!starting)
+            Clip own;
+            if (scenario == "reuse-boundaries")
+                own = await PlaybackBoundariesAsync(vm, playback, shared);
+            else if (scenario.StartsWith("reuse-", StringComparison.Ordinal))
+                own = await ReuseSurfaceAsync(vm, playback, shared, scenario, Selection);
+            else
             {
-                // Exercise both an already queued notification and a native display
-                // callback arriving after the theme has selected the old entry again.
-                var queued = cycle % 4 == 3;
-                if (queued) own.DeliverLateFrame();
-                vm.SelectedEntry = vm.NavigationEntries[1];
-                Selection(1);
-                if (!queued) own.DeliverLateFrame();
-                await DrainAsync();
-                shared.AssertCurrent(vm, playback);
-                Assert.Equal(1, vm.MainVideoFrameRevision);
-                Assert.True(own.Stopped.Task.IsCompletedSuccessfully);
-                Assert.Equal(2, playback.Starts);
-                vm.SelectedEntry = vm.NavigationEntries[2];
+                await MoveAsync(desktop, vm, controller: false);
                 Selection(2);
                 own = await playback.NextAsync(Own);
-                Assert.Equal(240, vm.VideoFadeDurationMs);
-                await own.PresentAsync(vm);
                 Assert.False(shared.Stopped.Task.IsCompleted);
-                await shared.Stopped.Task.WaitAsync(Timeout);
-                own.AssertCurrent(vm, playback);
+                Assert.False(vm.GetPreviewPresentationState().CanReuseCurrentFrame);
+                Assert.Equal(1, vm.MainVideoFrameRevision);
+                if (!starting)
+                {
+                    // Exercise both an already queued notification and a native display
+                    // callback arriving after the theme has selected the old entry again.
+                    var queued = cycle % 4 == 3;
+                    if (queued) own.DeliverLateFrame();
+                    vm.SelectedEntry = vm.NavigationEntries[1];
+                    Selection(1);
+                    if (!queued) own.DeliverLateFrame();
+                    await DrainAsync();
+                    shared.AssertCurrent(vm, playback);
+                    Assert.Equal(1, vm.MainVideoFrameRevision);
+                    Assert.True(own.Stopped.Task.IsCompletedSuccessfully);
+                    Assert.Equal(2, playback.Starts);
+                    vm.SelectedEntry = vm.NavigationEntries[2];
+                    Selection(2);
+                    own = await playback.NextAsync(Own);
+                    Assert.Equal(240, vm.VideoFadeDurationMs);
+                    await own.PresentAsync(vm);
+                    Assert.False(shared.Stopped.Task.IsCompleted);
+                    await shared.Stopped.Task.WaitAsync(Timeout);
+                    own.AssertCurrent(vm, playback);
+                }
+                else Console.WriteLine("Closing before the first Comet frame");
             }
-            else Console.WriteLine("Closing before the first Comet frame");
 
             var timers = Fields(vm).Concat(Fields(host)).OfType<DispatcherTimer>().ToArray();
             Assert.NotEmpty(timers);
@@ -292,6 +306,150 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
                 Assert.Equal(bookmark, JsonSerializer.Serialize(settings.BigModeNavigation));
             late = own;
         }
+    }
+
+    private static async Task<Clip> PlaybackBoundariesAsync(BigModeViewModel vm, Playback output, Clip shared)
+    {
+        void Observe(string step)
+        {
+            Console.WriteLine($"TRACE {step} selected={vm.SelectedItem?.Title} generation={vm.Preview.Generation} " +
+                $"active={vm.MainVideoActiveSurfaceIndex} revision={vm.MainVideoFrameRevision} " +
+                $"visible={vm.IsVideoVisible} starts={output.Starts} playing={vm.MainVideoIsPlaying}");
+        }
+
+        output.FailNextPlay = true;
+        vm.SelectedEntryIndex = 2;
+        var failed = await output.NextAsync(Own);
+        await failed.Stopped.Task.WaitAsync(Timeout);
+        Observe("play-failed");
+        Assert.Equal(1, vm.MainVideoFrameRevision);
+        Assert.False(vm.IsVideoVisible);
+        vm.SelectedEntryIndex = 1;
+        shared.AssertCurrent(vm, output);
+        Observe("restored");
+
+        vm.SelectedEntryIndex = 2;
+        var delayed = await output.NextAsync(Own);
+        await shared.Stopped.Task.WaitAsync(Timeout);
+        Observe("timeout");
+        Assert.Equal(-1, vm.MainVideoActiveSurfaceIndex);
+        Assert.False(delayed.Stopped.Task.IsCompleted);
+        Assert.Equal(1, vm.MainVideoFrameRevision);
+        await delayed.PresentAsync(vm);
+        delayed.AssertCurrent(vm, output);
+        Observe("after-timeout");
+
+        await vm.PrepareForThemeSwapAsync();
+        Assert.True(delayed.Stopped.Task.IsCompletedSuccessfully);
+        Assert.False(vm.MainVideoIsPlaying);
+        Observe("swap");
+        vm.PreviewFileExistsOverride = _ => false;
+        vm.InvalidatePreviewCaches();
+        output.NextStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.NotifyViewReady();
+        await output.NextStop.Task.WaitAsync(Timeout);
+        Assert.False(vm.MainVideoHasContent);
+        Assert.False(vm.IsVideoVisible);
+        Observe("missing");
+
+        vm.PreviewFileExistsOverride = null;
+        vm.InvalidatePreviewCaches();
+        vm.NotifyViewReady();
+        var replacement = await output.NextAsync(Own);
+        await replacement.PresentAsync(vm);
+        replacement.AssertCurrent(vm, output);
+        Observe("ready");
+        return replacement;
+    }
+
+    private static async Task<Clip> ReuseSurfaceAsync(BigModeViewModel vm, Playback output, Clip shared,
+        string scenario, Action<int> selection)
+    {
+        var direction = scenario.Contains("-direction-");
+        var timeout = scenario.Contains("-timeout-");
+        var fade = scenario.EndsWith("-fade", StringComparison.Ordinal);
+        vm.VideoFadeDurationMs = fade ? 240 : 0;
+
+        void Select(int index)
+        {
+            if (direction)
+            {
+                var key = index == 1 ? Key.Up : Key.Down;
+                Assert.True(vm.HandleKeyboardKeyDown(key, KeyModifiers.None));
+                Assert.True(vm.HandleKeyboardKeyUp(key));
+            }
+            else vm.SelectedEntry = vm.NavigationEntries[index];
+            selection(index);
+        }
+
+        void Observe(string step, Clip clip)
+        {
+            Console.WriteLine($"TRACE {step} selected={vm.SelectedItem?.Title} video={Path.GetFileName(clip.Path)} " +
+                $"generation={vm.Preview.Generation} slot={clip.Index} active={vm.MainVideoActiveSurfaceIndex} " +
+                $"revision={vm.MainVideoFrameRevision} visible={vm.IsVideoVisible} starts={output.Starts} " +
+                $"stopped={clip.Stopped.Task.IsCompleted} sharedStopped={shared.Stopped.Task.IsCompleted}");
+        }
+
+        Observe("B", shared);
+        Select(2);
+        var first = await output.NextAsync(Own);
+        var generation = vm.Preview.Generation;
+        Assert.NotEqual(shared.Index, first.Index);
+        Observe("C1", first);
+        // Capture the callback at the dispatcher boundary before the slot is
+        // reused. Calling VideoDisplay after reuse cannot identify its producer.
+        output.HoldFrame = true;
+        await Task.Run(() => first.Surface.VideoDisplay(IntPtr.Zero, IntPtr.Zero));
+        output.HoldFrame = false;
+        var (c1, deliver) = output.Captured!.Value;
+        Assert.Equal(generation, c1.Generation);
+        Assert.Equal(first.Index, c1.Surface);
+        Assert.Same(c1, vm.Preview.Starting);
+        Select(1);
+        await DrainAsync();
+        Observe("back", first);
+        shared.AssertCurrent(vm, output);
+        Assert.True(first.Stopped.Task.IsCompletedSuccessfully);
+        Assert.Equal(1, vm.MainVideoFrameRevision);
+
+        Select(2);
+        var second = await output.NextAsync(Own);
+        Assert.Same(first.Surface, second.Surface);
+        Assert.NotEqual(generation, vm.Preview.Generation);
+        Observe("C2", second);
+        void Pending()
+        {
+            Assert.Equal(3, output.Starts);
+            Assert.Equal(shared.Index, vm.MainVideoActiveSurfaceIndex);
+            Assert.Equal(1, vm.MainVideoFrameRevision);
+            Assert.False(vm.IsVideoVisible);
+            Assert.False(second.Stopped.Task.IsCompleted);
+            Assert.False(shared.Stopped.Task.IsCompleted);
+            Assert.False(vm.GetPreviewPresentationState().CanReuseCurrentFrame);
+        }
+        Pending();
+        if (timeout)
+        {
+            vm.CompletePreviewTimeout(c1);
+            Observe("C1-timeout", second);
+            Pending();
+        }
+        await Dispatcher.UIThread.InvokeAsync(deliver, DispatcherPriority.Background);
+        Observe("C1-frame", second);
+        Pending();
+
+        await second.PresentAsync(vm);
+        Observe("C2-frame", second);
+        Assert.Equal(second.Index, vm.MainVideoActiveSurfaceIndex);
+        Assert.True(vm.IsVideoVisible);
+        Assert.Equal(!fade, shared.Stopped.Task.IsCompletedSuccessfully);
+        second.Surface.VideoDisplay(IntPtr.Zero, IntPtr.Zero);
+        await DrainAsync();
+        Assert.Equal(2, vm.MainVideoFrameRevision);
+        await shared.Stopped.Task.WaitAsync(Timeout);
+        Observe("C2-duplicate", second);
+        second.AssertCurrent(vm, output);
+        return second;
     }
 
     private static async Task MoveAsync(MainWindowViewModel desktop, BigModeViewModel vm, bool controller)
@@ -352,7 +510,17 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         internal bool HoldRelease;
         internal int Starts;
         internal int Pauses;
+        internal bool FailNextPlay;
+        internal bool HoldFrame;
+        internal (PreviewStart Start, Action Present)? Captured;
+        internal TaskCompletionSource? NextStop;
         internal IEnumerable<int> Tones => _active.OfType<Clip>().Where(c => !c.Paused).Select(c => c.Tone);
+
+        public void PostFrame(PreviewStart start, Action present)
+        {
+            if (HoldFrame) Captured = (start, present);
+            else Dispatcher.UIThread.Post(present, DispatcherPriority.Background);
+        }
 
         public bool Play(int index, string path, LibVlcVideoSurface surface)
         {
@@ -360,7 +528,9 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
             clip.PrepareFrame();
             Console.WriteLine($"session={session} play={++Starts} slot={index} video={path} simulatedHz={clip.Tone}");
             _active[index] = clip;
-            return _starts.Writer.TryWrite(clip);
+            var fail = FailNextPlay;
+            FailNextPlay = false;
+            return _starts.Writer.TryWrite(clip) && !fail;
         }
 
         internal async Task<Clip> NextAsync(string expected)
@@ -394,12 +564,15 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
             _active[index]?.Stopped.TrySetResult();
             _active[index] = null;
             if (dispose) Released.Add(index);
+            NextStop?.TrySetResult();
         }
     }
 
     private sealed class Clip(int index, string path, LibVlcVideoSurface surface)
     {
         internal readonly TaskCompletionSource Stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Index => index;
+        internal LibVlcVideoSurface Surface => surface;
         internal string Path => path;
         internal int Tone { get; } = int.Parse(File.ReadAllText(path));
         internal bool Paused;

@@ -40,32 +40,21 @@ public sealed class BigModeInputLifecycleTests
             try
             {
                 fixture.Set("_isViewReady", true);
-                fixture.Set("_currentPreviewVideoPath", path);
-                fixture.Set("_previewPlayGeneration", 7);
-                fixture.Set("_expectedPreviewFrameGeneration", 7);
-                fixture.Set("_expectedPreviewSurfaceIndex", surface);
-                fixture.Set("_mainVideoIsPlayingA", surface == 0);
-                fixture.Set("_mainVideoIsPlayingB", surface == 1);
-                fixture.Set("_activePreviewIndex", -1);
-                // StartPlaybackOnUiThread's finally already cleared the pending
-                // start, while the native first frame has not reached the UI yet.
-                fixture.Set("_pendingPreviewVideoPath", null);
-                fixture.Set("_pendingPreviewSurfaceIndex", -1);
-                fixture.Set("_presentedPreviewVideoPath", null);
+                var generation = fixture.SeedPreview(path, surface: surface, awaitingFrame: true).Generation;
 
                 Direction(fixture, dispatcher, GamepadService.GamepadDirection.Right, true);
-                Assert.False(fixture.Get<bool>("_previewPausedForScroll"));
-                Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
-                Assert.Equal(path, fixture.Get<string?>("_currentPreviewVideoPath"));
-                fixture.Call("BeginVideoPlayback", surface, path, 7, true);
+                Assert.False(fixture.Preview.Paused);
+                Assert.Equal(generation, fixture.Preview.Generation);
+                Assert.Equal(path, fixture.Preview.TargetPath);
+                fixture.Call("BeginVideoPlayback", surface, path, generation, true);
                 fixture.Call("OnMainVideoFrameReady", surface);
                 dispatcher.RunJobs();
-                Assert.Equal(surface, fixture.Get<int>("_activePreviewIndex"));
+                Assert.Equal(surface, fixture.Preview.Display.Surface);
                 Assert.True(fixture.Vm.IsVideoVisible);
                 fixture.Call("OnGamepadRepeatTimerTick", null, EventArgs.Empty);
                 Direction(fixture, dispatcher, GamepadService.GamepadDirection.Right, false);
-                Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
-                Assert.Equal(path, fixture.Get<string?>("_presentedPreviewVideoPath"));
+                Assert.Equal(generation, fixture.Preview.Generation);
+                Assert.Equal(path, fixture.Preview.Display.Path);
             }
             finally { host.DataContext = null; }
         });
@@ -88,19 +77,14 @@ public sealed class BigModeInputLifecycleTests
                     { Assets = [new() { Type = AssetType.Video, RelativePath = "Library/own.mp4" }] }]
             }]);
             fixture.Session.ActivateSelected();
-            fixture.Set("_currentPreviewVideoPath", path);
-            fixture.Set("_presentedPreviewVideoPath", pending ? null : path);
-            fixture.Set("_activePreviewIndex", pending ? -1 : 0);
-            fixture.Set("_mainVideoIsPlayingA", !pending);
-            fixture.Set("_pendingPreviewVideoPath", pending ? path : null);
-            fixture.Set("_expectedPreviewSurfaceIndex", 0);
+            fixture.SeedPreview(path, pending);
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, true);
             Assert.Same(fixture.Vm.Items[1], fixture.Vm.SelectedItem);
-            Assert.True(fixture.Get<bool>("_previewPausedForScroll"));
-            Assert.Null(fixture.Get<string?>("_pendingPreviewVideoPath"));
+            Assert.True(fixture.Preview.Paused);
+            Assert.Null(fixture.Preview.Rendering?.Path);
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, false);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
-            Assert.False(fixture.Get<bool>("_previewPausedForScroll"));
+            Assert.False(fixture.Preview.Scrolling);
+            Assert.False(fixture.Preview.Paused);
         });
 
     [Theory]
@@ -125,17 +109,7 @@ public sealed class BigModeInputLifecycleTests
             fixture.Session.ActivateSelected();
             fixture.Vm.CanShowVideo = true;
             fixture.Set("_isViewReady", true);
-            fixture.Set("_currentPreviewVideoPath", path);
-            fixture.Set("_previewPlayGeneration", 7);
-            fixture.Set("_expectedPreviewFrameGeneration", 7);
-            fixture.Set("_expectedPreviewSurfaceIndex", 0);
-            fixture.Set("_activePreviewIndex", pending ? -1 : 0);
-            fixture.Set("_mainVideoIsPlayingA", !pending);
-            fixture.Set("_mainVideoHasFrameA", !pending);
-            fixture.Set("_presentedPreviewVideoPath", pending ? null : path);
-            fixture.Set("_pendingPreviewVideoPath", pending ? path : null);
-            fixture.Set("_pendingPreviewSurfaceIndex", pending ? 0 : -1);
-            fixture.Set("_pendingPreviewGeneration", pending ? 7 : 0);
+            var generation = fixture.SeedPreview(path, pending).Generation;
             fixture.Vm.IsVideoVisible = !pending;
 
             if (input == "Controller")
@@ -150,17 +124,17 @@ public sealed class BigModeInputLifecycleTests
             }
             else fixture.Vm.NavigatePage(1);
 
-            Assert.False(fixture.Get<bool>("_previewPausedForScroll"));
-            Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
-            Assert.Equal(path, fixture.Get<string?>("_currentPreviewVideoPath"));
-            Assert.Equal(pending ? path : null, fixture.Get<string?>("_pendingPreviewVideoPath"));
-            Assert.Equal(pending ? null : path, fixture.Get<string?>("_presentedPreviewVideoPath"));
+            Assert.False(fixture.Preview.Paused);
+            Assert.Equal(generation, fixture.Preview.Generation);
+            Assert.Equal(path, fixture.Preview.TargetPath);
+            Assert.Equal(pending ? path : null, fixture.Preview.Rendering?.Path);
+            Assert.Equal(pending ? null : path, fixture.Preview.Display.Path);
 
             if (input == "Controller") Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, false);
             if (input == "Keyboard") fixture.Vm.HandleKeyboardKeyUp(Key.Down);
             fixture.Call("OnPreviewDebounceTimerTick", null, EventArgs.Empty);
-            Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.Equal(generation, fixture.Preview.Generation);
+            Assert.False(fixture.Preview.Scrolling);
         });
 
     [Fact]
@@ -175,13 +149,12 @@ public sealed class BigModeInputLifecycleTests
                 Items = [new MediaItem("Video") { Assets = [new() { Type = AssetType.Video, RelativePath = "Library/pending.mp4" }] }]
             }]);
             fixture.Session.ActivateSelected();
-            fixture.Set("_currentPreviewVideoPath", path);
-            fixture.Set("_pendingPreviewVideoPath", path);
+            fixture.SeedPreview(path, pending: true);
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, true);
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, false);
             Assert.False(fixture.Vm.IsVideoVisible);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
-            Assert.False(fixture.Get<bool>("_previewPausedForScroll"));
+            Assert.False(fixture.Preview.Scrolling);
+            Assert.False(fixture.Preview.Paused);
         });
 
     [Fact]
@@ -191,12 +164,12 @@ public sealed class BigModeInputLifecycleTests
             using var fixture = CreateFixture();
             fixture.Call("EnsurePreviewDebounceTimer");
             fixture.Get<DispatcherTimer>("_previewDebounceTimer").Start();
-            fixture.Set("_pendingPreviewVideoPath", "/pending.mp4");
-            var generation = fixture.Get<int>("_previewPlayGeneration");
+            fixture.SeedPreview("/pending.mp4", pending: true);
+            var generation = fixture.Preview.Generation;
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, true);
             Assert.False(fixture.Get<DispatcherTimer>("_previewDebounceTimer").IsEnabled);
-            Assert.Null(fixture.Get<string?>("_pendingPreviewVideoPath"));
-            Assert.True(fixture.Get<int>("_previewPlayGeneration") > generation);
+            Assert.Null(fixture.Preview.Rendering?.Path);
+            Assert.True(fixture.Preview.Generation > generation);
             fixture.Vm.NotifyNavigationInputLost();
             fixture.Set("_disposed", 1);
             var selected = fixture.Vm.SelectedEntryIndex;
@@ -229,7 +202,7 @@ public sealed class BigModeInputLifecycleTests
                 service.ProcessEvent(new Event { Caxis = new ControllerAxisEvent
                     { Type = (uint)EventType.Controlleraxismotion, Which = 1, Axis = (byte)GameControllerAxis.Lefty, Value = 20000 } });
             dispatcher.RunJobs(DispatcherPriority.Input);
-            Assert.True(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.True(fixture.Preview.Scrolling);
             switch (interruption)
             {
                 case "Focus": service.SetUiInputEnabled(false); fixture.Vm.NotifyNavigationInputLost(); break;
@@ -239,8 +212,8 @@ public sealed class BigModeInputLifecycleTests
             }
             dispatcher.RunJobs(DispatcherPriority.Input);
             AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
-            Assert.False(fixture.Get<bool>("_previewPausedForScroll"));
+            Assert.False(fixture.Preview.Scrolling);
+            Assert.False(fixture.Preview.Paused);
         });
 
     [Fact]
@@ -252,7 +225,7 @@ public sealed class BigModeInputLifecycleTests
             fixture.Vm.NotifyNavigationInputLost();
             dispatcher.RunJobs(DispatcherPriority.Input);
             AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
         });
 
     [Fact]
@@ -264,12 +237,12 @@ public sealed class BigModeInputLifecycleTests
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Up, true);
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, false);
             Assert.Equal(GamepadService.GamepadDirection.Up, fixture.Get<GamepadService.GamepadDirection?>("_gamepadRepeatDirection"));
-            Assert.True(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.True(fixture.Preview.Scrolling);
             fixture.Call("OnGamepadRepeatTimerTick", null, EventArgs.Empty);
             Assert.Equal(TimeSpan.FromMilliseconds(80), fixture.Get<DispatcherTimer>("_gamepadRepeatTimer").Interval);
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Up, false);
             AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
         });
 
     [Theory]
@@ -285,13 +258,13 @@ public sealed class BigModeInputLifecycleTests
             fixture.Vm.HandleKeyboardKeyUp(Key.Down);
             NavigationInput(fixture, dispatcher, page, false);
             fixture.Call("OnGamepadRepeatTimerTick", null, EventArgs.Empty);
-            Assert.True(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.True(fixture.Preview.Scrolling);
             fixture.Vm.HandleKeyboardKeyUp(Key.Right);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
 
             fixture.Vm.HandleKeyboardKeyDown(Key.Down, KeyModifiers.None);
             fixture.Vm.NotifyNavigationInputLost();
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
         });
 
     [Theory]
@@ -313,7 +286,7 @@ public sealed class BigModeInputLifecycleTests
             Assert.True(transition.IsCompletedSuccessfully);
             Assert.False(fixture.Vm.IsHomeActive);
             AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
         });
 
     [Theory]
@@ -340,7 +313,7 @@ public sealed class BigModeInputLifecycleTests
             NavigationInput(fixture, dispatcher, page, false);
             fixture.Vm.CloseAchievementsOverlay();
             AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
         });
 
     [Theory]
@@ -361,7 +334,7 @@ public sealed class BigModeInputLifecycleTests
             NavigationInput(fixture, dispatcher, page, true);
             play = fixture.CallAsync("PlayCurrent");
             AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
             NavigationInput(fixture, dispatcher, page, false);
         });
         try
@@ -373,7 +346,7 @@ public sealed class BigModeInputLifecycleTests
             await AvaloniaTestDispatcher.InvokeAsync(_ =>
             {
                 Assert.False(fixture!.Get<bool>("_isLaunching"));
-                Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+                Assert.False(fixture.Preview.Scrolling);
                 AssertStopped(fixture);
             });
         }
@@ -393,7 +366,7 @@ public sealed class BigModeInputLifecycleTests
             var closing = fixture.CallAsync("RequestBigModeCloseAsync");
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Up, true);
             AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
             close.SetResult();
             dispatcher.RunJobs();
         });
@@ -405,15 +378,15 @@ public sealed class BigModeInputLifecycleTests
             using var fixture = CreateFixture();
             fixture.Call("InitializeSystemMenu");
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, true);
-            Assert.True(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.True(fixture.Preview.Scrolling);
 
             fixture.Vm.ToggleSystemMenu();
             Direction(fixture, dispatcher, GamepadService.GamepadDirection.Down, false);
             fixture.Vm.CloseSystemMenu();
 
             AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
-            Assert.False(fixture.Get<bool>("_previewPausedForScroll"));
+            Assert.False(fixture.Preview.Scrolling);
+            Assert.False(fixture.Preview.Paused);
         });
 
     internal static BigModeNavigationFixture CreateFixture() => new(

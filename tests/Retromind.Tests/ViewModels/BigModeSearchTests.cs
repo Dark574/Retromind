@@ -267,13 +267,12 @@ public sealed class BigModeSearchTests
         using var f = new BigModeNavigationFixture(Library()); f.Session.ActivateSelected();
         f.Set("_theme", new Theme(new Avalonia.Controls.Border(), new ThemeSounds(), AppContext.BaseDirectory,
             primaryVideoEnabled: false, secondaryVideoEnabled: false, attractModeEnabled: true, attractModeIdleInterval: TimeSpan.FromSeconds(1)));
-        f.Set("_currentPreviewVideoPath", "/fallback.mp4"); f.Set("_presentedPreviewVideoPath", "/fallback.mp4");
-        f.Set("_mainVideoIsPlayingA", true); f.Set("_activePreviewIndex", 0); f.Set("_previewPlayGeneration", 7);
+        var generation = f.SeedPreview("/fallback.mp4").Generation;
         f.Vm.OpenSearch(); f.Set("_lastUserInputUtc", DateTime.UtcNow.AddMinutes(-1));
         f.Call("OnAttractTimerTick", null, EventArgs.Empty);
-        Assert.False(f.Vm.IsInAttractMode); Assert.Equal(7, f.Get<int>("_previewPlayGeneration"));
-        Assert.Equal("/fallback.mp4", f.Get<string>("_currentPreviewVideoPath"));
-        f.Vm.CloseSearch(); Assert.Equal(7, f.Get<int>("_previewPlayGeneration"));
+        Assert.False(f.Vm.IsInAttractMode); Assert.Equal(generation, f.Preview.Generation);
+        Assert.Equal("/fallback.mp4", f.Preview.TargetPath);
+        f.Vm.CloseSearch(); Assert.Equal(generation, f.Preview.Generation);
         Assert.True(DateTime.UtcNow - f.Get<DateTime>("_lastUserInputUtc") < TimeSpan.FromSeconds(1));
     });
 
@@ -331,13 +330,12 @@ public sealed class BigModeSearchTests
         }
         using var f = new BigModeNavigationFixture([node]);
         f.Session.ActivateSelected(); Assert.Same(hidden, f.Vm.SelectedItem);
-        f.Set("_currentPreviewVideoPath", oldPath); f.Set("_presentedPreviewVideoPath", oldPath);
-        f.Set("_mainVideoIsPlayingA", true); f.Set("_activePreviewIndex", 0);
-        f.Vm.OpenSearch(); Assert.Equal(oldPath, f.Get<string>("_currentPreviewVideoPath"));
+        f.SeedPreview(oldPath);
+        f.Vm.OpenSearch(); Assert.Equal(oldPath, f.Preview.TargetPath);
         f.Vm.SetParentalFilterActive(true);
         Assert.Same(visible, f.Vm.SelectedItem); Assert.True(f.Vm.IsSearchOpen);
-        Assert.Equal(sharedFallback ? oldPath : null, f.Get<string?>("_currentPreviewVideoPath"));
-        Assert.Equal(sharedFallback, f.Get<bool>("_mainVideoIsPlayingA"));
+        Assert.Equal(sharedFallback ? oldPath : null, f.Preview.TargetPath);
+        Assert.Equal(sharedFallback, f.Preview.IsPlaying(0));
     });
 
     private static GamepadService Connect(BigModeNavigationFixture fixture)

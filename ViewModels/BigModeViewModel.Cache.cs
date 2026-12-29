@@ -11,7 +11,7 @@ public partial class BigModeViewModel
         _selectionVideoResolved = false;
         _itemVideoPathCache.Clear();
         _nodeVideoPathCache.Clear();
-        _currentPreviewVideoPath = null;
+        _preview.InvalidatePath();
 
         if (stopCurrentPreview)
             StopVideo();

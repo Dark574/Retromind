@@ -280,25 +280,19 @@ public sealed class BigModeScrollAccelerationTests(ITestOutputHelper output)
             var clock = new Clock();
             fixture.Vm.NavigationTimeProvider = clock;
             fixture.Set("_isViewReady", true);
-            fixture.Set("_previewPlayGeneration", 7);
-            fixture.Set("_currentPreviewVideoPath", path);
-            fixture.Set("_presentedPreviewVideoPath", pending ? null : path);
-            fixture.Set("_pendingPreviewVideoPath", pending ? path : null);
-            fixture.Set("_activePreviewIndex", pending ? -1 : 0);
-            fixture.Set("_mainVideoIsPlayingA", !pending);
-            fixture.Set("_mainVideoHasFrameA", !pending);
+            var generation = fixture.SeedPreview(path, pending).Generation;
             if (page) Page(fixture, dispatcher, 1, true);
             else PressDirection(fixture, dispatcher, Direction.Down, true);
             clock.SetMilliseconds(8000);
             Tick(fixture);
             Assert.Equal(page ? 60 : 41, fixture.Vm.SelectedEntryIndex);
-            Assert.False(fixture.Get<bool>("_previewPausedForScroll"));
-            Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
+            Assert.False(fixture.Preview.Paused);
+            Assert.Equal(generation, fixture.Preview.Generation);
             if (page) Page(fixture, dispatcher, 1, false);
             else PressDirection(fixture, dispatcher, Direction.Down, false);
             fixture.Call("OnPreviewDebounceTimerTick", null, EventArgs.Empty);
-            Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
-            Assert.Equal(path, fixture.Get<string?>("_currentPreviewVideoPath"));
+            Assert.Equal(generation, fixture.Preview.Generation);
+            Assert.Equal(path, fixture.Preview.TargetPath);
             AssertStopped(fixture);
         });
 
@@ -317,20 +311,15 @@ public sealed class BigModeScrollAccelerationTests(ITestOutputHelper output)
             using var fixture = new BigModeNavigationFixture([new MediaNode("Library") { Children = [child] }]);
             fixture.Session.ActivateSelected();
             Page(fixture, dispatcher, 1, true);
-            fixture.Set("_previewPausedForScroll", true);
-            fixture.Set("_pausedPreviewIndex", 0);
-            fixture.Set("_pausedPreviewVideoPath", path);
-            fixture.Set("_currentPreviewVideoPath", path);
-            fixture.Set("_presentedPreviewVideoPath", path);
-            fixture.Set("_mainVideoIsPlayingA", true);
+            fixture.SeedPreview(path, paused: true);
             fixture.Vm.CanShowVideo = true;
             fixture.Session.ActivateSelected();
             Assert.Same(child, fixture.Vm.CurrentNode);
             AssertStopped(fixture);
             // There is no native player in this fixture. Resuming must detect
             // that and clear all stale state, rather than abandoning the pause.
-            Assert.False(fixture.Get<bool>("_mainVideoIsPlayingA"));
-            Assert.Null(fixture.Get<string?>("_currentPreviewVideoPath"));
+            Assert.False(fixture.Preview.IsPlaying(0));
+            Assert.Null(fixture.Preview.TargetPath);
         });
 
     [Fact]
@@ -473,7 +462,7 @@ public sealed class BigModeScrollAccelerationTests(ITestOutputHelper output)
         BigModeInputLifecycleTests.AssertStopped(fixture);
         Assert.Equal(0, fixture.Get<int>("_gamepadRepeatPageDirection"));
         Assert.Equal(0, fixture.Get<long>("_gamepadRepeatStartedTimestamp"));
-        Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+        Assert.False(fixture.Preview.Scrolling);
     }
 
     private sealed class Clock : TimeProvider

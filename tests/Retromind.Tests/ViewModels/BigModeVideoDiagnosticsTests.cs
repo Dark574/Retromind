@@ -19,7 +19,7 @@ public sealed class BigModeVideoDiagnosticsTests
     {
         var errors = new RecordingErrorService();
         var vm = CreateShell(errors);
-        Begin(vm, index, "preview.mp4", 42);
+        Begin(vm, index, "preview.mp4", vm.Preview.Generation);
         var exception = new IOException("Decoder failed");
 
         await ReportPlaybackAsync(vm, index, "Play", exception);
@@ -35,11 +35,12 @@ public sealed class BigModeVideoDiagnosticsTests
         Assert.Same(exception, report.Exception);
         Assert.All(errors.Notifications, Assert.Null);
 
-        SetField(vm, "_previewPlayGeneration", 43);
-        Begin(vm, index, "next.mp4", 43);
-        await ReportPlaybackAsync(vm, index, "Play", generation: 42);
+        var previous = vm.Preview.Generation;
+        vm.Preview.Request("next.mp4", allowed: true);
+        Begin(vm, index, "next.mp4", vm.Preview.Generation);
+        await ReportPlaybackAsync(vm, index, "Play", generation: previous);
         Assert.Single(errors.Reports);
-        await ReportPlaybackAsync(vm, index, "Play", generation: 43);
+        await ReportPlaybackAsync(vm, index, "Play", generation: vm.Preview.Generation);
         Assert.Equal(2, errors.Reports.Count);
     }
 
@@ -55,7 +56,7 @@ public sealed class BigModeVideoDiagnosticsTests
     {
         var errors = new RecordingErrorService();
         var vm = CreateShell(errors);
-        Begin(vm, 0, "preview.mp4", 42);
+        Begin(vm, 0, "preview.mp4", vm.Preview.Generation);
         Exception? exception = null;
         switch (transition)
         {
@@ -63,11 +64,11 @@ public sealed class BigModeVideoDiagnosticsTests
                 Invoke(vm, "StopPreviewPlayer", 0); // No player is required to exercise the actual stop guard.
                 break;
             case "ThemeSwap": SetField(vm, "_isViewReady", false); break;
-            case "GenerationChanged": SetField(vm, "_previewPlayGeneration", 43); break;
+            case "GenerationChanged": vm.Preview.Stop(); break;
             case "Launch": SetField(vm, "_isLaunching", true); break;
             case "Dispose": SetField(vm, "_disposed", 1); break;
             case "Cancellation": exception = new OperationCanceledException(); break;
-            case "Preparing": Begin(vm, 0, "preview.mp4", 42, playbackExpected: false); break;
+            case "Preparing": Begin(vm, 0, "preview.mp4", vm.Preview.Generation, playbackExpected: false); break;
         }
 
         await ReportPlaybackAsync(vm, 0, "EncounteredError", exception);
@@ -87,7 +88,7 @@ public sealed class BigModeVideoDiagnosticsTests
 
         var oldPlayer = NativeShell<MediaPlayer>();
         var currentPlayer = NativeShell<MediaPlayer>();
-        Begin(vm, 0, "preview.mp4", 42);
+        Begin(vm, 0, "preview.mp4", vm.Preview.Generation);
         SetField(vm, "_mediaPlayerA", currentPlayer);
         await ReportPlaybackAsync(vm, 0, "EncounteredError", expectedPlayer: oldPlayer);
         Assert.Empty(errors.Reports);
@@ -103,7 +104,7 @@ public sealed class BigModeVideoDiagnosticsTests
         var previous = NativeShell<MediaPlayer>();
         var current = NativeShell<MediaPlayer>();
         SetField(vm, "_mediaPlayerB", current);
-        Begin(vm, 1, "current.mp4", 42);
+        Begin(vm, 1, "current.mp4", vm.Preview.Generation);
 
         var subscription = new VlcPlayerEventSubscription(
             () => Invoke(vm, "OnVideoEncounteredError", 1, current));
@@ -128,7 +129,7 @@ public sealed class BigModeVideoDiagnosticsTests
     {
         var errors = new RecordingErrorService();
         var vm = CreateShell(errors);
-        Begin(vm, 1, "preview.mp4", 42);
+        Begin(vm, 1, "preview.mp4", vm.Preview.Generation);
         SetField(vm, "_disposed", 1);
         var exception = new IOException("Cleanup failed");
 
@@ -148,7 +149,7 @@ public sealed class BigModeVideoDiagnosticsTests
     {
         var errors = new RecordingErrorService { ThrowOnReport = true };
         var vm = CreateShell(errors);
-        Begin(vm, 0, "preview.mp4", 42);
+        Begin(vm, 0, "preview.mp4", vm.Preview.Generation);
 
         await ReportPlaybackAsync(vm, 0, "Play");
         await (Task)Invoke(vm, "ReportVideoIssueAsync", "Video.StopFailed", "StopPreview", 0,
@@ -163,7 +164,7 @@ public sealed class BigModeVideoDiagnosticsTests
         var errors = new RecordingErrorService();
         var vm = CreateShell(errors);
         var surface = (LibVlcVideoSurface)Field(vm, "_videoSurfaceA")!;
-        Begin(vm, 0, "preview.mp4", 42);
+        Begin(vm, 0, "preview.mp4", vm.Preview.Generation);
         var report = VideoDiagnostics.CreateReport(nameof(LibVlcVideoSurface), "Video.PlaybackFailed",
             "VideoFormat", 0, surface.VideoPath, new ArgumentOutOfRangeException("width"),
             new Dictionary<string, string> { ["Width"] = "4294967295", ["Height"] = "1080" });
@@ -213,8 +214,8 @@ public sealed class BigModeVideoDiagnosticsTests
         SetField(vm, "_videoSurfaceB", new LibVlcVideoSurface());
         SetField(vm, "_secondaryVideoSurface", new LibVlcVideoSurface());
         SetField(vm, "_isViewReady", true);
-        SetField(vm, "_previewPlayGeneration", 42);
-        SetField(vm, "_activePreviewIndex", -1);
+        SetField(vm, "_preview", new Retromind.Services.BigMode.BigModePreviewCoordinator());
+        vm.Preview.Request("preview.mp4", allowed: true);
         return vm;
     }
 

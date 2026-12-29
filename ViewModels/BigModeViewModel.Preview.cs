@@ -19,6 +19,7 @@ internal interface IBigModePreviewOutput
     bool Play(int index, string path, LibVlcVideoSurface surface);
     void Pause(int index);
     bool Resume(int index);
+    void PostFrame(PreviewStart start, Action present);
     void Stop(int index, bool dispose);
 }
 
@@ -66,37 +67,23 @@ public partial class BigModeViewModel
     // One-time estimate of overall library size to tune debounce for huge collections.
     private int? _estimatedTotalItems;
     
-    // Prevent old "play after render" tasks from starting late.
-    private int _previewPlayGeneration;
-    
+    private readonly BigModePreviewCoordinator _preview = new();
+    internal BigModePreviewCoordinator Preview => _preview;
+
+    // One callback registration per native start. Claimed under the diagnostics
+    // lock. LibVLC itself supplies no generation on a new callback.
+    private PreviewStart? _frameToCapture;
+
     // Prevent old fade tasks from hiding the overlay after a new playback started.
     private int _overlayFadeGeneration;
-
-    // Avoid duplicate restarts while a start is already pending for the same video.
-    private string? _pendingPreviewVideoPath;
-    private int _pendingPreviewGeneration;
-    private int _pendingPreviewSurfaceIndex = -1;
 
     // One application-owned Media per slot, independent of the player's native reference.
     private Media? _currentPreviewMediaA;
     private Media? _currentPreviewMediaB;
 
-    // Tracks the expected frame generation so we can hide stale frames until the first new frame arrives.
-    private int _expectedPreviewFrameGeneration;
-    private int _expectedPreviewSurfaceIndex = -1;
-    private int _mainVideoFrameReadyGeneration;
     private int _audioFadeGeneration;
     private int _audioCrossfadeStartedGeneration;
 
-    private int _activePreviewIndex = -1;
-    private string? _presentedPreviewVideoPath;
-
-    private bool _mainVideoHasFrameA;
-    private bool _mainVideoHasFrameB;
-    private bool _mainVideoIsPlayingA;
-    private bool _mainVideoIsPlayingB;
-
-    private bool _suspendPreviewDuringScroll;
     private bool _selectionVideoResolved;
     private MediaItem? _selectionVideoItem;
     private MediaNode? _selectionVideoNode;
@@ -105,10 +92,7 @@ public partial class BigModeViewModel
     // Counts/provides file probes in deterministic pipeline tests; production uses the filesystem.
     internal Func<string, bool>? PreviewFileExistsOverride { get; set; }
     private bool PreviewFileExists(string path) => (PreviewFileExistsOverride ?? File.Exists)(path);
-    private bool _previewPausedForScroll;
-    private string? _pausedPreviewVideoPath;
-    private int _pausedPreviewIndex = -1;
-    
+
     /// <summary>
     /// Forces the main MediaPlayer instance to be recreated on the next playback start.
     /// This is used as a defensive workaround for platform-specific LibVLC state glitches
@@ -188,8 +172,8 @@ public partial class BigModeViewModel
         Dispatcher.UIThread.Post(() =>
         {
             if (!IsCurrentVideoCallback(index, player, generation) ||
-                !CanShowVideo || index != _activePreviewIndex ||
-                string.IsNullOrEmpty(_currentPreviewVideoPath))
+                !CanShowVideo || index != _preview.Display.Surface ||
+                string.IsNullOrEmpty(_preview.TargetPath))
                 return;
 
             // Replay the current preview video from the beginning.
@@ -222,69 +206,53 @@ public partial class BigModeViewModel
 
     private void OnMainVideoFrameReady(int index)
     {
-        var expected = Volatile.Read(ref _expectedPreviewFrameGeneration);
-        if (expected == 0 || Volatile.Read(ref _mainVideoFrameReadyGeneration) != 0 ||
-            index != Volatile.Read(ref _expectedPreviewSurfaceIndex))
-            return;
+        var start = Volatile.Read(ref _frameToCapture);
+        if (start == null || start.Surface != index) return;
 
         lock (_videoDiagnosticsLock)
         {
-            if (_disposed != 0 || expected != _previewPlayGeneration ||
-                expected != _expectedPreviewFrameGeneration || index != _expectedPreviewSurfaceIndex ||
-                expected != _videoPlaybackGenerations[index] || _videoPlaybackExpected[index] == 0 ||
-                _mainVideoFrameReadyGeneration != 0)
+            if (_disposed != 0 || start.Generation != _preview.Generation || !ReferenceEquals(_frameToCapture, start) ||
+                start.Generation != _videoPlaybackGenerations[index] || _videoPlaybackExpected[index] == 0)
                 return;
-            Volatile.Write(ref _mainVideoFrameReadyGeneration, expected);
+            Volatile.Write(ref _frameToCapture, null);
         }
 
-        Dispatcher.UIThread.Post(() =>
+        void Present() => PresentFirstFrame(start, index);
+        if (_previewOutput != null)
+            _previewOutput.PostFrame(start, Present);
+        else
+            Dispatcher.UIThread.Post(Present, DispatcherPriority.Background);
+    }
+
+    private void PresentFirstFrame(PreviewStart start, int index)
+    {
+        var videoFadeMs = Math.Max(0, VideoFadeDurationMs);
+        if (_disposed != 0 || !_isViewReady || _videoPlaybackExpected[index] == 0 ||
+            _preview.FirstFrame(start, index, videoFadeMs > 0) is not { } transition)
+            return;
+
+        var previous = transition.Previous;
+        var player = GetMediaPlayer(index);
+        GetSurface(index).DisplayAspectRatio = LibVlcVideoSurface.GetDisplayAspectRatio(
+            GetPreviewMedia(index)?.Tracks, player?.VideoTrack ?? -1);
+        MediaPlayer = player;
+        PresentPendingBezelForVideo(start.Path);
+        IsVideoOverlayVisible = true;
+        PublishPreview();
+
+        var audioFadeMs = ResolveAudioFadeDurationMs(videoFadeMs);
+        if (audioFadeMs == 0)
         {
-            if (_disposed != 0 || !_isViewReady || expected != _previewPlayGeneration ||
-                expected != _expectedPreviewFrameGeneration || _videoPlaybackExpected[index] == 0)
-                return;
+            if (player != null) player.Volume = 100;
+            Interlocked.CompareExchange(ref _audioCrossfadeStartedGeneration, start.Generation, 0);
+        }
+        else TryStartAudioCrossfadeOnce(previous, index, start.Generation, audioFadeMs);
 
-            if (index == 0)
-                _mainVideoHasFrameA = true;
-            else
-                _mainVideoHasFrameB = true;
-
-            var oldIndex = _activePreviewIndex;
-            _activePreviewIndex = index;
-            var player = GetMediaPlayer(index);
-            GetSurface(index).DisplayAspectRatio = LibVlcVideoSurface.GetDisplayAspectRatio(
-                GetPreviewMedia(index)?.Tracks, player?.VideoTrack ?? -1);
-            MainVideoActiveSurfaceIndex = index;
-            MediaPlayer = player;
-            _presentedPreviewVideoPath = _currentPreviewVideoPath;
-            PresentPendingBezelForVideo(_presentedPreviewVideoPath);
-            IsVideoOverlayVisible = true;
-            IsVideoVisible = true;
-            MainVideoFrameRevision++;
-
-            var videoFadeMs = Math.Max(0, VideoFadeDurationMs);
-            var audioFadeMs = ResolveAudioFadeDurationMs(videoFadeMs);
-
-            if (audioFadeMs == 0)
-            {
-                var newPlayer = GetMediaPlayer(index);
-                if (newPlayer != null)
-                    newPlayer.Volume = 100;
-
-                Interlocked.CompareExchange(ref _audioCrossfadeStartedGeneration, expected, 0);
-            }
-            else
-            {
-                TryStartAudioCrossfadeOnce(oldIndex, index, expected, audioFadeMs);
-            }
-
-            if (videoFadeMs == 0)
-            {
-                StopPreviewPlayer(oldIndex);
-                return;
-            }
-
-            _ = StopPreviewPlayerAfterDelayAsync(oldIndex, expected, videoFadeMs);
-        }, DispatcherPriority.Background);
+        if (previous < 0) return;
+        if (!transition.Fade)
+            StopPreviewPlayer(previous);
+        else
+            _ = StopPreviewPlayerAfterDelayAsync(start, videoFadeMs);
     }
 
     // ReSharper disable once UnusedMember.Local
@@ -404,39 +372,34 @@ public partial class BigModeViewModel
         TriggerPreviewPlaybackWithDebounce();
     }
 
-    private void StopVideoIfPreviewPathChanged(string? targetVideoPath)
+    private void StopVideoIfPreviewPathChanged(string? targetVideoPath) =>
+        ApplyPreviewChange(_preview.Select(targetVideoPath));
+
+    private void ApplyPreviewChange(PreviewChange change)
     {
-        // The direction press precedes selection. Re-evaluate after each move:
-        // only a different effective video needs to be paused/canceled.
-        if (_suspendPreviewDuringScroll)
-            PausePreviewForScroll();
-
-        if (FileSystemPathIdentity.Equals(_currentPreviewVideoPath, targetVideoPath))
-            return;
-
-        // A theme selection can return to the presented clip without a scroll
-        // release. Retire the other start before its queued first frame wins.
-        if (!_suspendPreviewDuringScroll && _activePreviewIndex is 0 or 1 &&
-            _expectedPreviewSurfaceIndex is 0 or 1 && _expectedPreviewSurfaceIndex != _activePreviewIndex &&
-            _expectedPreviewFrameGeneration == _previewPlayGeneration &&
-            !string.IsNullOrEmpty(targetVideoPath) &&
-            FileSystemPathIdentity.Equals(_presentedPreviewVideoPath, targetVideoPath))
+        if (change.Stop is int obsolete)
+            StopPreviewPlayer(obsolete);
+        if (change.Pause is int index)
         {
-            CancelUnpresentedPreview();
-            _pausedPreviewIndex = _activePreviewIndex;
-            ResumePreviewPlayer();
-            return;
+            try
+            {
+                if (_previewOutput != null) _previewOutput.Pause(index);
+                else GetMediaPlayer(index)?.Pause();
+            }
+            catch (Exception ex)
+            {
+                _ = ReportVideoPlaybackFailureAsync(index, "PausePreview", ex);
+            }
         }
 
-        // The frame currently presented belongs to the previous selection. Themes
-        // that gate their video slot with IsVideoVisible can now show the new
-        // screenshot until the first frame of the new preview is ready.
-        IsVideoVisible = false;
-
-        if (string.IsNullOrEmpty(targetVideoPath))
-            StopVideo();
+        // A no-media transition can leave audio unusable on bundled LibVLC builds.
+        if (change.RecreatePlayer) _forceRecreateMediaPlayerNextTime = true;
+        if (change.StopAll) StopVideo();
+        else if (change.Resume is int resume) ResumePreviewPlayer(resume);
+        else if (change.Start is { } start) SchedulePreviewStart(start);
+        else PublishPreview();
     }
-    
+
     // ----------------------------
     // Debounce / scheduling
     // ----------------------------
@@ -464,7 +427,7 @@ public partial class BigModeViewModel
         if (!_isViewReady || _isLaunching)
             return;
 
-        if (_suspendPreviewDuringScroll)
+        if (_preview.Scrolling)
             return;
 
         // Theme capability: if video is not allowed, ensure preview is stopped.
@@ -505,7 +468,7 @@ public partial class BigModeViewModel
         // Recheck missing/sibling files at the settled playback boundary. Negative
         // results are shared only within a selection, never across navigation.
         _selectionVideoResolved = false;
-        if (_disposed == 0 && !_suspendPreviewDuringScroll && !_isLaunching && !IsAchievementsOverlayOpen && !IsAlphabetNavigationOpen && !IsSearchOpen)
+        if (_disposed == 0 && !_preview.Scrolling && !_isLaunching && !IsAchievementsOverlayOpen && !IsAlphabetNavigationOpen && !IsSearchOpen)
             TriggerPreviewPlayback();
     }
 
@@ -582,7 +545,7 @@ public partial class BigModeViewModel
         var targetVideoPath = CanShowVideo ? ResolvePreviewVideoPath() : null;
 
         if (!string.IsNullOrWhiteSpace(targetVideoPath) &&
-            !FileSystemPathIdentity.Equals(_presentedPreviewVideoPath, targetVideoPath))
+            !FileSystemPathIdentity.Equals(_preview.Display.Path, targetVideoPath))
         {
             _pendingBezelPath = bezelPath;
             _pendingBezelVideoPath = targetVideoPath;
@@ -761,17 +724,13 @@ public partial class BigModeViewModel
             media, Report, events == null ? null : () => events.DetachEvents(Report));
     }
 
-    private int GetInactivePreviewIndex()
+    private void PublishPreview()
     {
-        if (_activePreviewIndex is 0 or 1)
-            return _activePreviewIndex == 0 ? 1 : 0;
-
-        return 0;
-    }
-
-    private void UpdateMainVideoIsPlaying()
-    {
-        MainVideoIsPlaying = _mainVideoIsPlayingA || _mainVideoIsPlayingB;
+        var display = _preview.Display;
+        MainVideoIsPlaying = display.Playing;
+        MainVideoActiveSurfaceIndex = display.Surface;
+        IsVideoVisible = display.Visible;
+        MainVideoFrameRevision = display.Revision;
     }
 
     /// <summary>
@@ -847,22 +806,10 @@ public partial class BigModeViewModel
     internal PreviewPresentationState GetPreviewPresentationState()
     {
         var targetPath = CanShowVideo ? ResolvePreviewVideoPath() : null;
-        var activeSurfaceHasFrame = MainVideoActiveSurfaceIndex switch
-        {
-            0 => _mainVideoHasFrameA,
-            1 => _mainVideoHasFrameB,
-            _ => false
-        };
-
-        var canReuseCurrentFrame =
-            !string.IsNullOrWhiteSpace(targetPath) &&
-            FileSystemPathIdentity.Equals(_presentedPreviewVideoPath, targetPath) &&
-            activeSurfaceHasFrame;
-
         return new PreviewPresentationState(
             HasTargetVideo: !string.IsNullOrWhiteSpace(targetPath),
-            CanReuseCurrentFrame: canReuseCurrentFrame,
-            FrameRevision: MainVideoFrameRevision);
+            CanReuseCurrentFrame: _preview.CanReuse(targetPath),
+            FrameRevision: _preview.Display.Revision);
     }
 
     private string? ResolveItemVideoPath(MediaItem? item, MediaNode? node)
@@ -976,106 +923,47 @@ public partial class BigModeViewModel
         if (_disposed != 0)
             return;
 
-        if (!CanShowVideo || !_isViewReady || _isLaunching)
-        {
-            StopVideo();
-            return;
-        }
-
-        if (string.IsNullOrEmpty(videoPath))
-        {
-            // No video available for the current selection. We mark the current
-            // player instance as "suspect" so that the next playback start will
-            // recreate the MediaPlayer from scratch. This is a defensive
-            // workaround for platform-specific LibVLC issues in bundled runtimes
-            // (e.g. AppImage), where reusing the same player across "no-media"
-            // transitions can sometimes leave the audio output in a bad state
-            _forceRecreateMediaPlayerNextTime = true;
-
-            StopVideo();
-            return;
-        }
-
-        if (FileSystemPathIdentity.Equals(_currentPreviewVideoPath, videoPath))
-        {
-            if ((_mainVideoIsPlayingA || _mainVideoIsPlayingB) ||
-                FileSystemPathIdentity.Equals(_pendingPreviewVideoPath, videoPath))
-                return;
-        }
-
-        _currentPreviewVideoPath = videoPath;
-
-        // Cancel pending delayed overlay hides from previous stop/scroll actions.
-        Interlocked.Increment(ref _overlayFadeGeneration);
-
-        // Ensure the overlay exists while we switch to the next surface.
-        IsVideoOverlayVisible = true;
-
-        var gen = Interlocked.Increment(ref _previewPlayGeneration);
-        Volatile.Write(ref _audioCrossfadeStartedGeneration, 0);
-        Volatile.Write(ref _mainVideoFrameReadyGeneration, 0);
-        Volatile.Write(ref _expectedPreviewFrameGeneration, gen);
-
-        var oldIndex = _activePreviewIndex;
-        var targetIndex = GetInactivePreviewIndex();
-        Volatile.Write(ref _expectedPreviewSurfaceIndex, targetIndex);
-
-        _pendingPreviewVideoPath = videoPath;
-        _pendingPreviewSurfaceIndex = targetIndex;
-        Volatile.Write(ref _pendingPreviewGeneration, gen);
-
-        _ = StartPlaybackAfterRenderAsync(videoPath, gen, targetIndex, oldIndex);
-        _ = FallbackStopOldAfterTimeoutAsync(oldIndex, targetIndex, gen);
+        ApplyPreviewChange(_preview.Request(videoPath, CanShowVideo && _isViewReady && !_isLaunching));
     }
 
-    private async Task StartPlaybackAfterRenderAsync(string videoPath, int generation, int targetIndex, int oldIndex)
+    private void SchedulePreviewStart(PreviewStart start)
+    {
+        Interlocked.Increment(ref _overlayFadeGeneration);
+        IsVideoOverlayVisible = true;
+        Volatile.Write(ref _audioCrossfadeStartedGeneration, 0);
+        _ = StartPlaybackAfterRenderAsync(start);
+        if (start.Previous >= 0)
+            _ = FallbackStopOldAfterTimeoutAsync(start);
+    }
+
+    private async Task StartPlaybackAfterRenderAsync(PreviewStart start)
     {
         try
         {
             await UiThreadHelper.YieldToDispatcherAsync(DispatcherPriority.Render);
             await Task.Delay(VideoStartSettleDelay).ConfigureAwait(false);
-            await UiThreadHelper.InvokeAsync(
-                () => StartPlaybackOnUiThread(videoPath, generation, targetIndex, oldIndex),
+            await UiThreadHelper.InvokeAsync(() => StartPlaybackOnUiThread(start),
                 DispatcherPriority.Render).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            // Preview startup is fire-and-forget. A closing dispatcher or a
-            // playback failure must therefore not surface as an unobserved task.
-            UiThreadHelper.Post(() => ClearPendingPreviewStart(generation), DispatcherPriority.Background);
-            _ = ReportVideoPlaybackFailureAsync(targetIndex, "StartAfterRender", ex, generation);
+            UiThreadHelper.Post(() => _preview.AfterRender(start, allowed: false), DispatcherPriority.Background);
+            _ = ReportVideoPlaybackFailureAsync(start.Surface, "StartAfterRender", ex, start.Generation);
         }
     }
 
-    private void StartPlaybackOnUiThread(string videoPath, int generation, int targetIndex, int oldIndex)
+    private void StartPlaybackOnUiThread(PreviewStart start)
     {
         if (!UiThreadHelper.CheckAccess())
             throw new InvalidOperationException("Preview playback must be started on the UI thread.");
 
-        if (generation != Volatile.Read(ref _previewPlayGeneration))
-        {
-            ClearPendingPreviewStart(generation);
+        if (!_preview.AfterRender(start, _disposed == 0 && _isViewReady && !_isLaunching))
             return;
-        }
 
-        if (_disposed != 0 || !_isViewReady || _isLaunching)
-        {
-            ClearPendingPreviewStart(generation);
-            return;
-        }
-
-        if (!FileSystemPathIdentity.Equals(_currentPreviewVideoPath, videoPath))
-        {
-            ClearPendingPreviewStart(generation);
-            return;
-        }
-
-        if (targetIndex != Volatile.Read(ref _pendingPreviewSurfaceIndex))
-        {
-            ClearPendingPreviewStart(generation);
-            return;
-        }
-
+        var targetIndex = start.Surface;
+        var oldIndex = start.Previous;
+        var generation = start.Generation;
+        var videoPath = start.Path;
         BeginVideoPlayback(targetIndex, GetSurface(targetIndex).VideoPath, generation, playbackExpected: false);
         try
         {
@@ -1086,9 +974,11 @@ public partial class BigModeViewModel
             var player = _previewOutput == null ? EnsureMediaPlayerForIndex(targetIndex, forceRecreate) : null;
 
             // Ensure the target surface is idle before reusing it.
-            var targetIsPlaying = targetIndex == 0 ? _mainVideoIsPlayingA : _mainVideoIsPlayingB;
-            if ((targetIsPlaying || GetPreviewMedia(targetIndex) != null) && !StopPreviewPlayer(targetIndex))
+            if ((_preview.IsPlaying(targetIndex) || GetPreviewMedia(targetIndex) != null) && !StopPreviewPlayer(targetIndex))
+            {
+                _preview.StartCompleted(start, false);
                 return;
+            }
 
             if (player != null)
             {
@@ -1099,9 +989,10 @@ public partial class BigModeViewModel
                 player.Volume = 0;
             }
 
-            Volatile.Write(ref _mainVideoFrameReadyGeneration, 0);
             BeginVideoPlayback(targetIndex, videoPath, generation);
-            if (!(player?.Play() ?? _previewOutput!.Play(targetIndex, videoPath, GetSurface(targetIndex))))
+            var started = player?.Play() ?? _previewOutput!.Play(targetIndex, videoPath, GetSurface(targetIndex));
+            _preview.StartCompleted(start, started);
+            if (!started)
             {
                 _ = ReportVideoPlaybackFailureAsync(targetIndex, "Play", generation: generation);
                 StopPreviewPlayer(targetIndex);
@@ -1112,7 +1003,7 @@ public partial class BigModeViewModel
             // when the first video frame takes time to arrive.
             var audioFadeMs = ResolveAudioFadeDurationMs(VideoFadeDurationMs);
             var fromPlayer = oldIndex is 0 or 1 ? GetMediaPlayer(oldIndex) : null;
-            var hasFromPlaying = oldIndex == 0 ? _mainVideoIsPlayingA : oldIndex == 1 && _mainVideoIsPlayingB;
+            var hasFromPlaying = oldIndex >= 0 && _preview.IsPlaying(oldIndex);
 
             if (audioFadeMs == 0 || fromPlayer == null || !hasFromPlaying)
             {
@@ -1127,28 +1018,20 @@ public partial class BigModeViewModel
 
             _ = StartAudioFallbackAfterDelayAsync(oldIndex, targetIndex, generation);
 
-            if (targetIndex == 0)
-                _mainVideoIsPlayingA = true;
-            else
-                _mainVideoIsPlayingB = true;
-
-            UpdateMainVideoIsPlaying();
+            PublishPreview();
 
             // Defensive: keep the background channel alive after preview changes.
             EnsureSecondaryBackgroundPlayingIfReady();
         }
         catch (Exception ex)
         {
+            _preview.StartCompleted(start, false);
             // Best-effort: preview must never crash the UI.
             GetSurface(targetIndex).VideoPath = videoPath;
             _ = ReportVideoPlaybackFailureAsync(targetIndex, "StartPreview", ex, generation,
                 requirePlaybackExpected: false);
             if (GetPreviewMedia(targetIndex) != null)
                 StopPreviewPlayer(targetIndex);
-        }
-        finally
-        {
-            ClearPendingPreviewStart(generation);
         }
     }
 
@@ -1163,19 +1046,10 @@ public partial class BigModeViewModel
         if (_disposed != 0)
             return;
 
-        Interlocked.Increment(ref _previewPlayGeneration);
-
+        _preview.Stop();
         CancelPreviewDebounce();
-
-        ClearPendingPreviewStart();
-        ClearPausedPreviewState();
-        IsVideoVisible = false;
-
-        // Main channel: Reset status
+        PublishPreview();
         MainVideoHasContent = false;
-        Volatile.Write(ref _expectedPreviewFrameGeneration, 0);
-        Volatile.Write(ref _expectedPreviewSurfaceIndex, -1);
-        Volatile.Write(ref _mainVideoFrameReadyGeneration, 0);
         Volatile.Write(ref _audioCrossfadeStartedGeneration, 0);
 
         // AppImage workaround: force a fresh MediaPlayer on the next preview start
@@ -1186,183 +1060,44 @@ public partial class BigModeViewModel
         var fadeGen = Interlocked.Increment(ref _overlayFadeGeneration);
         _ = HideOverlayAfterFadeAsync(fadeGen);
 
-        MainVideoActiveSurfaceIndex = -1;
-        _activePreviewIndex = -1;
-        _presentedPreviewVideoPath = null;
-
         StopPreviewPlayer(0);
         StopPreviewPlayer(1);
-
-        _currentPreviewVideoPath = null;
 
         // Main stop should not impact the background channel.
         EnsureSecondaryBackgroundPlayingIfReady();
     }
 
-    private void CancelUnpresentedPreview()
+    private bool ResumePreviewPlayer(int index)
     {
-        Interlocked.Increment(ref _previewPlayGeneration);
-        if (_expectedPreviewSurfaceIndex != _activePreviewIndex)
-            StopPreviewPlayer(_expectedPreviewSurfaceIndex);
-        ClearPendingPreviewStart();
-        _currentPreviewVideoPath = _presentedPreviewVideoPath;
+        if (_previewOutput != null)
+            return TryResumePausedPreview(() => _previewOutput.Resume(index));
+
+        var player = GetMediaPlayer(index);
+        if (player != null)
+            return TryResumePausedPreview(() => player.Play());
+
+        StopVideo();
+        return false;
     }
 
-    private void PausePreviewForScroll()
-    {
-        if (!UiThreadHelper.CheckAccess())
-        {
-            UiThreadHelper.Post(PausePreviewForScroll, DispatcherPriority.Background);
-            return;
-        }
-
-        if (_previewPausedForScroll)
-            return;
-
-        var targetVideoPath = ResolvePreviewVideoPath();
-        var activePlayerIsPlaying = _activePreviewIndex switch
-        {
-            0 => _mainVideoIsPlayingA,
-            1 => _mainVideoIsPlayingB,
-            _ => false
-        };
-        // Play() has already returned, but its first-frame notification may be
-        // queued behind controller input. The pending-start fields have been
-        // cleared by then, so this is a distinct phase from a render-waiting start.
-        var startingPlayerIsPlaying = _expectedPreviewSurfaceIndex switch
-        {
-            0 => _mainVideoIsPlayingA,
-            1 => _mainVideoIsPlayingB,
-            _ => false
-        };
-        var awaitingFirstFrame = _expectedPreviewSurfaceIndex != _activePreviewIndex &&
-                                 _expectedPreviewFrameGeneration == _previewPlayGeneration &&
-                                 startingPlayerIsPlaying;
-        if (!string.IsNullOrEmpty(targetVideoPath) &&
-            FileSystemPathIdentity.Equals(_currentPreviewVideoPath, targetVideoPath) &&
-            (FileSystemPathIdentity.Equals(_pendingPreviewVideoPath, targetVideoPath) ||
-             awaitingFirstFrame ||
-             (activePlayerIsPlaying && FileSystemPathIdentity.Equals(_presentedPreviewVideoPath, targetVideoPath))))
-        {
-            // Shared node fallbacks must keep their playback position, including
-            // a first start that is still waiting for render/the initial frame.
-            return;
-        }
-
-        _previewPausedForScroll = true;
-        // A start already waiting for render must not begin behind a held direction.
-        if (_pendingPreviewVideoPath != null ||
-            (_expectedPreviewSurfaceIndex is 0 or 1 && _expectedPreviewSurfaceIndex != _activePreviewIndex))
-        {
-            CancelUnpresentedPreview();
-        }
-        _pausedPreviewVideoPath = _presentedPreviewVideoPath;
-        _pausedPreviewIndex = _activePreviewIndex;
-
-        if (_pausedPreviewIndex is 0 or 1)
-        {
-            var player = GetMediaPlayer(_pausedPreviewIndex);
-            _previewOutput?.Pause(_pausedPreviewIndex);
-            if (player != null)
-            {
-                try
-                {
-                    player.Pause();
-                }
-                catch (Exception ex)
-                {
-                    _ = ReportVideoPlaybackFailureAsync(_pausedPreviewIndex, "PausePreview", ex);
-                }
-            }
-        }
-    }
-
-    private bool TryResumePausedPreviewForCurrentSelection()
-    {
-        if (!_previewPausedForScroll)
-            return false;
-
-        _previewPausedForScroll = false;
-
-        var targetVideoPath = ResolvePreviewVideoPath();
-        if (string.IsNullOrEmpty(targetVideoPath) ||
-            string.IsNullOrEmpty(_pausedPreviewVideoPath) ||
-            !FileSystemPathIdentity.Equals(targetVideoPath, _pausedPreviewVideoPath))
-        {
-            ClearPausedPreviewState();
-            return false;
-        }
-
-        return ResumePreviewPlayer();
-    }
-
-    private bool ResumePreviewPlayer()
-    {
-        if (_previewOutput != null && _pausedPreviewIndex is 0 or 1)
-            return TryResumePausedPreview(() => _previewOutput.Resume(_pausedPreviewIndex));
-
-        var player = _pausedPreviewIndex is 0 or 1 ? GetMediaPlayer(_pausedPreviewIndex) : null;
-        if (player == null)
-        {
-            StopVideo();
-            return false;
-        }
-
-        return TryResumePausedPreview(() => player.Play());
-    }
-
-    // Keep native playback injectable at this narrow boundary so failure and
-    // restart state can be verified without constructing a VLC player.
     private bool TryResumePausedPreview(Func<bool> play)
     {
         var resumed = false;
+        var index = _preview.Display.Surface;
         try
         {
             resumed = play();
             if (!resumed)
-                _ = ReportVideoPlaybackFailureAsync(_pausedPreviewIndex, "ResumePreview");
+                _ = ReportVideoPlaybackFailureAsync(index, "ResumePreview");
         }
         catch (Exception ex)
         {
-            _ = ReportVideoPlaybackFailureAsync(_pausedPreviewIndex, "ResumePreview", ex);
+            _ = ReportVideoPlaybackFailureAsync(index, "ResumePreview", ex);
         }
 
-        if (!resumed)
-        {
-            // Clear playing flags and the current/pending paths together. Merely
-            // returning false would let PlayPreviewForPath mistake the failed
-            // player for an already running preview of the same path.
-            StopVideo();
-            return false;
-        }
-
-        ClearPausedPreviewState();
-        IsVideoOverlayVisible = true;
-        IsVideoVisible = true;
-        return true;
-    }
-
-    private void ClearPausedPreviewState()
-    {
-        _previewPausedForScroll = false;
-        _pausedPreviewVideoPath = null;
-        _pausedPreviewIndex = -1;
-    }
-
-    private void ClearPendingPreviewStart(int generation)
-    {
-        if (generation != Volatile.Read(ref _pendingPreviewGeneration))
-            return;
-
-        _pendingPreviewVideoPath = null;
-        _pendingPreviewSurfaceIndex = -1;
-    }
-
-    private void ClearPendingPreviewStart()
-    {
-        _pendingPreviewVideoPath = null;
-        _pendingPreviewSurfaceIndex = -1;
-        Volatile.Write(ref _pendingPreviewGeneration, 0);
+        if (resumed) IsVideoOverlayVisible = true;
+        ApplyPreviewChange(_preview.ResumeCompleted(resumed));
+        return resumed;
     }
 
     private bool StopPreviewPlayer(int index)
@@ -1375,26 +1110,8 @@ public partial class BigModeViewModel
         // thread, even if Stopped fired inline, is late, or was never emitted.
         var stopped = ReleaseVideoPlayer(index, GetMediaPlayer(index), TakePreviewMedia(index), "Preview");
 
-        if (index == 0)
-        {
-            _mainVideoIsPlayingA = false;
-            _mainVideoHasFrameA = false;
-        }
-        else
-        {
-            _mainVideoIsPlayingB = false;
-            _mainVideoHasFrameB = false;
-        }
-
-        UpdateMainVideoIsPlaying();
-
-        if (index == _activePreviewIndex && !_mainVideoHasFrameA && !_mainVideoHasFrameB)
-        {
-            _activePreviewIndex = -1;
-            _presentedPreviewVideoPath = null;
-            MainVideoActiveSurfaceIndex = -1;
-        }
-
+        _preview.Stopped(index);
+        PublishPreview();
         return stopped;
     }
 
@@ -1438,8 +1155,8 @@ public partial class BigModeViewModel
 
         UiThreadHelper.Post(() =>
         {
-            if (_disposed != 0 || generation != _previewPlayGeneration ||
-                _mainVideoFrameReadyGeneration == generation || _videoPlaybackExpected[toIndex] == 0)
+            if (_disposed != 0 || generation != _preview.Generation ||
+                Volatile.Read(ref _frameToCapture)?.Generation != generation || _videoPlaybackExpected[toIndex] == 0)
                 return;
 
             var audioFadeMs = ResolveAudioFadeDurationMs(VideoFadeDurationMs);
@@ -1483,7 +1200,7 @@ public partial class BigModeViewModel
             if (fadeGen != Volatile.Read(ref _audioFadeGeneration))
                 return;
 
-            if (previewGen != Volatile.Read(ref _previewPlayGeneration))
+            if (previewGen != _preview.Generation)
                 return;
 
             var t = (double)i / steps;
@@ -1503,45 +1220,25 @@ public partial class BigModeViewModel
         }
     }
 
-    private async Task StopPreviewPlayerAfterDelayAsync(int index, int generation, int delayMs)
+    private async Task StopPreviewPlayerAfterDelayAsync(PreviewStart start, int delayMs)
     {
-        if (index is not (0 or 1))
-            return;
-
-        try
+        await Task.Delay(delayMs).ConfigureAwait(false);
+        UiThreadHelper.Post(() =>
         {
-            await Task.Delay(delayMs).ConfigureAwait(false);
-        }
-        catch
-        {
-            return;
-        }
-
-        UiThreadHelper.Post(() => CompleteDelayedPreviewStop(index, generation, index),
-            DispatcherPriority.Background);
+            if (_preview.FadeCompleted(start) is int index)
+                StopPreviewPlayer(index);
+        }, DispatcherPriority.Background);
     }
 
-    private async Task FallbackStopOldAfterTimeoutAsync(int oldIndex, int targetIndex, int generation)
+    private async Task FallbackStopOldAfterTimeoutAsync(PreviewStart start)
     {
-        if (oldIndex is not (0 or 1) || targetIndex is not (0 or 1))
-            return;
-
-        try
-        {
-            await Task.Delay(VideoStartTimeout).ConfigureAwait(false);
-        }
-        catch
-        {
-            return;
-        }
-
-        UiThreadHelper.Post(() => CompleteDelayedPreviewStop(oldIndex, generation, targetIndex),
-            DispatcherPriority.Background);
+        await Task.Delay(VideoStartTimeout).ConfigureAwait(false);
+        UiThreadHelper.Post(() => CompletePreviewTimeout(start), DispatcherPriority.Background);
     }
 
-    private void CompleteDelayedPreviewStop(int index, int generation, int protectedActiveIndex)
+    internal void CompletePreviewTimeout(PreviewStart start)
     {
-        if (_disposed == 0 && generation == _previewPlayGeneration && _activePreviewIndex != protectedActiveIndex)
+        if (_preview.FirstFrameTimeout(start) is int index)
             StopPreviewPlayer(index);
     }
 
@@ -1559,12 +1256,9 @@ public partial class BigModeViewModel
         if (generation != Volatile.Read(ref _overlayFadeGeneration))
             return;
 
-        if (IsVideoVisible)
-            return;
-
         await UiThreadHelper.InvokeAsync(() =>
         {
-            if (_disposed == 0 && generation == _overlayFadeGeneration && !IsVideoVisible)
+            if (_disposed == 0 && generation == _overlayFadeGeneration && !_preview.Display.Visible)
                 IsVideoOverlayVisible = false;
         }, DispatcherPriority.Background);
     }

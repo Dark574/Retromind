@@ -959,12 +959,13 @@ BigMode is an overlay workflow with clear host/VM split:
   rule and independently falls back to its Default system subtheme
 - node-aware artwork resolution and fallback overrides (logo/marquee etc.)
 - wallpaper-aware screenshot fallback for themes that must avoid decoding two full-screen backgrounds for one selection
-- dual preview surfaces with crossfade and defensive playback sequencing; presentation state avoids stale
-  frames and unnecessary restarts when multiple items share the same node fallback video
-- secondary background video channel support
-- owns preview/background player sequencing and reports video failures to `IErrorService`; native frame
-  allocation and callback safety remain in `LibVlcVideoSurface`, and bitmap presentation remains in
-  `VideoSurfaceControl`. Error reporting never performs playback recovery or changes crossfade generations
+- delegates main preview selection, start validity and presentation to one internal
+  `BigModePreviewCoordinator` per session. The VM resolves paths, executes the requested player actions
+  and projects the coordinator's display state onto the existing theme bindings
+- owns both main players, media references, scheduling, audio, overlays, bezels and the separate background
+  channel. The VM reports video failures to `IErrorService`. Native frame allocation and callback safety
+  remain in `LibVlcVideoSurface`, and bitmap presentation remains in `VideoSurfaceControl`. Error reporting
+  never performs playback recovery or changes crossfade generations
 - attract mode (theme-driven idle navigation)
 - selection processing validates existing item/category indices against the current source and selected
   object before falling back to a linear lookup; counters and carousel helpers reuse valid indices
@@ -1132,20 +1133,32 @@ KeyUp may have occurred in another application; key-downs while inactive are con
 notifications do not clear the hold protection of an open overlay. Reactivation synchronizes only keyboard
 state, preserving fresh controller presses already accepted by the input bridge. Ordinary overlay changes still consume
 held keys until KeyUp. No old navigation repeat is replayed when the window regains focus.
-Beginning a scroll cancels pending preview debounce work. A playing or pending preview with the same
-effective video path keeps running/starting across selection changes, including shared node fallbacks.
-This includes the interval after native `Play()` returns and clears the pending-start fields but before
-the first frame is presented; the expected surface, playing flags and matching generation identify it.
-Moving to a different effective video pauses the presented player and cancels obsolete render starts;
-only an actually presented player can be resumed. Achievement/Home/launch transitions retain their
-existing stop and restart boundaries.
-If a theme selects the presented video again while another surface awaits its first frame, BigMode
-invalidates that start immediately, stops the incoming player and resumes the presented one. This also
-covers direct selection changes without a direction release. A queued frame or timeout from the
-abandoned start cannot replace or stop the retained preview. A completed switch still uses the theme fade.
-Resuming a paused player reports success and restores visibility only after `Play()` succeeds. A failed
-or throwing resume, or a missing paused player, stops and clears the main preview state before returning
-to the regular debounced start path; stale playing flags cannot suppress a restart of the same video.
+
+**Main preview lifetime**
+
+The UI thread delivers selection, scroll, permission, playback result, first frame, fade, timeout and
+shutdown events to the coordinator. It has no dispatcher, clock, file access or player references.
+It distinguishes the requested path from the surface and path actually presented. A render request
+carries an immutable `PreviewStart` with its generation, path, target slot and previous slot. Returning
+from `Play()` successfully only marks that slot as playing. A matching first frame advances the display
+revision once and chooses an immediate cut or a deferred stop after the theme fade. If the first frame
+takes too long, the timeout retires the previous player and still allows the incoming frame.
+
+The VM arms a single first-frame registration under the playback diagnostics lock before calling
+`Play()`. A native callback claims it once and queues the captured start for UI processing. The
+coordinator checks the session's current start by identity, generation, phase and surface. The same
+identity protects render, fade and timeout work when a slot is reused. A fresh LibVLC `FrameReady`
+callback carries no start identifier. Reuse relies on disarming before synchronous player stop,
+completion of that stop and the surface's buffer lifetime. Session shutdown invalidates pending work
+before handing player and buffer ownership to asynchronous teardown.
+
+Beginning a scroll cancels pending preview debounce work. A shared node fallback keeps its position
+during render wait, between play and first frame, and after presentation. A changed path pauses the
+presented player and cancels an unpresented start. Releasing the last input resumes a matching player.
+Direct theme selection can also return to the presented path, cancel the incoming start and resume
+without a direction release. Visibility returns after a successful resume. A missing player or failed
+resume clears the main preview before a debounced retry. Achievement, Home and launch transitions
+retain their existing stop and restart boundaries.
 
 Preview resolution shares one result, including a missing video or node fallback, among consumers of the
 current selection. Selection/context changes, observed library edits and explicit cache invalidation drop

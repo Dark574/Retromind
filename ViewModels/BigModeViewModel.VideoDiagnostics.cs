@@ -34,6 +34,9 @@ public partial class BigModeViewModel
             Volatile.Write(ref _videoPlaybackGenerations[index], generation);
             _videoPlaybackFailureReported[index] = 0;
             _videoPlaybackExpected[index] = playbackExpected ? 1 : 0;
+            if (index < 2 && playbackExpected && _preview.Starting is { } start &&
+                start.Surface == index && start.Generation == generation)
+                Volatile.Write(ref _frameToCapture, start);
         }
     }
 
@@ -42,7 +45,11 @@ public partial class BigModeViewModel
         if (index is >= 0 and < 3)
         {
             lock (_videoDiagnosticsLock)
+            {
                 _videoPlaybackExpected[index] = 0;
+                if (_frameToCapture?.Surface == index)
+                    Volatile.Write(ref _frameToCapture, null);
+            }
         }
     }
 
@@ -87,7 +94,7 @@ public partial class BigModeViewModel
                 var attempt = _videoPlaybackGenerations[index];
                 if (generation.HasValue && generation.Value != attempt)
                     return;
-                if (index < 2 && attempt != Volatile.Read(ref _previewPlayGeneration))
+                if (index < 2 && attempt != _preview.Generation)
                     return;
                 if (expectedPlayer != null && !ReferenceEquals(expectedPlayer,
                         index == 2 ? _secondaryPlayer : GetMediaPlayer(index)))

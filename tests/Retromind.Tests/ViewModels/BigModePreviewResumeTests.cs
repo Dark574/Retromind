@@ -21,11 +21,11 @@ public sealed class BigModePreviewResumeTests
             var path = temp.CreateFile("Library/video.mp4");
             using var fixture = CreatePausedFixture(path, surface);
             // An obsolete incoming surface must also cease to suppress a retry.
-            fixture.Set("_mainVideoIsPlayingA", true);
-            fixture.Set("_mainVideoIsPlayingB", true);
-            fixture.Set("_pendingPreviewVideoPath", path);
-            fixture.Set("_pendingPreviewSurfaceIndex", 1 - surface);
-            fixture.Set("_pendingPreviewGeneration", 7);
+            Assert.Equal(surface, fixture.Preview.EndScroll(path));
+            var other = fixture.Preview.Request("other.mp4", allowed: true).Start!;
+            Assert.True(fixture.Preview.AfterRender(other, allowed: true));
+            fixture.Preview.StartCompleted(other, succeeded: true);
+            Assert.NotNull(fixture.Preview.Request(path, allowed: true).Start);
             var visibleDuringPlay = false;
             var overlayVisibleDuringPlay = false;
             var calls = 0;
@@ -57,13 +57,12 @@ public sealed class BigModePreviewResumeTests
             using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Retromind.AppImage")), ("APPDIR", null));
             var path = temp.CreateFile("Library/video.mp4");
             using var fixture = CreatePausedFixture(path, surface);
-            fixture.Set("_suspendPreviewDuringScroll", true);
 
             // Exercise the real caller: a missing native player must not leave
             // stale playing flags that cause the debounced retry to be skipped.
             fixture.Call("ResumePreviewAfterScroll");
 
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
             AssertStopped(fixture);
             AssertSameVideoCanRestart(fixture, path);
         });
@@ -89,6 +88,8 @@ public sealed class BigModePreviewResumeTests
                 return true;
             }
 
+            var generation = fixture.Preview.Generation;
+            Assert.Equal(surface, fixture.Preview.EndScroll(path));
             Assert.True(TryResume(fixture, Play));
             Assert.Equal(1, calls);
             Assert.False(visibleDuringPlay);
@@ -96,13 +97,13 @@ public sealed class BigModePreviewResumeTests
             Assert.True(fixture.Vm.IsVideoVisible);
             Assert.True(fixture.Vm.IsVideoOverlayVisible);
             AssertPauseCleared(fixture);
-            Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
-            Assert.Equal(surface, fixture.Get<int>("_activePreviewIndex"));
-            Assert.Equal(path, fixture.Get<string?>("_currentPreviewVideoPath"));
-            Assert.Equal(path, fixture.Get<string?>("_presentedPreviewVideoPath"));
-            Assert.Equal(surface == 0, fixture.Get<bool>("_mainVideoIsPlayingA"));
-            Assert.Equal(surface == 1, fixture.Get<bool>("_mainVideoIsPlayingB"));
-            Assert.Null(fixture.Get<string?>("_pendingPreviewVideoPath"));
+            Assert.Equal(generation, fixture.Preview.Generation);
+            Assert.Equal(surface, fixture.Preview.Display.Surface);
+            Assert.Equal(path, fixture.Preview.TargetPath);
+            Assert.Equal(path, fixture.Preview.Display.Path);
+            Assert.Equal(surface == 0, fixture.Preview.IsPlaying(0));
+            Assert.Equal(surface == 1, fixture.Preview.IsPlaying(1));
+            Assert.Null(fixture.Preview.Rendering?.Path);
         });
 
     private static BigModeNavigationFixture CreatePausedFixture(string path, int surface)
@@ -115,18 +116,7 @@ public sealed class BigModePreviewResumeTests
         fixture.Session.ActivateSelected();
         fixture.Vm.CanShowVideo = true;
         fixture.Set("_isViewReady", true);
-        fixture.Set("_previewPlayGeneration", 7);
-        fixture.Set("_previewPausedForScroll", true);
-        fixture.Set("_pausedPreviewVideoPath", path);
-        fixture.Set("_pausedPreviewIndex", surface);
-        fixture.Set("_currentPreviewVideoPath", path);
-        fixture.Set("_presentedPreviewVideoPath", path);
-        fixture.Set("_activePreviewIndex", surface);
-        fixture.Set("_mainVideoActiveSurfaceIndex", surface);
-        fixture.Set("_mainVideoIsPlayingA", surface == 0);
-        fixture.Set("_mainVideoIsPlayingB", surface == 1);
-        fixture.Set("_mainVideoHasFrameA", surface == 0);
-        fixture.Set("_mainVideoHasFrameB", surface == 1);
+        fixture.SeedPreview(path, surface: surface, paused: true);
         fixture.Vm.IsVideoVisible = false;
         fixture.Vm.IsVideoOverlayVisible = false;
         return fixture;
@@ -138,36 +128,33 @@ public sealed class BigModePreviewResumeTests
 
     private static void AssertPauseCleared(BigModeNavigationFixture fixture)
     {
-        Assert.False(fixture.Get<bool>("_previewPausedForScroll"));
-        Assert.Null(fixture.Get<string?>("_pausedPreviewVideoPath"));
-        Assert.Equal(-1, fixture.Get<int>("_pausedPreviewIndex"));
+        Assert.False(fixture.Preview.Paused);
+        Assert.False(fixture.Preview.Scrolling);
     }
 
     private static void AssertStopped(BigModeNavigationFixture fixture)
     {
         AssertPauseCleared(fixture);
         Assert.False(fixture.Vm.IsVideoVisible);
-        Assert.False(fixture.Get<bool>("_mainVideoIsPlayingA"));
-        Assert.False(fixture.Get<bool>("_mainVideoIsPlayingB"));
-        Assert.False(fixture.Get<bool>("_mainVideoHasFrameA"));
-        Assert.False(fixture.Get<bool>("_mainVideoHasFrameB"));
-        Assert.Equal(-1, fixture.Get<int>("_activePreviewIndex"));
-        Assert.Null(fixture.Get<string?>("_currentPreviewVideoPath"));
-        Assert.Null(fixture.Get<string?>("_presentedPreviewVideoPath"));
-        Assert.Null(fixture.Get<string?>("_pendingPreviewVideoPath"));
-        Assert.Equal(-1, fixture.Get<int>("_pendingPreviewSurfaceIndex"));
+        Assert.False(fixture.Preview.IsPlaying(0));
+        Assert.False(fixture.Preview.IsPlaying(1));
+        Assert.Equal(-1, fixture.Preview.Display.Surface);
+        Assert.Null(fixture.Preview.TargetPath);
+        Assert.Null(fixture.Preview.Display.Path);
+        Assert.Null(fixture.Preview.Rendering?.Path);
+        Assert.Equal(-1, fixture.Preview.Rendering?.Surface ?? -1);
     }
 
     private static void AssertSameVideoCanRestart(BigModeNavigationFixture fixture, string path)
     {
-        var generation = fixture.Get<int>("_previewPlayGeneration");
+        var generation = fixture.Preview.Generation;
         try
         {
             Assert.True(fixture.Get<DispatcherTimer>("_previewDebounceTimer").IsEnabled);
             fixture.Call("OnPreviewDebounceTimerTick", null, EventArgs.Empty);
-            Assert.True(fixture.Get<int>("_previewPlayGeneration") > generation);
-            Assert.Equal(path, fixture.Get<string?>("_currentPreviewVideoPath"));
-            Assert.Equal(path, fixture.Get<string?>("_pendingPreviewVideoPath"));
+            Assert.True(fixture.Preview.Generation > generation);
+            Assert.Equal(path, fixture.Preview.TargetPath);
+            Assert.Equal(path, fixture.Preview.Rendering?.Path);
         }
         finally
         {

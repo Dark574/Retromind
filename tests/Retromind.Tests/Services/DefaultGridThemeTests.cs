@@ -134,7 +134,7 @@ public sealed class DefaultGridThemeTests
                 primaryVideoEnabled: true, secondaryVideoEnabled: false);
             using var fixture = new BigModeNavigationFixture([new MediaNode("Category"), new MediaNode("Other")]);
             fixture.Set("_theme", theme);
-            fixture.Set("_previewPlayGeneration", 7);
+            var generation = fixture.SeedPreview("category.mp4").Generation;
             var vm = fixture.Vm;
             var entries = vm.NavigationEntries;
             var selected = vm.SelectedEntry;
@@ -154,7 +154,7 @@ public sealed class DefaultGridThemeTests
             Assert.Equal(0, selectionChanges);
             Assert.Same(entries, vm.NavigationEntries);
             Assert.Same(selected, vm.SelectedEntry);
-            Assert.Equal(7, fixture.Get<int>("_previewPlayGeneration"));
+            Assert.Equal(generation, fixture.Preview.Generation);
             Assert.Equal(SceneMotionMode.Full, SceneMotion.GetMode(root));
         });
     }

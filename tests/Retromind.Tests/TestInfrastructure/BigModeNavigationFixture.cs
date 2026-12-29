@@ -44,7 +44,7 @@ internal sealed class BigModeNavigationFixture : IDisposable
         Set("_selectedItemIndex", -1);
         Set("_selectedCategoryIndex", -1);
         Set("_mainVideoActiveSurfaceIndex", -1);
-        Set("_activePreviewIndex", -1);
+        Set("_preview", new BigModePreviewCoordinator());
         Set("_videoDiagnosticsLock", Activator.CreateInstance(typeof(System.Threading.Lock)));
         Set("_videoPlaybackExpected", new int[3]);
         Set("_videoPlaybackGenerations", new int[3]);
@@ -56,6 +56,29 @@ internal sealed class BigModeNavigationFixture : IDisposable
             Settings, new Progress(), new Badges()));
         Call("InitializeNavigation");
         Call("InitializeHome", startOnHome);
+    }
+
+    internal BigModePreviewCoordinator Preview => Vm.Preview;
+
+    internal PreviewStart SeedPreview(string path, bool pending = false, int surface = 0,
+        bool awaitingFrame = false, bool paused = false)
+    {
+        Preview.InterruptScroll();
+        if (surface == 1) SeedPreview("prior.mp4");
+        var start = Preview.Request(path, allowed: true).Start!;
+        if (pending) return start;
+
+        Assert.True(Preview.AfterRender(start, allowed: true));
+        Preview.StartCompleted(start, succeeded: true);
+        if (start.Previous >= 0) Preview.Stopped(start.Previous);
+        if (!awaitingFrame) Assert.NotNull(Preview.FirstFrame(start, surface, fade: false));
+        if (paused)
+        {
+            Preview.BeginScroll(null);
+            Preview.Select("other.mp4");
+        }
+        Call("PublishPreview");
+        return start;
     }
 
     internal void Call(string name, params object?[] args) =>

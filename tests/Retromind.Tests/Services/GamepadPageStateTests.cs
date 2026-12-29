@@ -95,7 +95,7 @@ public sealed class GamepadPageStateTests
             Input(service, 1, button, false);
             dispatcher.RunJobs(DispatcherPriority.Input);
             BigModeInputLifecycleTests.AssertStopped(fixture);
-            Assert.False(fixture.Get<bool>("_suspendPreviewDuringScroll"));
+            Assert.False(fixture.Preview.Scrolling);
             Assert.Equal(1, oneShotEvents);
         });
 

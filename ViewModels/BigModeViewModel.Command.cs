@@ -349,24 +349,22 @@ public partial class BigModeViewModel
 
     private void SuspendPreviewForScroll()
     {
-        if (_suspendPreviewDuringScroll)
+        if (_disposed != 0 || _preview.Scrolling)
             return;
 
-        _suspendPreviewDuringScroll = true;
         CancelPreviewDebounce();
-        PausePreviewForScroll();
+        ApplyPreviewChange(_preview.BeginScroll(ResolvePreviewVideoPath()));
     }
 
     private void ResumePreviewAfterScroll()
     {
         if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress || IsAchievementsOverlayOpen || IsSearchOpen ||
-            !_suspendPreviewDuringScroll || _gamepadRepeatDirection != null || _gamepadRepeatPageDirection != 0 || _keyboardScrollActive)
+            !_preview.Scrolling || _gamepadRepeatDirection != null || _gamepadRepeatPageDirection != 0 || _keyboardScrollActive)
             return;
 
-        _suspendPreviewDuringScroll = false;
         _selectionVideoResolved = false;
 
-        if (TryResumePausedPreviewForCurrentSelection())
+        if (_preview.EndScroll(ResolvePreviewVideoPath()) is int index && ResumePreviewPlayer(index))
             return;
 
         TriggerPreviewPlaybackWithDebounce();
@@ -399,10 +397,7 @@ public partial class BigModeViewModel
         if (resumePreview && _disposed == 0 && !_isLaunching && !_isCloseRequestInProgress && !IsAchievementsOverlayOpen)
             ResumePreviewAfterScroll();
         else
-        {
-            _suspendPreviewDuringScroll = false;
-            ClearPausedPreviewState();
-        }
+            _preview.InterruptScroll();
     }
 
     public void NotifyNavigationInputLost() => EndNavigationScroll(resumePreview: true);
