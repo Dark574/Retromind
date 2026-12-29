@@ -24,6 +24,8 @@ internal static class CometProbeProgram
         {
             switch (args[0])
             {
+                case "--bigmode-session-probe":
+                    return await ViewModels.BigModeSessionIntegrationTests.RunProbeAsync(args[1], args[2]);
                 case Supervisor:
                     var run = await SuperviseAsync(args[1], args[2], int.Parse(args[3], CultureInfo.InvariantCulture));
                     Console.WriteLine(JsonSerializer.Serialize(run));

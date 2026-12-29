@@ -30,8 +30,9 @@ namespace Retromind.ViewModels;
 public partial class BigModeViewModel : ViewModelBase, IDisposable
 {
     // --- Dependencies (constructor-injected / core) ---
-    private readonly LibVLC _libVlc;
-    private readonly LibVLC _secondaryLibVlc;
+    private readonly LibVLC? _libVlc;
+    private readonly LibVLC? _secondaryLibVlc;
+    private readonly IBigModePreviewOutput? _previewOutput;
     private readonly AppSettings _settings;
     private Theme _theme;
     private readonly SoundEffectService _soundEffectService;
@@ -556,7 +557,29 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
         bool startOnHome = false,
         IGogAchievementsProgressService? gogAchievementsProgressService = null,
         IStoreAchievementImageCacheService? storeAchievementImageCacheService = null)
+        : this(null, rootNodes, settings, theme, soundEffectService, gamepadService,
+            retroAchievementsProgressService, retroAchievementsBadgeService, steamAchievementsProgressService,
+            errorService, parentalFilterActive, startOnHome, gogAchievementsProgressService, storeAchievementImageCacheService)
     {
+    }
+
+    internal BigModeViewModel(
+        IBigModePreviewOutput? previewOutput,
+        ObservableCollection<MediaNode> rootNodes,
+        AppSettings settings,
+        Theme theme,
+        SoundEffectService soundEffectService,
+        GamepadService gamepadService,
+        IRetroAchievementsProgressService retroAchievementsProgressService,
+        IRetroAchievementsBadgeService retroAchievementsBadgeService,
+        ISteamAchievementsProgressService steamAchievementsProgressService,
+        IErrorService errorService,
+        bool parentalFilterActive,
+        bool startOnHome,
+        IGogAchievementsProgressService? gogAchievementsProgressService,
+        IStoreAchievementImageCacheService? storeAchievementImageCacheService)
+    {
+        _previewOutput = previewOutput;
         _rootNodes = rootNodes ?? throw new ArgumentNullException(nameof(rootNodes));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _settings.KeyboardBindings ??= new KeyboardBindingSettings();
@@ -632,13 +655,15 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
         
         try
         {
-            _libVlc = new LibVLC(enableDebugLogs: false, vlcOptions);
-            _secondaryLibVlc = new LibVLC(enableDebugLogs: false, secondaryVlcOptions);
-
-            _mediaPlayerA = CreateMediaPlayerForSurface(_libVlc, _videoSurfaceA, index: 0);
-            _mediaPlayerB = CreateMediaPlayerForSurface(_libVlc, _videoSurfaceB, index: 1);
-            _secondaryPlayer = CreateMediaPlayerForSurface(_secondaryLibVlc, _secondaryVideoSurface, index: 2);
-            MediaPlayer = _mediaPlayerA;
+            if (_previewOutput == null)
+            {
+                _libVlc = new LibVLC(enableDebugLogs: false, vlcOptions);
+                _secondaryLibVlc = new LibVLC(enableDebugLogs: false, secondaryVlcOptions);
+                _mediaPlayerA = CreateMediaPlayerForSurface(_libVlc, _videoSurfaceA, index: 0);
+                _mediaPlayerB = CreateMediaPlayerForSurface(_libVlc, _videoSurfaceB, index: 1);
+                _secondaryPlayer = CreateMediaPlayerForSurface(_secondaryLibVlc, _secondaryVideoSurface, index: 2);
+                MediaPlayer = _mediaPlayerA;
+            }
         }
         catch
         {
@@ -764,7 +789,7 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
         SecondaryVideoHasContent = false;
         SecondaryVideoIsPlaying = false;
 
-        if (!stopped || !_theme.SecondaryVideoEnabled || player == null || _secondaryVideoSurface == null)
+        if (!stopped || !_theme.SecondaryVideoEnabled || player == null || _secondaryVideoSurface == null || _secondaryLibVlc == null)
             return;
 
         // Resolve theme folder + theme-defined relative path for background video

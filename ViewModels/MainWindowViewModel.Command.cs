@@ -463,6 +463,9 @@ public partial class MainWindowViewModel
         await UiThreadHelper.InvokeAsync(EnterBigModeCoreAsync);
     }
 
+    internal Func<IBigModePreviewOutput>? CreatePreviewOutput { get; set; }
+    internal GamepadService Gamepad => _gamepadService;
+
     private Task EnterBigModeCoreAsync()
     {
         if (_libraryLoadFailed)
@@ -470,6 +473,7 @@ public partial class MainWindowViewModel
 
         var startOnHome = false;
         return _bigModeSession.OpenAsync(initialTheme => new BigModeViewModel(
+            CreatePreviewOutput?.Invoke(),
             RootItems,
             _currentSettings,
             initialTheme,

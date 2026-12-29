@@ -983,6 +983,14 @@ BigMode is an overlay workflow with clear host/VM split:
   BigMode bookmark is retained for re-enabling, while desktop selection continues to synchronize on exit.
 - mirrors final BigMode selection back into core app settings on exit
 
+The desktop owns the shared controller service. Each BigMode session subscribes for its own lifetime,
+owns its timers and playback resources, and uses the attached host's render notification to start previews.
+`DesktopBigModeSession` keeps the closing presentation reserved until `DisposeAsync` has awaited
+`VideoTeardown`. It then detaches the host and restores the desktop windows and selection.
+`BigModeSessionIntegrationTests` exercises this path through `EnterBigModeCommand` in an isolated
+portable profile. Its internal output substitute controls player calls and frame delivery through the
+real surfaces. Native decoding, audio output and compositor behavior require separate desktop checks.
+
 ### Mixed-library navigation (Stages A and B)
 
 `Services/BigMode/` owns the UI-independent navigation contract. Production BigMode uses exactly one
@@ -1131,6 +1139,10 @@ the first frame is presented; the expected surface, playing flags and matching g
 Moving to a different effective video pauses the presented player and cancels obsolete render starts;
 only an actually presented player can be resumed. Achievement/Home/launch transitions retain their
 existing stop and restart boundaries.
+If a theme selects the presented video again while another surface awaits its first frame, BigMode
+invalidates that start immediately, stops the incoming player and resumes the presented one. This also
+covers direct selection changes without a direction release. A queued frame or timeout from the
+abandoned start cannot replace or stop the retained preview. A completed switch still uses the theme fade.
 Resuming a paused player reports success and restores visibility only after `Play()` succeeds. A failed
 or throwing resume, or a missing paused player, stops and clears the main preview state before returning
 to the regular debounced start path; stale playing flags cannot suppress a restart of the same video.

@@ -12,6 +12,16 @@ using Retromind.Models;
 
 namespace Retromind.ViewModels;
 
+// Optional substitute for native output. The session still owns playback scheduling,
+// frame buffers, callbacks, transitions and teardown.
+internal interface IBigModePreviewOutput
+{
+    bool Play(int index, string path, LibVlcVideoSurface surface);
+    void Pause(int index);
+    bool Resume(int index);
+    void Stop(int index, bool dispose);
+}
+
 public partial class BigModeViewModel
 {
     private static readonly string[] VideoExtensionOrder =
@@ -404,6 +414,20 @@ public partial class BigModeViewModel
         if (FileSystemPathIdentity.Equals(_currentPreviewVideoPath, targetVideoPath))
             return;
 
+        // A theme selection can return to the presented clip without a scroll
+        // release. Retire the other start before its queued first frame wins.
+        if (!_suspendPreviewDuringScroll && _activePreviewIndex is 0 or 1 &&
+            _expectedPreviewSurfaceIndex is 0 or 1 && _expectedPreviewSurfaceIndex != _activePreviewIndex &&
+            _expectedPreviewFrameGeneration == _previewPlayGeneration &&
+            !string.IsNullOrEmpty(targetVideoPath) &&
+            FileSystemPathIdentity.Equals(_presentedPreviewVideoPath, targetVideoPath))
+        {
+            CancelUnpresentedPreview();
+            _pausedPreviewIndex = _activePreviewIndex;
+            ResumePreviewPlayer();
+            return;
+        }
+
         // The frame currently presented belongs to the previous selection. Themes
         // that gate their video slot with IsVideoVisible can now show the new
         // screenshot until the first frame of the new preview is ready.
@@ -720,6 +744,12 @@ public partial class BigModeViewModel
                 operation + context, index, ex);
         }
 
+        if (_previewOutput != null)
+        {
+            _previewOutput.Stop(index, disposePlayer);
+            return true;
+        }
+
         var events = disposePlayer ? player as VlcPreviewPlayer : null;
         events?.DisableEvents();
 
@@ -763,7 +793,7 @@ public partial class BigModeViewModel
 
         if (player is null)
         {
-            player = CreateMediaPlayerForSurface(_libVlc, GetSurface(index), index);
+            player = CreateMediaPlayerForSurface(_libVlc!, GetSurface(index), index);
             SetMediaPlayer(index, player);
         }
         else
@@ -1053,22 +1083,25 @@ public partial class BigModeViewModel
             var forceRecreate = _forceRecreateMediaPlayerNextTime;
             _forceRecreateMediaPlayerNextTime = false;
 
-            var player = EnsureMediaPlayerForIndex(targetIndex, forceRecreate);
+            var player = _previewOutput == null ? EnsureMediaPlayerForIndex(targetIndex, forceRecreate) : null;
 
             // Ensure the target surface is idle before reusing it.
             var targetIsPlaying = targetIndex == 0 ? _mainVideoIsPlayingA : _mainVideoIsPlayingB;
             if ((targetIsPlaying || GetPreviewMedia(targetIndex) != null) && !StopPreviewPlayer(targetIndex))
                 return;
 
-            var media = new Media(_libVlc, new Uri(videoPath));
-            SetPreviewMedia(targetIndex, media);
-            player.Media = media;
-            player.Mute = false;
-            player.Volume = 0;
+            if (player != null)
+            {
+                var media = new Media(_libVlc!, new Uri(videoPath));
+                SetPreviewMedia(targetIndex, media);
+                player.Media = media;
+                player.Mute = false;
+                player.Volume = 0;
+            }
 
             Volatile.Write(ref _mainVideoFrameReadyGeneration, 0);
             BeginVideoPlayback(targetIndex, videoPath, generation);
-            if (!player.Play())
+            if (!(player?.Play() ?? _previewOutput!.Play(targetIndex, videoPath, GetSurface(targetIndex))))
             {
                 _ = ReportVideoPlaybackFailureAsync(targetIndex, "Play", generation: generation);
                 StopPreviewPlayer(targetIndex);
@@ -1083,7 +1116,8 @@ public partial class BigModeViewModel
 
             if (audioFadeMs == 0 || fromPlayer == null || !hasFromPlaying)
             {
-                player.Volume = 100;
+                if (player != null)
+                    player.Volume = 100;
                 Interlocked.CompareExchange(ref _audioCrossfadeStartedGeneration, generation, 0);
             }
             else
@@ -1165,6 +1199,15 @@ public partial class BigModeViewModel
         EnsureSecondaryBackgroundPlayingIfReady();
     }
 
+    private void CancelUnpresentedPreview()
+    {
+        Interlocked.Increment(ref _previewPlayGeneration);
+        if (_expectedPreviewSurfaceIndex != _activePreviewIndex)
+            StopPreviewPlayer(_expectedPreviewSurfaceIndex);
+        ClearPendingPreviewStart();
+        _currentPreviewVideoPath = _presentedPreviewVideoPath;
+    }
+
     private void PausePreviewForScroll()
     {
         if (!UiThreadHelper.CheckAccess())
@@ -1211,11 +1254,7 @@ public partial class BigModeViewModel
         if (_pendingPreviewVideoPath != null ||
             (_expectedPreviewSurfaceIndex is 0 or 1 && _expectedPreviewSurfaceIndex != _activePreviewIndex))
         {
-            Interlocked.Increment(ref _previewPlayGeneration);
-            if (_expectedPreviewSurfaceIndex != _activePreviewIndex)
-                StopPreviewPlayer(_expectedPreviewSurfaceIndex);
-            ClearPendingPreviewStart();
-            _currentPreviewVideoPath = _presentedPreviewVideoPath;
+            CancelUnpresentedPreview();
         }
         _pausedPreviewVideoPath = _presentedPreviewVideoPath;
         _pausedPreviewIndex = _activePreviewIndex;
@@ -1223,6 +1262,7 @@ public partial class BigModeViewModel
         if (_pausedPreviewIndex is 0 or 1)
         {
             var player = GetMediaPlayer(_pausedPreviewIndex);
+            _previewOutput?.Pause(_pausedPreviewIndex);
             if (player != null)
             {
                 try
@@ -1252,6 +1292,14 @@ public partial class BigModeViewModel
             ClearPausedPreviewState();
             return false;
         }
+
+        return ResumePreviewPlayer();
+    }
+
+    private bool ResumePreviewPlayer()
+    {
+        if (_previewOutput != null && _pausedPreviewIndex is 0 or 1)
+            return TryResumePausedPreview(() => _previewOutput.Resume(_pausedPreviewIndex));
 
         var player = _pausedPreviewIndex is 0 or 1 ? GetMediaPlayer(_pausedPreviewIndex) : null;
         if (player == null)
