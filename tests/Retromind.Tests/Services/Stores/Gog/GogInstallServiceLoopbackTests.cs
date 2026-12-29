@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Retromind.Models;
 using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
@@ -13,6 +14,173 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed partial class GogInstallServiceDownloadIntegrityTests
 {
+    private const string ResumeETag = "\"release-A\"";
+
+    [Fact]
+    public async Task Loopback_ResumeCheckpointsAdvanceAfterTwoPauses()
+    {
+        const string bytes = "0123456789";
+        await using var server = new LoopbackServer(async (request, stream, ct) =>
+        {
+            if (request.Number == 1)
+                await SendAsync(stream, 200, bytes[..4], 10, ct, ResumeETag);
+            else if (request.Number == 2)
+                await SendAsync(stream, 206, bytes[4..7], 6, ct, ResumeETag, "bytes 4-9/10");
+            else
+            {
+                await SendAsync(stream, 206, bytes[7..], 3, ct, ResumeETag, "bytes 7-9/10");
+                return;
+            }
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+        });
+        using var temp = new TemporaryDirectory();
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+        var package = LoopbackPackage(server.Uri("/installer"), 10);
+        var target = temp.GetPath("setup.sh");
+        var receipt = GogInstallerPayload.ReceiptPath(temp.RootPath, GogInstallerArchive.GetRevision(package));
+
+        await PauseAfterWritingAsync(client, package, temp, bytes[..4], 0, 10);
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(receipt));
+        await PauseAfterWritingAsync(client, package, temp, bytes[..7], 4, 10);
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(receipt));
+
+        var progress = new List<GogInstallerDownloadProgress>();
+        var result = await CreateService(client).DownloadInstallerPackageAsync(package, temp.RootPath,
+            new ProgressSink(progress.Add));
+        AssertTransferProgress(progress, 7, 10, 10);
+        Assert.Equal(bytes, await File.ReadAllTextAsync(target));
+        Assert.False(File.Exists(target + ".part"));
+        Assert.False(File.Exists(target + ".part.identity"));
+        Assert.True(File.Exists(receipt));
+        Assert.NotNull(result.LocalPayload);
+        Assert.NotNull(result.StagingEvidenceId);
+        Assert.Equal(result.StagingEvidenceId, GogStagingEvidence.ReadId(temp.RootPath, package, result.LocalPayload.Revision));
+        Assert.Equal(new (string?, string?)[] { (null, null), ("bytes=4-", ResumeETag), ("bytes=7-", ResumeETag) },
+            server.Requests.Select(request => (request.Range, request.IfRange)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Loopback_ResumeCheckpointsDistinguishUnknownAndReachedTotals(bool reachedTotal)
+    {
+        long? knownSize = reachedTotal ? 4 : null;
+        await using var server = new LoopbackServer(async (request, stream, ct) =>
+        {
+            if (request.Number == 1)
+            {
+                await SendAsync(stream, 200, "part", null, ct, ResumeETag);
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return;
+            }
+            if (reachedTotal)
+                await SendAsync(stream, 200, "new!", 4, ct);
+            else
+                await SendAsync(stream, 206, "rest", 4, ct, ResumeETag, "bytes 4-7/8");
+        });
+        using var temp = new TemporaryDirectory();
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+        var package = LoopbackPackage(server.Uri("/installer"), knownSize);
+        var target = temp.GetPath("setup.sh");
+        await PauseAfterWritingAsync(client, package, temp, "part", 0, knownSize);
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(GogInstallerPayload.ReceiptPath(temp.RootPath, GogInstallerArchive.GetRevision(package))));
+
+        var progress = new List<GogInstallerDownloadProgress>();
+        var result = await CreateService(client).DownloadInstallerPackageAsync(package, temp.RootPath,
+            new ProgressSink(progress.Add));
+        AssertTransferProgress(progress, reachedTotal ? 0 : 4, reachedTotal ? 4 : 8, reachedTotal ? 4 : 8);
+        Assert.Equal(reachedTotal ? "new!" : "partrest", await File.ReadAllTextAsync(target));
+        Assert.NotNull(result.LocalPayload);
+        Assert.False(File.Exists(target + ".part"));
+        Assert.False(File.Exists(target + ".part.identity"));
+        Assert.Equal(new (string?, string?)[] { (null, null), reachedTotal ? (null, null) : ("bytes=4-", ResumeETag) },
+            server.Requests.Select(request => (request.Range, request.IfRange)));
+    }
+
+    [Fact]
+    public async Task Loopback_ResumeCheckpointsRetry416OnlyOnceAndKeepThePreviousTarget()
+    {
+        await using var server = new LoopbackServer(async (request, stream, ct) =>
+        {
+            if (request.Path == "/original")
+                await SendAsync(stream, 200, "original", 8, ct);
+            else if (request.Number == 2)
+            {
+                await SendAsync(stream, 200, "part", 8, ct, ResumeETag);
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+            else
+                await SendAsync(stream, 416, "", 0, ct);
+        });
+        using var temp = new TemporaryDirectory();
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+        var original = LoopbackPackage(server.Uri("/original"), 8);
+        await CreateService(client).DownloadInstallerPackageAsync(original, temp.RootPath);
+        var package = LoopbackPackage(server.Uri("/installer"), 8);
+        var target = temp.GetPath("setup.sh");
+        var receipt = GogInstallerPayload.ReceiptPath(temp.RootPath, GogInstallerArchive.GetRevision(package));
+        var previous = await File.ReadAllBytesAsync(receipt);
+        await PauseAfterWritingAsync(client, package, temp, "part", 0, 8);
+        Assert.Equal("original", await File.ReadAllTextAsync(target));
+        Assert.Equal(2, server.Requests.Count);
+
+        var progress = new List<GogInstallerDownloadProgress>();
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => CreateService(client)
+            .DownloadInstallerPackageAsync(package, temp.RootPath, new ProgressSink(progress.Add)));
+        Assert.Equal(HttpStatusCode.RequestedRangeNotSatisfiable, error.StatusCode);
+        Assert.Equal(new (string?, string?)[] { ("bytes=4-", ResumeETag), (null, null) },
+            server.Requests.Skip(2).Select(request => (request.Range, request.IfRange)));
+        Assert.Empty(progress);
+        Assert.Equal("original", await File.ReadAllTextAsync(target));
+        Assert.Equal(previous, await File.ReadAllBytesAsync(receipt));
+        Assert.False(File.Exists(target + ".part"));
+        Assert.False(File.Exists(target + ".part.identity"));
+        Assert.Null(GogStagingEvidence.ReadId(temp.RootPath, package));
+    }
+
+    private static async Task PauseAfterWritingAsync(HttpClient client, GogInstallerPackage package,
+        TemporaryDirectory temp, string prefix, long start, long? total)
+    {
+        using var pause = new CancellationTokenSource();
+        var progress = new List<GogInstallerDownloadProgress>();
+        var sink = new ProgressSink(update =>
+        {
+            progress.Add(update);
+            if (update.BytesDownloadedCurrentFile == prefix.Length)
+                pause.Cancel();
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateService(client)
+            .DownloadInstallerPackageAsync(package, temp.RootPath, sink, pause.Token));
+        Assert.True(pause.IsCancellationRequested);
+        AssertTransferProgress(progress, start, prefix.Length, total);
+        var part = temp.GetPath("setup.sh.part");
+        Assert.Equal(prefix, await File.ReadAllTextAsync(part));
+        using var document = JsonDocument.Parse(await File.ReadAllBytesAsync(part + ".identity"));
+        var saved = document.RootElement;
+        Assert.Equal(ResumeETag, saved.GetProperty("ETag").GetString());
+        Assert.Equal(total, saved.GetProperty("TotalSize").Deserialize<long?>());
+        Assert.Equal(prefix.Length, saved.GetProperty("PartLength").GetInt64());
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(prefix))),
+            saved.GetProperty("PartSha256").GetString());
+        Assert.Null(GogStagingEvidence.ReadId(temp.RootPath, package));
+    }
+
+    private static void AssertTransferProgress(List<GogInstallerDownloadProgress> progress, long start, long end, long? total)
+    {
+        Assert.Equal(start, progress.First().BytesDownloadedCurrentFile);
+        Assert.Equal(end, progress.Last().BytesDownloadedCurrentFile);
+        Assert.All(progress, update =>
+        {
+            Assert.Equal(total, update.BytesTotalCurrentFile);
+            Assert.Equal(total, update.BytesTotalOverall);
+            Assert.Equal(update.BytesDownloadedCurrentFile, update.BytesDownloadedOverall);
+            Assert.Equal(update.BytesDownloadedOverall - start, update.NetworkBytesOverall);
+        });
+    }
+
     [Theory]
     [InlineData("checksum", true)]
     [InlineData("same", true)]
@@ -549,10 +717,12 @@ public sealed partial class GogInstallServiceDownloadIntegrityTests
     private static GogInstallerPackage LoopbackPackage(string url, long? size, string? checksum = null) =>
         new("123", GogInstallPlatform.Linux, "Fixture", "1.0", [new(url, "setup.sh", size, checksum)]);
 
-    private static async Task SendAsync(NetworkStream stream, int status, string body, int length, CancellationToken ct,
+    private static async Task SendAsync(NetworkStream stream, int status, string body, int? length, CancellationToken ct,
         string? etag = null, string? range = null, string? location = null, string? contentEncoding = null)
     {
-        var headers = $"HTTP/1.1 {status} Fixture\r\nConnection: close\r\nContent-Length: {length}\r\n";
+        var headers = $"HTTP/1.1 {status} Fixture\r\nConnection: close\r\n";
+        if (length.HasValue)
+            headers += $"Content-Length: {length}\r\n";
         if (etag != null)
             headers += $"ETag: {etag}\r\n";
         if (range != null)

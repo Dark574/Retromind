@@ -1230,48 +1230,47 @@ public sealed partial class GogInstallService
         if (requireCachedPayload)
             throw new GogInstallerPayloadUnavailableException();
 
-        long offset = 0;
+        var resume = default(GogDownloadStart);
         using var partHash = expectedMd5 == null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
         var requestUri = new Uri(file.Url, UriKind.Absolute);
         var requestKey = GetResourceKey(requestUri);
         if (part != null)
         {
+            long length;
             using (var input = LinuxFileSystemHelper.OpenRegularFile(partPath, FileMode.Open, FileAccess.Read, part))
-                offset = input.Length;
+                length = input.Length;
             if (expectedMd5 != null && await ValidateStagingFileAsync(directory, partName, partStamp!.Value,
                 expectedSize, expectedMd5, ct).ConfigureAwait(false))
             {
                 var published = Publish(partStamp.Value);
-                reportProgress(offset, offset);
+                reportProgress(length, length);
                 return published;
             }
 
-            var boundToResource = savedIdentity is { Version: 1 } && savedIdentity.RequestKey == requestKey &&
-                                  savedIdentity.PartEntry == part && savedIdentity.PartLength == offset &&
-                                  IsStrongETag(savedIdentity.ETag) &&
-                                  (savedIdentity.TotalSize == null || offset < savedIdentity.TotalSize) &&
-                                  (partHash == null || await VerifyResumePrefixAsync(partPath, part.Value,
-                                      partHash, savedIdentity.PartSha256, ct).ConfigureAwait(false));
-            if ((expectedSize.HasValue && offset >= expectedSize.Value) || (expectedMd5 == null && !boundToResource))
-                offset = 0;
+            EntityTagHeaderValue? verifiedValidator = null;
+            if (partHash != null &&
+                GogDownloadResumePolicy.MatchPrefix(savedIdentity, requestKey, part.Value, length) is { } candidate &&
+                await VerifyResumePrefixAsync(partPath, part.Value, partHash, candidate.PartSha256, ct).ConfigureAwait(false))
+                verifiedValidator = candidate.Validator;
+            resume = GogDownloadResumePolicy.SelectStart(length, expectedSize, expectedMd5 != null, verifiedValidator);
         }
 
         for (var attempt = 0; ; attempt++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
             request.Headers.AcceptEncoding.ParseAdd("identity");
-            if (offset > 0)
+            if (resume.Offset > 0)
             {
-                request.Headers.Range = new RangeHeaderValue(offset, null);
-                if (expectedMd5 == null)
-                    request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(savedIdentity!.ETag));
+                request.Headers.Range = new RangeHeaderValue(resume.Offset, null);
+                if (resume.IfRange != null)
+                    request.Headers.IfRange = new RangeConditionHeaderValue(resume.IfRange);
             }
 
             using var response = await SendInstallerRequestAsync(request, ct).ConfigureAwait(false);
             GogArchiveRateLimit.ThrowIfLimited(response);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw new GogInstallerLinkRejectedException();
-            if (offset > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && attempt == 0)
+            if (GogDownloadResumePolicy.RetryWithoutRange(response.StatusCode, resume.Offset, attempt))
             {
                 ResetResume();
                 continue;
@@ -1280,23 +1279,21 @@ public sealed partial class GogInstallService
             response.EnsureSuccessStatusCode();
             var responseKey = GetResourceKey(response.RequestMessage?.RequestUri ?? requestUri);
             var validator = response.Headers.ETag;
-            var decision = ClassifyInstallerResponse(
-                response.StatusCode, response.Content.Headers, offset, expectedSize, expectedMd5 != null,
-                (responseKey, validator),
-                savedIdentity is { } saved ? (saved.ResponseKey, saved.ETag, saved.TotalSize) : null);
-
-            if (decision.Kind == InstallerResponseKind.Rejected)
+            var decision = GogDownloadResumePolicy.ClassifyInstallerResponse(response.StatusCode,
+                response.Content.Headers, resume.Offset, expectedSize, expectedMd5 != null, responseKey, validator,
+                savedIdentity, attempt);
+            if (decision.Kind == GogDownloadResponseKind.Rejected)
+                throw new InvalidDataException("GOG returned an inconsistent installer response.");
+            if (decision.Kind == GogDownloadResponseKind.Retry)
             {
-                if (attempt != 0)
-                    throw new InvalidDataException("GOG returned an inconsistent installer response.");
                 ResetResume();
                 continue;
             }
 
-            var append = decision.Kind == InstallerResponseKind.Append;
+            var append = decision.Kind == GogDownloadResponseKind.Append;
             if (!append)
                 ResetResume();
-            var start = offset;
+            var start = resume.Offset;
             var responseLength = decision.ResponseLength;
             var requiredLength = decision.RequiredLength;
             var maximum = requiredLength ?? _maxInstallerFileDownloadBytes;
@@ -1379,9 +1376,9 @@ public sealed partial class GogInstallService
                         {
                             transfers[partName] = interrupted;
                             if (partHash != null && written > start && interrupted.Size == written &&
-                                validator is { IsWeak: false } && IsStrongETag(validator.Tag))
+                                validator != null && GogDownloadResumePolicy.IsStrongETag(validator))
                                 transfers[identityName] = GogStagingEvidence.WriteRecord(directoryPath, directory, identityName,
-                                    identityStamp, new ResumeIdentity(1, requestKey, responseKey, validator.Tag, requiredLength,
+                                    identityStamp, new GogDownloadIdentity(1, requestKey, responseKey, validator.Tag, requiredLength,
                                         entry, written, Convert.ToHexString(partHash.GetCurrentHash())));
                             saveProof();
                         }
@@ -1423,7 +1420,7 @@ public sealed partial class GogInstallService
             partStamp = null;
             identityStamp = null;
             savedIdentity = null;
-            offset = 0;
+            resume = default;
             _ = partHash?.GetHashAndReset();
         }
 
@@ -1478,56 +1475,6 @@ public sealed partial class GogInstallService
         return valid;
     }
 
-    private enum InstallerResponseKind { Rejected, Full, Append }
-
-    private readonly record struct InstallerResponseDecision(
-        InstallerResponseKind Kind, long? ResponseLength, long? RequiredLength);
-
-    private static InstallerResponseDecision ClassifyInstallerResponse(
-        HttpStatusCode status,
-        HttpContentHeaders headers,
-        long offset,
-        long? expectedSize,
-        bool hasProviderMd5,
-        (string Key, EntityTagHeaderValue? Validator) responseIdentity,
-        (string Key, string ETag, long? TotalSize)? savedResponse)
-    {
-        if (!headers.ContentEncoding.All(encoding =>
-                string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
-            return default;
-
-        var responseLength = headers.ContentLength;
-        var range = headers.ContentRange;
-        if (status == HttpStatusCode.OK && range == null &&
-            (!expectedSize.HasValue || !responseLength.HasValue || responseLength == expectedSize))
-            return new(InstallerResponseKind.Full, responseLength, responseLength ?? expectedSize);
-
-        if (status != HttpStatusCode.PartialContent || offset <= 0 ||
-            !IsCompleteRange(range, offset, expectedSize, responseLength))
-            return default;
-
-        var total = range?.Length;
-        if (!hasProviderMd5 &&
-            (savedResponse is not { } saved || saved.Key != responseIdentity.Key ||
-             responseIdentity.Validator is not { IsWeak: false } validator || validator.Tag != saved.ETag ||
-             (saved.TotalSize.HasValue && total != saved.TotalSize)))
-            return default;
-
-        return new(InstallerResponseKind.Append, responseLength, total);
-    }
-
-    private static bool IsCompleteRange(ContentRangeHeaderValue? range, long offset, long? expected, long? length) =>
-        range is { From: long start, To: long end, Length: long total } &&
-        string.Equals(range.Unit, "bytes", StringComparison.OrdinalIgnoreCase) &&
-        start == offset && start >= 0 && start <= end && total > 0 && end == total - 1 &&
-        (!expected.HasValue || expected == total) && (!length.HasValue || length == total - start);
-
-    private static bool IsStrongETag(string? value) =>
-        EntityTagHeaderValue.TryParse(value, out var tag) && !tag.IsWeak && tag.Tag != "*";
-
-    private sealed record ResumeIdentity(int Version, string RequestKey, string ResponseKey, string ETag, long? TotalSize,
-        LinuxFileSystemHelper.EntryIdentity PartEntry, long PartLength, string PartSha256);
-
     private static async Task<bool> VerifyResumePrefixAsync(string path, LinuxFileSystemHelper.EntryIdentity entry,
         IncrementalHash hash, string expected, CancellationToken ct)
     {
@@ -1542,14 +1489,14 @@ public sealed partial class GogInstallService
     // Hash the exact request and final resource separately. The short-lived URL is never written to disk.
     private static string GetResourceKey(Uri uri) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(uri.AbsoluteUri)));
 
-    private static ResumeIdentity? ReadResumeIdentity(string path)
+    private static GogDownloadIdentity? ReadResumeIdentity(string path)
     {
         if (GogInstallerArchive.EnsureSafeFile(path) is not { } entry)
             return null;
         using var stream = LinuxFileSystemHelper.OpenRegularFile(path, FileMode.Open, FileAccess.Read, entry);
         if (stream.Length is > 4096 or 0)
             return null;
-        try { return JsonSerializer.Deserialize<ResumeIdentity>(stream); }
+        try { return JsonSerializer.Deserialize<GogDownloadIdentity>(stream); }
         catch (JsonException) { return null; }
     }
 

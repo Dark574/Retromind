@@ -2418,7 +2418,21 @@ prefix. It publishes neither a new item nor Store installation evidence.
   resumable package download, throttled progress reporting, detailed file logging, clean-install preparation,
   execution, cancellation classification, and guarded staging cleanup. It reports plain results and log lines;
   `MainWindowViewModel` retains user confirmation, progress-window ownership, manual executable selection,
-  media-item mutation, and persistence. Each installer-file response is limited while streaming to its checksum,
+  media-item mutation, and persistence.
+  `GogInstallService` owns the multipart transfer and staging evidence. It checks ownership and file
+  observations before considering reuse. A verified complete part can be published without a request.
+  `GogDownloadResumePolicy` evaluates the resume offset, range conditions and HTTP response without I/O.
+  With a provider MD5, an incomplete part can resume without `If-Range` and the completed file must
+  pass the provider check. Otherwise the saved request key, file identity, length and strong ETag
+  must match before the service reads the prefix and verifies its digest. Without a provider MD5
+  the final resource after redirects and the response validator must also match the checkpoint.
+  Both paths require a complete matching byte range to append.
+  A full response starts at zero. A rejected range can use the single retry without range headers.
+  The service owns resets, cancellation checkpoints, byte limits and publication. Logical progress
+  includes reused bytes while network progress counts newly written bytes in this package transfer.
+  Only a verified set of all parts can complete the staging receipt. An interrupted transfer with
+  changed evidence stays protected when the queue restarts in a separate directory.
+  Each installer-file response is limited while streaming to its checksum,
   HTTP, or product-catalog total when available and always to an absolute 64 GiB ceiling; a response that
   understates its length is stopped after the first excess byte and its partial file is removed. Checksum XML is
   likewise limited to 2 MiB while streaming before the existing DTD-disabled parser processes it
