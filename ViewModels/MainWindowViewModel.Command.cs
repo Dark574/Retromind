@@ -610,54 +610,6 @@ public partial class MainWindowViewModel
         return false;
     }
 
-    private static bool NamesCollide(MediaNode left, MediaNode right)
-    {
-        if (left == null || right == null)
-            return false;
-
-        var leftName = left.Name?.Trim() ?? string.Empty;
-        var rightName = right.Name?.Trim() ?? string.Empty;
-
-        if (string.IsNullOrWhiteSpace(leftName) || string.IsNullOrWhiteSpace(rightName))
-            return false;
-
-        if (string.Equals(leftName, rightName, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        var leftSanitized = PathHelper.SanitizePathSegment(leftName);
-        var rightSanitized = PathHelper.SanitizePathSegment(rightName);
-
-        return string.Equals(leftSanitized, rightSanitized, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static MediaNode? FindNameCollision(IEnumerable<MediaNode> siblings, MediaNode sourceNode)
-    {
-        var sourceName = sourceNode.Name?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(sourceName))
-            return null;
-
-        var sourceSanitized = PathHelper.SanitizePathSegment(sourceName);
-
-        foreach (var node in siblings)
-        {
-            if (ReferenceEquals(node, sourceNode))
-                continue;
-
-            var candidateName = node.Name?.Trim() ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(candidateName))
-                continue;
-
-            if (string.Equals(candidateName, sourceName, StringComparison.OrdinalIgnoreCase))
-                return node;
-
-            var candidateSanitized = PathHelper.SanitizePathSegment(candidateName);
-            if (string.Equals(candidateSanitized, sourceSanitized, StringComparison.OrdinalIgnoreCase))
-                return node;
-        }
-
-        return null;
-    }
-
     private bool CanOperateOnNode(MediaNode? node)
         => node != null || SelectedNode != null;
 
@@ -1628,13 +1580,6 @@ public partial class MainWindowViewModel
         Func<string, Task<bool>>? confirm, Action<MediaNode?>? selectNode, Func<Task<bool>>? save)
     {
         LastNodeAssetOperation = null;
-        var traversal = NodeAssetFolderHelper.ValidateTraversal(RootItems);
-        if (!traversal.Success)
-        {
-            LastNodeAssetOperation = traversal;
-            NodeAssetDiagnostics.Report(_errorService, traversal, "Move", sourceNode?.Id ?? "");
-            return false;
-        }
         async Task<bool> Confirm(string message)
         {
             try { return confirm != null ? await confirm(message)
@@ -1653,163 +1598,82 @@ public partial class MainWindowViewModel
             if (selectNode != null) selectNode(node);
             else SelectedNode = node;
         }
-        if (sourceNode == null || targetNode == null)
-            return false;
-
-        if (ReferenceEquals(sourceNode, targetNode))
-            return false;
-
-        var sourceChain = PathHelper.GetNodeChain(sourceNode, RootItems, matchById: true);
-        if (sourceChain.Count == 0 || !ReferenceEquals(sourceChain[^1], sourceNode))
-            return false;
-
-        var targetChain = PathHelper.GetNodeChain(targetNode, RootItems, matchById: true);
-        if (targetChain.Count == 0 || !ReferenceEquals(targetChain[^1], targetNode))
-            return false;
-
-        if (IsChildOf(sourceNode, targetNode))
-            return false;
-
-        var sourceParent = sourceChain.Count > 1 ? sourceChain[^2] : null;
-        var targetParent = targetChain.Count > 1 ? targetChain[^2] : null;
-
-        var newParent = dropPosition == NodeDropPosition.Inside ? targetNode : targetParent;
-        var parentChanged = !ReferenceEquals(sourceParent, newParent);
-        MediaNode? mergeTarget = null;
-        if (dropPosition == NodeDropPosition.Inside)
+        NodeMovePlan? CurrentPlan(NodeMovePlan? confirmed = null)
         {
-            if (NamesCollide(targetNode, sourceNode))
+            var current = NodeMovePlanner.Plan(RootItems, sourceNode, targetNode, dropPosition, out var traversal);
+            if (!traversal.Success)
             {
-                var mergeMessage = string.Format(Strings.Dialog_ConfirmMergeNodeFormat, targetNode.Name);
-                if (!await Confirm(mergeMessage))
-                    return false;
-
-                mergeTarget = targetNode;
+                LastNodeAssetOperation = traversal;
+                NodeAssetDiagnostics.Report(_errorService, traversal, "Move", sourceNode?.Id ?? "");
             }
-            else
-            {
-                var destinationCollection = newParent == null ? RootItems : newParent.Children;
-                mergeTarget = FindNameCollision(destinationCollection, sourceNode);
-                if (mergeTarget != null)
-                {
-                    var mergeMessage = string.Format(Strings.Dialog_ConfirmMergeNodeFormat, mergeTarget.Name);
-                    if (!await Confirm(mergeMessage))
-                        return false;
-                }
-            }
-        }
-        else if (parentChanged)
-        {
-            var destinationCollection = newParent == null ? RootItems : newParent.Children;
-            var collision = FindNameCollision(destinationCollection, sourceNode);
-            if (collision != null)
-            {
-                var mergeMessage = string.Format(Strings.Dialog_ConfirmMergeNodeFormat, collision.Name);
-                if (!await Confirm(mergeMessage))
-                    return false;
-
-                mergeTarget = collision;
-            }
+            return confirmed == null || current?.SameAssignment(confirmed) == true ? current : null;
         }
 
-        if (parentChanged)
+        var plan = CurrentPlan();
+        if (plan == null) return false;
+        if (plan.MergeTarget != null)
         {
-            var confirmMessage = string.Format(Strings.Dialog_ConfirmMoveNodeAssetsFormat, sourceNode.Name);
-            if (!await Confirm(confirmMessage))
+            if (!await Confirm(string.Format(Strings.Dialog_ConfirmMergeNodeFormat, plan.MergeTarget.Name)))
                 return false;
+            plan = CurrentPlan(plan);
+            if (plan == null) return false;
         }
-
-        var sourceCollection = sourceParent == null ? RootItems : sourceParent.Children;
-        var targetCollection = targetParent == null ? RootItems : targetParent.Children;
-
-        var sourceIndex = sourceCollection.IndexOf(sourceNode);
-        var targetIndex = targetCollection.IndexOf(targetNode);
-
-        if (sourceIndex < 0 || targetIndex < 0)
-            return false;
-
-        if (!parentChanged)
+        if (plan.IsUnchanged) return false;
+        if (plan.ParentChanged)
         {
-            if (dropPosition == NodeDropPosition.Inside &&
-                (ReferenceEquals(sourceParent, targetNode) || ReferenceEquals(sourceCollection, targetNode.Children))) return false;
-            if (dropPosition != NodeDropPosition.Inside && ReferenceEquals(sourceCollection, targetCollection) &&
-                ((sourceIndex == targetIndex && dropPosition == NodeDropPosition.Before) ||
-                 (sourceIndex == targetIndex + 1 && dropPosition == NodeDropPosition.After))) return false;
+            if (!await Confirm(string.Format(Strings.Dialog_ConfirmMoveNodeAssetsFormat, sourceNode.Name)))
+                return false;
+            plan = CurrentPlan(plan);
+            if (plan == null) return false;
         }
+
+        List<string> DestinationPath(NodeMovePlan current) => current.MergeTarget != null
+            ? PathHelper.GetNodePath(current.MergeTarget, RootItems)
+            : BuildNodePathSegments(current.DestinationParent, sourceNode.Name);
+
         void ApplyTreeChange()
         {
-            if (mergeTarget != null && parentChanged)
+            var sourceCollection = plan.SourceParent?.Children ?? RootItems;
+            var destination = plan.DestinationParent?.Children ?? RootItems;
+            sourceCollection.RemoveAt(plan.SourceIndex);
+            if (plan.MergeTarget != null)
             {
-                sourceCollection.RemoveAt(sourceIndex);
-                MergeNodes(sourceNode, mergeTarget);
-                Select(mergeTarget);
-            }
-            else if (dropPosition == NodeDropPosition.Inside)
-            {
-                sourceCollection.RemoveAt(sourceIndex);
-                targetNode.Children.Add(sourceNode);
-                targetNode.IsExpanded = true;
+                MergeNodes(sourceNode, plan.MergeTarget);
+                Select(plan.MergeTarget);
             }
             else
             {
-                if (ReferenceEquals(sourceCollection, targetCollection))
-                {
-                    if (sourceIndex < targetIndex)
-                        targetIndex -= 1;
-                }
-
-                sourceCollection.RemoveAt(sourceIndex);
-
-                var insertIndex = dropPosition == NodeDropPosition.Before ? targetIndex : targetIndex + 1;
-                if (insertIndex < 0) insertIndex = 0;
-                if (insertIndex > targetCollection.Count) insertIndex = targetCollection.Count;
-
-                targetCollection.Insert(insertIndex, sourceNode);
+                destination.Insert(Math.Min(plan.InsertIndex, destination.Count), sourceNode);
+                if (dropPosition == NodeDropPosition.Inside)
+                    targetNode.IsExpanded = true;
             }
 
-            if (parentChanged && !NodeAssetFolderHelper.ValidateTraversal(RootItems).Success)
+            if (plan.ParentChanged && !NodeAssetFolderHelper.ValidateTraversal(RootItems).Success)
                 throw new InvalidOperationException("The category assignment produced an invalid tree.");
-            if (mergeTarget == null)
+            if (plan.MergeTarget == null)
                 Select(sourceNode);
         }
-        if (!parentChanged)
+
+        if (!plan.ParentChanged)
         {
             ApplyTreeChange();
             return true;
         }
 
-        traversal = NodeAssetFolderHelper.ValidateTraversal(RootItems);
-        if (!traversal.Success)
-        {
-            LastNodeAssetOperation = traversal;
-            NodeAssetDiagnostics.Report(_errorService, traversal, "Move", sourceNode.Id);
-            return false;
-        }
         var oldPathSegments = PathHelper.GetNodePath(sourceNode, RootItems);
-        var newPathSegments = mergeTarget != null ? PathHelper.GetNodePath(mergeTarget, RootItems)
-            : BuildNodePathSegments(newParent, sourceNode.Name);
+        var newPathSegments = DestinationPath(plan);
         var oldFolder = PathHelper.ResolveNodeFolder(oldPathSegments, AppPaths.LibraryRoot);
         var newFolder = PathHelper.ResolveNodeFolder(newPathSegments, AppPaths.LibraryRoot);
         if (!string.Equals(oldFolder, newFolder, StringComparison.Ordinal) &&
             NodeAssetFolderHelper.HasAnyAssetFolders(oldFolder) && Directory.Exists(newFolder))
         {
-            var mergeMessage = string.Format(Strings.Dialog_ConfirmMergeNodeAssetsFormat, sourceNode.Name);
-            if (!await Confirm(mergeMessage)) return false;
+            if (!await Confirm(string.Format(Strings.Dialog_ConfirmMergeNodeAssetsFormat, sourceNode.Name)))
+                return false;
+            plan = CurrentPlan(plan);
+            if (plan == null) return false;
+            oldPathSegments = PathHelper.GetNodePath(sourceNode, RootItems);
+            newPathSegments = DestinationPath(plan);
         }
-
-        traversal = NodeAssetFolderHelper.ValidateTraversal(RootItems);
-        if (!traversal.Success)
-        {
-            LastNodeAssetOperation = traversal;
-            NodeAssetDiagnostics.Report(_errorService, traversal, "Move", sourceNode.Id);
-            return false;
-        }
-        sourceIndex = sourceCollection.IndexOf(sourceNode);
-        targetIndex = targetCollection.IndexOf(targetNode);
-        if (sourceIndex < 0 || targetIndex < 0) return false;
-        oldPathSegments = PathHelper.GetNodePath(sourceNode, RootItems);
-        newPathSegments = mergeTarget != null ? PathHelper.GetNodePath(mergeTarget, RootItems)
-            : BuildNodePathSegments(newParent, sourceNode.Name);
 
         var placement = NodeAssetFolderHelper.ValidateTraversal(new[] { sourceNode }, newPathSegments.Count - 1);
         if (!placement.Success)
@@ -1821,8 +1685,8 @@ public partial class MainWindowViewModel
         NodeAssignmentSnapshot snapshot;
         try
         {
-            snapshot = new NodeAssignmentSnapshot(sourceNode, mergeTarget ?? targetNode, sourceCollection,
-                dropPosition == NodeDropPosition.Inside ? targetNode.Children : targetCollection);
+            snapshot = new NodeAssignmentSnapshot(sourceNode, plan.MergeTarget ?? targetNode,
+                plan.SourceParent?.Children ?? RootItems, plan.DestinationParent?.Children ?? RootItems);
         }
         catch (Exception ex)
         {
@@ -1956,16 +1820,6 @@ public partial class MainWindowViewModel
     {
         if (SelectedNode == null) return false;
         if (modifiedNode == SelectedNode || modifiedNode.Id == SelectedNode.Id) return true;
-        return IsChildOf(SelectedNode, modifiedNode);
-    }
-
-    private bool IsChildOf(MediaNode parent, MediaNode potentialChild)
-    {
-        foreach (var child in parent.Children)
-        {
-            if (child == potentialChild || child.Id == potentialChild.Id) return true;
-            if (IsChildOf(child, potentialChild)) return true;
-        }
-        return false;
+        return NodeMovePlanner.IsChildOf(SelectedNode, modifiedNode);
     }
 }
