@@ -130,7 +130,7 @@ public sealed partial class GogArchiveInventoryViewModel
         _archiveBackups = backups;
         _backupsChecked = backupsChecked;
         _recoveryOverview = overview;
-        RecoveryIssues = overview.Issues.Select(DescribeIssue).ToArray();
+        RecoveryIssues = overview.Issues.Select(GogArchiveOverviewBuilder.DescribeIssue).ToArray();
         RecoveryRows = [];
         RefreshRecoveryPresentation();
     }

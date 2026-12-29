@@ -12,6 +12,7 @@ using Retromind.Models;
 using Retromind.Services.ArchiveRemoval;
 using Retromind.Resources;
 using Retromind.Services.Stores.Gog;
+using StoredOffer = Retromind.ViewModels.GogArchiveOverviewBuilder.StoredOffer;
 
 namespace Retromind.ViewModels;
 
@@ -251,7 +252,7 @@ public sealed partial class GogArchiveInventoryViewModel
             var preview = settings == null ? null : await _manifestStore.InventoryAsync(settings, token, observed, _cleanupPreview, changed, changedFolders);
             var stored = await ReadStoredChecksAsync(settings, preview?.Overview, preview?.InstallerPresence ?? GogArchivePresence.Unavailable, token);
             var manifest = preview?.Overview.Manifest ?? new GogArchiveManifestSnapshot(GogArchiveManifestStatus.Unconfirmed);
-            OverviewProjection projection;
+            GogArchiveOverviewBuilder.Projection projection;
             GogArchiveComparison? lastComparison;
             while (true)
             {
@@ -265,20 +266,21 @@ public sealed partial class GogArchiveInventoryViewModel
                     ? null : previousComparison;
                 var comparison = lastComparison is { } result && ReferenceEquals(result.AccountGeneration, _inventory.ComparisonAccountGeneration)
                     ? result : FindKnownArchiveComparison(preview?.Overview, settings);
+                var accountGeneration = _inventory.ComparisonAccountGeneration;
                 var source = CaptureOverviewSource(preview?.Overview, preview, stored, lastComparison, comparison,
-                    LocalArchiveFor(preview?.Overview, stored, settings, local), settings);
+                    LocalArchiveFor(preview?.Overview, stored, settings, local), settings, accountGeneration);
                 var prepareRows = IncludesSource(GameArchiveSource.Gog) && !HasVariantFilters;
                 var columns = ArchiveColumns;
                 var gameColumns = GameArchiveColumns;
                 // Small inventories have a short synchronous projection and
                 // avoid the additional worker scheduling cost on opening.
                 projection = manifest.Assignments.Length + (lastComparison?.AccountProducts.Count ?? 0) <= 1000
-                    ? BuildOverviewProjection(source, columns, gameColumns, prepareRows, token)
-                    : await Task.Run(() => BuildOverviewProjection(source, columns, gameColumns, prepareRows, token), token);
+                    ? GogArchiveOverviewBuilder.Build(source, columns, gameColumns, prepareRows, token)
+                    : await Task.Run(() => GogArchiveOverviewBuilder.Build(source, columns, gameColumns, prepareRows, token), token);
                 if (!Current()) return;
                 if (revision == _overviewProjectionVersion && ReferenceEquals(previousComparison, _lastComparison) &&
                     ReferenceEquals(known, _knownUpdates) && ReferenceEquals(local, LatestLocalAttempt) &&
-                    ReferenceEquals(source.AccountGeneration, _inventory.ComparisonAccountGeneration)) break;
+                    ReferenceEquals(accountGeneration, _inventory.ComparisonAccountGeneration)) break;
                 // A provider/check result arrived while the snapshot was built.
                 // Re-read that evidence before publishing this still-current inventory.
                 stored = await ReadStoredChecksAsync(settings, preview?.Overview, preview?.InstallerPresence ?? GogArchivePresence.Unavailable, token);
@@ -419,26 +421,17 @@ public sealed partial class GogArchiveInventoryViewModel
 
     private ILookup<string, GogArchiveAdoptionItem> _importVerificationIssues = Array.Empty<GogArchiveAdoptionItem>().ToLookup(item => item.ProductId);
 
-    private sealed record OverviewSource(GogArchiveOverview? Overview, GogArchiveCleanupPreview? Preview,
-        StoredChecks Checks, GogArchiveComparison? LastComparison, GogArchiveComparison? Comparison,
-        GogArchiveLocalCheck? Local, object AccountGeneration, ILookup<string, GogArchiveAdoptionItem> ImportIssues,
-        IReadOnlyList<OverviewProductRow> PreviousProducts, IReadOnlySet<string>? ChangedProducts,
-        ILookup<string?, GogArchiveLocalFinding> PreviousFindings);
-
-    private sealed record OverviewProjection(OverviewProductRow[] Products, ILookup<string, OverviewProductRow> Families,
-        Dictionary<OverviewProductRow, GameArchiveLocalState> LocalStates, string[] Languages,
-        ILookup<string, GogArchiveAdoptionItem> ImportIssues, LocalFindingsProjection? Findings,
-        int KnownUpdates, int AffectedProducts, bool HasKnownStatus, bool HasComparedOffers);
-
     private long _overviewProjectionVersion;
     private long _overviewReadVersion;
     private CancellationTokenSource? _overviewReadCancellation;
     private string[] _gogLanguages = [];
 
-    private OverviewSource CaptureOverviewSource(GogArchiveOverview? overview, GogArchiveCleanupPreview? preview,
+    private GogArchiveOverviewBuilder.Source CaptureOverviewSource(GogArchiveOverview? overview, GogArchiveCleanupPreview? preview,
         StoredChecks checks, GogArchiveComparison? lastComparison, GogArchiveComparison? comparison,
-        GogArchiveLocalCheck? local, DownloadSettings? settings, IReadOnlySet<string>? changedProducts = null) =>
-        new(overview, preview, checks, lastComparison, comparison, local, _inventory.ComparisonAccountGeneration,
+        GogArchiveLocalCheck? local, DownloadSettings? settings, object accountGeneration, IReadOnlySet<string>? changedProducts = null) =>
+        new(overview, preview, lastComparison?.AccountProducts ?? [], comparison?.Variants ?? [],
+            checks.Offers, checks.Content, local?.Findings ?? [],
+            !ReferenceEquals(checks.AccountGeneration, accountGeneration),
             changedProducts != null ? _importVerificationIssues : (overview != null && settings != null
                 ? _inventory.ReadImportVerificationIssues(settings, overview) : []).ToLookup(item => item.ProductId, StringComparer.Ordinal),
             changedProducts == null ? [] : _overviewProducts, changedProducts, _localByProduct);
@@ -446,174 +439,12 @@ public sealed partial class GogArchiveInventoryViewModel
     private void RebuildOverview(IReadOnlySet<string>? changedProducts = null)
     {
         var source = CaptureOverviewSource(_overview, _cleanupPreview, _storedChecks, _lastComparison,
-            DisplayedComparison, LocalArchive, ConfirmedSelectionFor(Root), changedProducts);
-        ApplyOverviewProjection(BuildOverviewProjection(source, ArchiveColumns, GameArchiveColumns,
+            DisplayedComparison, LocalArchive, ConfirmedSelectionFor(Root), _inventory.ComparisonAccountGeneration, changedProducts);
+        ApplyOverviewProjection(GogArchiveOverviewBuilder.Build(source, ArchiveColumns, GameArchiveColumns,
             IncludesSource(GameArchiveSource.Gog) && !HasVariantFilters, CancellationToken.None));
     }
 
-    // Only the captured metadata and newly constructed, unattached rows are
-    // accessed here. Filters, selection and bound collections stay on the UI thread.
-    private static OverviewProjection BuildOverviewProjection(OverviewSource source, ImportColumnLayout columns,
-        ImportColumnLayout gameColumns, bool prepareRows, CancellationToken ct)
-    {
-        IReadOnlyDictionary<string, string>? findingOwners = null;
-        GogArchiveReceiptIssue[]? unownedIssues = null;
-        var assignments = source.Overview?.CanCompare == true ? source.Overview.Manifest.Assignments : [];
-        var byId = assignments.ToDictionary(assignment => assignment.ProductId, StringComparer.Ordinal);
-        var account = (source.LastComparison?.AccountProducts ?? []).ToDictionary(product => product.Id, StringComparer.Ordinal);
-        var receipts = (source.Overview?.Receipts ?? []).ToLookup(receipt => receipt.Assignment.ProductId, StringComparer.Ordinal);
-        var cleanup = (source.Preview?.Rows ?? []).ToDictionary(row => row.Previous.GenerationId, StringComparer.Ordinal);
-        var comparisons = (source.Comparison?.Variants ?? []).ToLookup(comparison => comparison.ProductId, StringComparer.Ordinal);
-        var accountChanged = !ReferenceEquals(source.Checks.AccountGeneration, source.AccountGeneration);
-        var issues = source.Overview?.Issues ?? [];
-        var singleOwnerByPath = assignments.GroupBy(assignment => assignment.RelativePath, StringComparer.Ordinal)
-            .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().ProductId, StringComparer.Ordinal);
-        var issuesByProduct = issues.ToLookup(issue => issue.ProductId is { } id && byId.ContainsKey(id) ? id :
-            issue.ProductId != null ? null : singleOwnerByPath.GetValueOrDefault(issue.Problem == GogArchiveReceiptProblem.MissingDirectory
-                ? issue.RelativePath : RelativeParent(issue.RelativePath)),
-            StringComparer.Ordinal);
-        if (source.ChangedProducts == null)
-        {
-            unownedIssues = issuesByProduct[null].ToArray();
-            findingOwners = assignments.SelectMany(assignment => assignment.BoundInstallers.Select(reference =>
-                    (Path: Path.Combine(reference.Directory, reference.FileName), Id: assignment.ProductId)))
-                .Concat(receipts.SelectMany(group => group.SelectMany(receipt => receipt.ActiveParts().Select(part =>
-                    (Path: Path.Combine(receipt.SourceDirectory, part.RelativePath), Id: group.Key)))))
-                .Concat(issuesByProduct.Where(group => group.Key != null)
-                    .SelectMany(group => group.Select(issue => (Path: issue.RelativePath, Id: group.Key!))))
-                .Select(owner => (Path: owner.Path.StartsWith("./", StringComparison.Ordinal) ? owner.Path[2..] : owner.Path, owner.Id))
-                .Distinct()
-                .GroupBy(owner => owner.Path, StringComparer.Ordinal)
-                .Where(group => group.Count() == 1)
-                .ToDictionary(group => group.Key, group => group.Single().Id, StringComparer.Ordinal);
-
-        }
-        var importIssues = source.ImportIssues;
-        var localCandidates = (source.Local?.Findings ?? []).Where(finding => finding.Assignment != null)
-            .ToLookup(finding => finding.Assignment!.ProductId, StringComparer.Ordinal);
-        var preceding = source.ChangedProducts != null ? source.PreviousProducts.ToDictionary(row => row.Id, StringComparer.Ordinal) : null;
-        var rows = new List<OverviewProductRow>();
-        var presenceByProduct = source.Preview?.InstallerPresence ?? GogArchivePresence.Unavailable;
-        foreach (var id in byId.Keys.Concat(account.Keys).Distinct(StringComparer.Ordinal))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (source.ChangedProducts != null && !source.ChangedProducts.Contains(id) && preceding!.TryGetValue(id, out var existing))
-            {
-                rows.Add(existing);
-                continue;
-            }
-            var assignment = byId.GetValueOrDefault(id);
-            var parent = assignment != null ? assignment.BaseProductId : account[id].BaseProductId;
-            var title = Title(id);
-            var listed = comparisons[id].ToDictionary(variant => (variant.Platform, variant.Language));
-            var stored = source.Checks.Offers[id].ToDictionary(item => (item.Observation.Platform, item.Observation.Language),
-                item => accountChanged ? item with { Stale = true, Historical = true } : item);
-            var prior = receipts[id].ToLookup(receipt => ((GogInstallPlatform?)receipt.Platform, receipt.Language));
-            var presence = presenceByProduct[id].ToArray();
-            var missing = GogArchiveOfferBasis.MissingReceiptSets(presence, localCandidates[id]);
-            var productComparison = listed.GetValueOrDefault((null, null));
-            var storedProduct = stored.GetValueOrDefault((null, null));
-            var variants = prior.Select(group => group.Key).Concat(listed.Keys).Concat(stored.Keys)
-                .Concat(missing.Select(group => group.Key)).Distinct().Select(key =>
-            {
-                var matching = stored.GetValueOrDefault(key);
-                var cached = storedProduct is { } product && (matching == null || product.Observation.AttemptedAt > matching.Observation.AttemptedAt)
-                    ? matching != null && !matching.Historical && matching.Observation.SucceededAt != null
-                        ? matching with { Observation = matching.Observation with { AttemptedAt = product.Observation.AttemptedAt,
-                            Problem = product.Observation.CheckProblem } }
-                        : product
-                    : matching;
-                var comparison = listed.GetValueOrDefault(key) ?? productComparison;
-                if (comparison is { Status: GogArchiveUpdateStatus.UpdateAvailable or GogArchiveUpdateStatus.OfferWithoutReceipt } &&
-                    comparison.ObservedOffer is { } offered && cached is { Stale: false, Observation.Status: GogArchiveUpdateStatus.Current } &&
-                    cached.Observation.Revision == GogArchiveOfferBasis.Revision(id, offered))
-                    comparison = null;
-                return new OverviewVariantRow(key.Item1, key.Item2, comparison, prior[key], cached, missing[key].ToArray());
-            }).ToList();
-            var installers = BuildInstallerSets(id, assignment, variants, cleanup, presence)
-                .Where(installer => installer.Receipt is { } receipt
-                    ? source.Preview?.RemovedGenerations.Contains(receipt.GenerationId) != true
-                    : true)
-                .ToArray();
-            foreach (var installer in installers)
-                if (installer.Receipt is { } receipt)
-                    installer.ContentCheck = StoredIntegrityText(receipt, source.Checks);
-            var keys = variants.Select(variant => (variant.Platform, variant.Language)).ToHashSet();
-            var archivedKeys = prior.Where(group => group.Any(receipt => !receipt.IsFullyRemoved))
-                .Select(group => group.Key).Concat(missing.Select(group => group.Key)).ToHashSet();
-            foreach (var set in installers.Where(set => !set.HasCompletedRemoval))
-                if (Enum.TryParse<GogInstallPlatform>(set.Platform, out var platform))
-                {
-                    archivedKeys.Add((platform, set.Language));
-                    if (keys.Add((platform, set.Language)))
-                        variants.Add(new(platform, set.Language, productComparison, [], storedProduct, missing[(platform, set.Language)].ToArray()));
-                }
-            if (assignment != null)
-                variants.RemoveAll(variant => variant.Platform != null && !archivedKeys.Contains((variant.Platform, variant.Language)));
-            // Unknown-language historical sets stay in the local installer list, but
-            // cannot diminish a confirmed current variant for the same platform.
-            variants.RemoveAll(variant => variant.Language == null && variant.Platform != null &&
-                !missing.Contains((variant.Platform, variant.Language)) && variants.Any(other => other.Platform == variant.Platform && other.Language != null &&
-                    other.Status == GogArchiveUpdateStatus.Current));
-            if (variants.Count == 0)
-                variants.Add(new(null, null, productComparison, [], storedProduct, missing[(null, null)].ToArray()));
-            else if (variants.Any(variant => variant.Platform != null) && !missing.Contains((null, null)) &&
-                (productComparison != null || storedProduct != null))
-                variants.RemoveAll(variant => variant.Platform == null && variant.Language == null);
-            foreach (var installer in installers)
-            {
-                installer.AutomaticRemovalSuppressed = source.Preview?.Suppressions?.Contains(new(id, new(installer.Source, installer.Name))) == true;
-                installer.Presence = installer.Receipt is { } receipt
-                    ? presence.FirstOrDefault(set => set.Receipt?.GenerationId == receipt.GenerationId)
-                    : presence.FirstOrDefault(set => set.Directory == installer.Reference?.Directory &&
-                        set.File == installer.Reference?.FileName);
-            }
-            rows.Add(new(id, title, assignment?.RelativePath, parent == null ? title : Title(parent), parent ?? id,
-                variants.OrderBy(row => row.Platform).ThenBy(row => row.Language, StringComparer.Ordinal).ToArray(), issuesByProduct[id].ToArray(),
-                importIssues[id], installers, presence));
-        }
-        var products = rows.OrderBy(row => row.Family, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(row => row.FamilyId, StringComparer.Ordinal).ThenByDescending(row => row.Id == row.FamilyId)
-            .ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        var families = rows.ToLookup(row => row.FamilyId, StringComparer.Ordinal);
-        var findings = source.ChangedProducts == null
-            ? BuildLocalFindings(source.Overview, presenceByProduct, source.Local, findingOwners!, unownedIssues!) : null;
-        var localByProduct = findings?.ByProduct ?? source.PreviousFindings;
-        var states = new Dictionary<OverviewProductRow, GameArchiveLocalState>(products.Length);
-        var knownUpdates = 0;
-        var affectedProducts = 0;
-        var hasKnownStatus = false;
-        var hasComparedOffers = false;
-        foreach (var product in products)
-        {
-            ct.ThrowIfCancellationRequested();
-            var state = EvaluateLocalState(product, localByProduct[product.Id], source.Checks);
-            states.Add(product, state);
-            if (product.Registered && state is GameArchiveLocalState.Problem or GameArchiveLocalState.Incomplete) affectedProducts++;
-            foreach (var variant in product.Variants)
-            {
-                if (variant.Status == GogArchiveUpdateStatus.UpdateAvailable) knownUpdates++;
-                if (variant.Status != GogArchiveUpdateStatus.Unchecked) hasKnownStatus = true;
-                if (variant.Status is GogArchiveUpdateStatus.Current or GogArchiveUpdateStatus.UpdateAvailable or
-                    GogArchiveUpdateStatus.NotOffered or GogArchiveUpdateStatus.NotInAccount) hasComparedOffers = true;
-            }
-            // Prepare the common single-product rows before publishing the
-            // snapshot. Family and filtered variants are built with live UI filters.
-            if (prepareRows && product.Registered && product.Id == product.FamilyId && families[product.FamilyId].Count() == 1 &&
-                product.TableRow == null)
-            {
-                product.TableRow = new(product, columns, false, false, false, false, product.Variants, state);
-                product.TableRow.GameRow(gameColumns);
-            }
-        }
-        var languages = products.SelectMany(row => row.Variants.Select(variant => variant.Language)
-            .Concat(row.InstallerSets.Select(set => set.Language))).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-        return new(products, families, states, languages, source.ImportIssues, findings, knownUpdates, affectedProducts, hasKnownStatus, hasComparedOffers);
-
-        string Title(string id) => byId.GetValueOrDefault(id)?.ProductTitle ?? account.GetValueOrDefault(id)?.Title ?? $"GOG {id}";
-    }
-
-    private void ApplyOverviewProjection(OverviewProjection projection)
+    private void ApplyOverviewProjection(GogArchiveOverviewBuilder.Projection projection)
     {
         _overviewProjectionVersion++;
         var selectedSet = SelectedOverviewGeneration;
@@ -735,14 +566,6 @@ public sealed partial class GogArchiveInventoryViewModel
         GogArchiveStrings.Get("Comparison." + status, status.ToString());
     private static string StatusName(GogArchiveUpdateStatus status) => GogArchiveStrings.Get("Update." + status, status.ToString());
     private static string UnspecifiedVersion => GogArchiveStrings.Get("OverviewUnknownVersion", "Not specified");
-    private static string DescribeIssue(GogArchiveReceiptIssue issue)
-    {
-        var path = Path.GetFileName(issue.RelativePath).StartsWith(GogArchivePackageReceipt.Prefix, StringComparison.OrdinalIgnoreCase)
-            ? Path.GetDirectoryName(issue.RelativePath) : issue.RelativePath;
-        var problem = GogArchiveStrings.Get("ReceiptProblem." + issue.Problem, issue.Problem.ToString());
-        return string.IsNullOrEmpty(path) ? problem : problem + " · " + path;
-    }
-
     public sealed record OverviewFilter(string? Key, string Label);
 
     public sealed class OverviewProductRow
@@ -777,7 +600,7 @@ public sealed partial class GogArchiveInventoryViewModel
                 issues.Count != 0 && !presence.Any(set => set.File != null || set.Receipt != null);
             HasPendingPublication = issues.Any(issue => issue.Problem == GogArchiveReceiptProblem.PublicationPending);
             Summary = string.Join(" · ", variants.Select(row => row.StatusLabel).Distinct());
-            Problems = string.Join(Environment.NewLine, issues.Select(DescribeIssue));
+            Problems = string.Join(Environment.NewLine, issues.Select(GogArchiveOverviewBuilder.DescribeIssue));
             VerificationFindings = string.Join(Environment.NewLine + Environment.NewLine,
                 importIssues.Select(item => (item.LocalInstaller is { } installer
                     ? installer.Directory == "." ? installer.FileName : Path.Combine(installer.Directory, installer.FileName)
@@ -909,18 +732,6 @@ public sealed partial class GogArchiveInventoryViewModel
         public string TechnicalOffer => Variant + " · " + Details;
         public string Details { get; }
         public IReadOnlyList<OverviewGenerationRow> Generations { get; }
-    }
-
-    private static IReadOnlyList<OverviewGenerationRow> BuildInstallerSets(string productId, GogArchiveAssignment? assignment,
-        IEnumerable<OverviewVariantRow> variants, Dictionary<string, GogArchiveCleanupRow> cleanup,
-        IEnumerable<GogArchiveInstallerPresence> presence)
-    {
-        var documented = variants.SelectMany(v => v.Generations).ToArray();
-        foreach (var row in documented) row.Cleanup = cleanup.GetValueOrDefault(row.Key);
-        var files = documented.SelectMany(row => row.Receipt!.Files.Select(file => new GogArchiveInstallerReference(row.Receipt.SourceDirectory, file.RelativePath))).ToHashSet();
-        var local = presence.Where(p => p.Receipt == null && p.File != null).ToLookup(p => new GogArchiveInstallerReference(p.Directory, p.File!));
-        return documented.Concat((assignment?.BoundInstallers ?? []).Concat(local.Select(group => group.Key)).Distinct()
-            .Where(reference => !files.Contains(reference)).Select(reference => new OverviewGenerationRow(reference, productId, assignment?.ProductTitle, local[reference].FirstOrDefault()))).ToArray();
     }
 
     public sealed class OverviewGenerationRow

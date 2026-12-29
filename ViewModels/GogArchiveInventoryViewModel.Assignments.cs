@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -232,6 +231,6 @@ public sealed partial class GogArchiveInventoryViewModel
     }
 
     private static string Format(string key, string fallback, params object?[] values) =>
-        string.Format(CultureInfo.CurrentCulture, GogArchiveStrings.Get(key, fallback), values);
+        GogArchiveStrings.Format(key, fallback, values);
 
 }

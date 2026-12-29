@@ -268,7 +268,7 @@ public sealed partial class GogArchiveInventoryViewModel
             OnPropertyChanged(nameof(Issues));
             OnPropertyChanged(nameof(HasIssues));
             FindingsSummary = string.Join(" · ", Issues.GroupBy(row => row.File.Finding)
-                .Select(group => $"{FindingLabel(group.Key)} ({group.Count():N0})"));
+                .Select(group => $"{GogArchiveStrings.IntegrityFinding(group.Key)} ({group.Count():N0})"));
         }
 
         internal void Stop()
@@ -286,9 +286,8 @@ public sealed partial class GogArchiveInventoryViewModel
         public string Product => _file.Product;
         public string Path => _file.RelativePath;
         public string Version => _file.Version ?? string.Empty;
-        public string Status => FindingLabel(_file.Finding) +
+        public string Status => GogArchiveStrings.IntegrityFinding(_file.Finding) +
             (_file.ReceiptProblem is { } problem ? " · " + GogArchiveStrings.Get("ReceiptProblem." + problem, problem.ToString()) : string.Empty);
     }
 
-    private static string FindingLabel(GogArchiveIntegrityFinding finding) => GogArchiveStrings.Get("Integrity.File." + finding, finding.ToString());
 }

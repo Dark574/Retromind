@@ -1476,6 +1476,14 @@ affected set has provider evidence or has been removed. Other unproven variants 
 Publication notifications identify the affected archive folders, allowing the existing scoped inventory
 and local observation refresh to retain the remaining archive projection. Table rows, filters and details
 use the resulting variant statuses, including the main game's own details when displayed as a DLC group.
+
+`GogArchiveOverviewBuilder` projects captured GOG evidence into product and installer rows, families,
+local findings, statuses, totals and languages. It can also prepare detached table rows. A partial
+projection reuses unchanged product rows and retains the previous local findings. The inventory view
+model captures archive and account inputs, chooses synchronous work or a worker for more than 1,000
+manifest assignments plus account products, and checks cancellation and freshness before applying the
+result. It owns filters, selection and the bound lists. The builder requires no archive or provider access.
+
 The overview preserves the successful time and separately presents a later failed attempt and its
 classified diagnostic. It does not request new provider
 data or read installer contents to restore these results. The independently replaceable profile

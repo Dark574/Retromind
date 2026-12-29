@@ -330,27 +330,10 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         if (!_localPresentation.TryGetValue(row, out var state))
         {
-            state = EvaluateLocalState(row, FindingsFor(row), _storedChecks);
+            state = GogArchiveOverviewBuilder.EvaluateLocalState(row, FindingsFor(row), _storedChecks.Content);
             _localPresentation.Add(row, state);
         }
         return state;
-    }
-
-    private static GameArchiveLocalState EvaluateLocalState(OverviewProductRow row, IEnumerable<GogArchiveLocalFinding> findings, StoredChecks checks)
-    {
-        if (row.HasProblems || row.HasVerificationFindings ||
-            findings.Any(finding => finding.Kind is not (GogArchiveLocalFindingKind.MissingInstaller or GogArchiveLocalFindingKind.MissingDirectory)) ||
-            row.InstallerSets.Any(set => set.HasChangedMetadata || set.Receipt is { } receipt &&
-                checks.Content.TryGetValue((receipt.Assignment.ProductId, receipt.GenerationId), out var check) &&
-                !check.Stale && check.Observation.Parts.Any(part => part.Finding == GogArchiveIntegrityFinding.Damaged)) ||
-            row.Presence.Any(set => (set.File != null || set.Receipt != null) &&
-                set.State is GogArchivePresenceState.Unassessable or GogArchivePresenceState.Unknown))
-            return GameArchiveLocalState.Problem;
-        if (findings.Any() || row.Presence.Any(set => set.State is GogArchivePresenceState.Incomplete or GogArchivePresenceState.Missing &&
-            (set.File != null || set.Receipt != null)))
-            return GameArchiveLocalState.Incomplete;
-        return row.Presence.Count != 0 && row.Presence.All(set => set.State == GogArchivePresenceState.Complete)
-            ? GameArchiveLocalState.Ok : GameArchiveLocalState.Unchecked;
     }
 
     private string DescribeLocalState(OverviewProductRow row) => LocalStatusText(LocalState(row));
@@ -375,39 +358,8 @@ public sealed partial class GogArchiveInventoryViewModel
             : GogArchiveStrings.Get("Manager.HasReceipt", "Assigned · Package receipt available");
     }
 
-    private sealed record LocalFindingsProjection(ILookup<string?, GogArchiveLocalFinding> ByProduct,
-        ArchiveFindingRow[] Unassigned, ArchiveFindingRow[] Problems);
+    private static string RelativeParent(string path) => GogArchiveOverviewBuilder.RelativeParent(path);
 
-    private static LocalFindingsProjection BuildLocalFindings(GogArchiveOverview? overview, GogArchivePresence presence, GogArchiveLocalCheck? local,
-        IReadOnlyDictionary<string, string> owners, IReadOnlyList<GogArchiveReceiptIssue> issues)
-    {
-        var current = (overview?.Manifest.Assignments ?? []).SelectMany(assignment =>
-            presence[assignment.ProductId].SelectMany(set =>
-                (set.MissingParts ?? []).Select(name => new GogArchiveLocalFinding(GogArchiveLocalFindingKind.MissingInstaller,
-                    set.Directory == "." ? name : Path.Combine(set.Directory, name), assignment))
-                .Concat(set.ReceiptProtection.Where(issue => issue.Kind == GogArchivePresenceIssueKind.ChangedFile && issue.File != null)
-                    .Select(issue => new GogArchiveLocalFinding(GogArchiveLocalFindingKind.ChangedInstaller,
-                        set.Directory == "." ? issue.File! : Path.Combine(set.Directory, issue.File!), assignment)))));
-        var findings = (local?.Findings ?? []).Concat(current)
-            .DistinctBy(finding => (finding.Kind, finding.Path, finding.Assignment?.ProductId)).ToArray();
-        var byOwner = findings.ToLookup(finding => finding.Assignment?.ProductId ??
-            (finding.Kind == GogArchiveLocalFindingKind.Unreadable ? owners.GetValueOrDefault(finding.Path) : null),
-            StringComparer.Ordinal);
-        var unowned = byOwner[null];
-        var unassigned = unowned.Where(finding =>
-            finding.Kind == GogArchiveLocalFindingKind.InstallerCandidate).Select(DescribeFinding).ToArray();
-        var installerFolders = unassigned.Select(row => RelativeParent(row.Path)).ToHashSet(StringComparer.Ordinal);
-        var general = unowned.Where(finding => finding.Kind != GogArchiveLocalFindingKind.InstallerCandidate &&
-            // An unassigned directory describes the same open sets already shown with their paths.
-            (finding.Kind != GogArchiveLocalFindingKind.UnassignedDirectory || !installerFolders.Contains(finding.Path))).ToArray();
-        var localPaths = findings.Select(finding => finding.Path).ToHashSet(StringComparer.Ordinal);
-        var problems = general.Select(DescribeFinding).Concat(issues.Where(issue => !localPaths.Contains(issue.RelativePath))
-            .DistinctBy(issue => issue.RelativePath).Select(issue =>
-                new ArchiveFindingRow(DescribeIssue(issue), issue.RelativePath, FolderAdvice))).ToArray();
-        return new(byOwner, unassigned, problems);
-    }
-
-    private static string RelativeParent(string path) => Path.GetDirectoryName(path) is { Length: > 0 } dir ? dir : ".";
     private static GogArchiveInstallerReference ReferenceForFinding(GogArchiveLocalFinding finding) =>
         new(RelativeParent(finding.Path), Path.GetFileName(finding.Path));
 
@@ -419,25 +371,6 @@ public sealed partial class GogArchiveInventoryViewModel
                 receipt.SourceDirectory == RelativeParent(finding.Path) &&
                 receipt.ActiveParts().Any(part => part.RelativePath == Path.GetFileName(finding.Path)))
             : null;
-
-    private static string FolderAdvice => GogArchiveStrings.Get("Manager.FindingFolder",
-        "Check the archive drive, the path and its access permissions, then run the local check again.");
-
-    private static ArchiveFindingRow DescribeFinding(GogArchiveLocalFinding finding) =>
-        new(GogArchiveStrings.LocalFinding(finding), finding.Path, finding.Kind switch
-        {
-            GogArchiveLocalFindingKind.InstallerCandidate when finding.Assignment == null || finding.NeedsAssignment =>
-                GogArchiveStrings.Get("Manager.FindingImport", "Review the selected file or set in the import assistant."),
-            GogArchiveLocalFindingKind.InstallerCandidate when finding.Installer?.HasNumberingGap == true =>
-                GogArchiveStrings.Get("Manager.FindingParts", "Check the set for missing or ambiguous numbered parts."),
-            GogArchiveLocalFindingKind.InstallerCandidate =>
-                GogArchiveStrings.Get("Manager.FindingVerify", "Verify this installer set to establish its package evidence."),
-            GogArchiveLocalFindingKind.ChangedInstaller =>
-                GogArchiveStrings.Get("Manager.FindingIntegrity", "Run an integrity check for the affected package receipt."),
-            GogArchiveLocalFindingKind.MissingInstaller =>
-                GogArchiveStrings.Get("Manager.FindingMissing", "Inspect the path or run a package integrity check if a receipt is available."),
-            _ => FolderAdvice
-        }) { Finding = finding };
 
     private void RefreshFindingActions()
     {
@@ -454,7 +387,7 @@ public sealed partial class GogArchiveInventoryViewModel
     {
         var previous = SelectedProductFinding?.Path;
         _selectedLocalFindings = SelectedOverviewProduct is { } product ? FindingsFor(product)
-            .Where(finding => finding.Kind != GogArchiveLocalFindingKind.PublicationPending).Select(DescribeFinding).ToArray() : [];
+            .Where(finding => finding.Kind != GogArchiveLocalFindingKind.PublicationPending).Select(GogArchiveOverviewBuilder.DescribeFinding).ToArray() : [];
         OnPropertyChanged(nameof(SelectedLocalStatus));
         OnPropertyChanged(nameof(SelectedProof));
         OnPropertyChanged(nameof(SelectedArchiveSize));

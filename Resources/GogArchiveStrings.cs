@@ -9,6 +9,12 @@ public static class GogArchiveStrings
     public static string Get(string key, string fallback) =>
         Strings.ResourceManager.GetString("GogArchive." + key, Strings.Culture) ?? fallback;
 
+    internal static string Format(string key, string fallback, params object?[] values) =>
+        string.Format(CultureInfo.CurrentCulture, Get(key, fallback), values);
+
+    internal static string IntegrityFinding(GogArchiveIntegrityFinding finding) =>
+        Get("Integrity.File." + finding, finding.ToString());
+
     public static string IgnoredTitle => Get("Ignored.Title", "Ignored files");
     public static string IgnoredExplanation => Get("Ignored.Explanation", "These files are skipped when detecting new GOG installers.");
     public static string IgnoredSizeTip => Get("Ignored.SizeTip", "Logical size of available files; shared inodes are counted once.");

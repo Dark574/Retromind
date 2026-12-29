@@ -4,8 +4,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Retromind.Models;
-using Retromind.Resources;
 using Retromind.Services.Stores.Gog;
+using StoredContent = Retromind.ViewModels.GogArchiveOverviewBuilder.StoredContent;
+using StoredOffer = Retromind.ViewModels.GogArchiveOverviewBuilder.StoredOffer;
 
 namespace Retromind.ViewModels;
 
@@ -13,8 +14,6 @@ public sealed partial class GogArchiveInventoryViewModel
 {
     private StoredChecks _storedChecks = StoredChecks.Empty;
 
-    internal sealed record StoredOffer(GogArchiveOfferObservation Observation, bool Stale, bool Historical);
-    private sealed record StoredContent(GogArchiveContentObservation Observation, bool Stale, bool Historical);
     private sealed record StoredChecks(GogArchiveLocalDisplay? Local, object? AccountGeneration,
         ILookup<string, StoredOffer> Offers, IReadOnlyDictionary<(string Product, string Generation), StoredContent> Content)
     {
@@ -133,34 +132,5 @@ public sealed partial class GogArchiveInventoryViewModel
             .Where(offer => !products.Contains(offer.Observation.ProductId)).Concat(updated)
             .ToLookup(offer => offer.Observation.ProductId, StringComparer.Ordinal) };
         RebuildOverview(products);
-    }
-
-    private static string StoredIntegrityText(GogArchivePackageReceipt receipt, StoredChecks checks)
-    {
-        if (!checks.Content.TryGetValue((receipt.Assignment.ProductId, receipt.GenerationId), out var saved))
-            return GogArchiveStrings.Get("Manager.IntegrityUnknown", "Contents not checked");
-        var observation = saved.Observation;
-        var outcome = observation.Parts.Length == 0
-            ? GogArchiveStrings.Get("Integrity.Status." + observation.Status, observation.Status.ToString())
-            : observation.Status == GogArchiveIntegrityStatus.Complete && observation.Parts.Length == receipt.Files.Length &&
-                observation.Parts.All(part => part.Finding == GogArchiveIntegrityFinding.Match)
-                ? GogArchiveStrings.Get("Integrity.Confirmed", "Integrity confirmed")
-                : DescribeNonMatchingContent(observation);
-        if (saved.Stale)
-            outcome = saved.Historical
-                ? Format("Manager.HistoricalContent", "Historical content result: {0}", outcome)
-                : Format("Manager.StaleContent", "Outdated content result: {0}", outcome);
-        var result = Format("Manager.CheckedAt", "{0} · checked {1:g}", outcome, observation.AttemptedAt.ToLocalTime());
-        if (observation.SucceededAt is { } success && success != observation.AttemptedAt)
-            result += " · " + Format("Manager.LastContentSuccess", "Last successful check {0:g}", success.ToLocalTime());
-        return result;
-    }
-
-    private static string DescribeNonMatchingContent(GogArchiveContentObservation observation)
-    {
-        var findings = observation.Parts.Where(part => part != null && part.Finding != GogArchiveIntegrityFinding.Match)
-            .Select(part => FindingLabel(part.Finding)).Distinct().ToArray();
-        return findings.Length != 0 ? string.Join(" · ", findings) :
-            GogArchiveStrings.Get("Integrity.Status." + observation.Status, observation.Status.ToString());
     }
 }
