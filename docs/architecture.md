@@ -1659,6 +1659,16 @@ using their own current handles, package receipts and approval documents.
   launches and handles the managed uninstall that precedes library-item deletion. Both use the same
   desktop operation guard, persistence and selection callbacks. The main window owns command bindings,
   library selection after import, and the call to the launcher with the prepared arguments.
+- For GOG base-game installs, reinstalls and updates, `GogInstallPreparation` derives the platform
+  choices and dialog defaults from the operation, optional queue payload and existing prepared plan.
+  The desktop workflow supplies the path and runner preferences, obtains online platforms only without
+  a plan, and checks legacy archive availability only when the settings leave it undecided.
+  After confirmation the workflow reads the current V2 scope and target again before resolving the
+  saved path. Preparation checks these values against the plan and the chosen path, rejects a clean
+  install with retained components, and applies the dialog's retention and DLC choices in library order.
+  A repair without a payload still uses the queue's archive authorization. The workflow retains source
+  access, mode and start checkpoints, installation and publication. Local archive orders, including
+  standalone V3 DLCs, use `ExecuteLocalArchiveInstallAsync` separately.
 - The desktop download workflow binds the central queue to library IDs, store workflows, settings,
   and the existing game-session guard. `DownloadManagerService` owns queue transitions, timing,
   cancellation and recovery. The download view displays snapshots and submits commands.

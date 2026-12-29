@@ -26,6 +26,40 @@ public sealed partial class DesktopGogQueuedInstallationTests
     private const string GameTitle = "GOG queue fixture";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
+    [Theory]
+    [InlineData("wine", "wine")]
+    [InlineData("missing", null)]
+    public async Task PreparationComparisonWindowsUpdatePreservesPreferencesBeforeDecline(
+        string preferredRunner, string? selectedRunner)
+    {
+        using var root = new TemporaryDirectory();
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var transport = new GogResponses(root.GetPath("starts"), "windows-dialog");
+        using var http = new HttpClient(transport);
+        var (settings, _, _) = await SeedAsync(root, http, "windows-dialog", repair: true, archive: false);
+        settings.Downloads = settings.Downloads with { GameArchiveDisabled = true, KeepGogInstallers = true };
+        settings.RunnerVersions = [new() { Id = "wine", Name = "Wine", Path = "/fixture/wine", Kind = RunnerVersionKind.Wine }];
+        await using var desktop = await DesktopSession.StartAsync(root, settings, http, accept: false);
+        var fields = desktop.Item.CustomFields;
+        fields[CustomFieldKeyHelper.StoreInstallPlatform] = "windows";
+        fields[CustomFieldKeyHelper.StoreInstallRunnerVersionId] = preferredRunner;
+        fields[CustomFieldKeyHelper.StoreInstallWindowsInstallerPreference] = "32";
+        GogInstallDialogViewModel? dialog = null;
+        desktop.DialogOpened = vm => dialog = vm;
+        var result = await desktop.InstallDirectlyAsync();
+        Assert.Equal(DesktopGogWorkflow.GogInstallationPhase.StoppedBeforeExecution, result.Phase);
+        Assert.NotNull(dialog);
+        Assert.Equal(GogInstallPlatform.Windows, dialog.SelectedPlatform?.Platform);
+        Assert.Equal(selectedRunner, dialog.SelectedRunner?.Id);
+        Assert.Equal(GogWindowsInstallerPreference.Prefer32, dialog.SelectedWindowsInstallerPreference?.Value);
+        Assert.Equal(fields[CustomFieldKeyHelper.StoreInstallPath], dialog.InstallPath);
+        Assert.False(dialog.ShowCleanInstallOption);
+        Assert.False(dialog.CanArchiveInstallers);
+        Assert.False(dialog.KeepOfflineInstallers);
+        Assert.Equal(0, transport.Downloads);
+        Assert.Equal(0, transport.Starts);
+    }
+
     [Fact]
     public async Task PreparedUpdateInstallsFromHistoricalArchiveAfterRestart()
     {
@@ -343,6 +377,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         internal List<string> PersistenceEvents { get; } = [];
         internal bool PostSaveFaultReached { get; private set; }
         internal List<DownloadState> StatesAtDialog { get; } = [];
+        internal Action<GogInstallDialogViewModel>? DialogOpened { get; set; }
+        internal int CleanConfirmations { get; private set; }
         internal DownloadJob? JobAtDialog { get; private set; }
         internal List<(bool Archived, bool OffersOneTimeArchiving)> ArchivingAtDialog { get; } = [];
         internal List<bool> CancelAvailability { get; } = [];
@@ -395,6 +431,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                         var archiveHint = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(),
                             text => text.Text == Retromind.Resources.DownloadStrings.ArchivedInstallerReady);
                         ArchivingAtDialog.Add((archiveHint.IsVisible, archiveOption.IsVisible));
+                        DialogOpened?.Invoke(install);
                         if (!accept)
                         {
                             window.Close(false);
@@ -428,6 +465,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                                     Retromind.Resources.Strings.Culture)?.Split("{0}", StringSplitOptions.None)[0] is { Length: > 0 } cleanPrompt &&
                                 prompt.StartsWith(cleanPrompt, StringComparison.Ordinal))
                             {
+                                CleanConfirmations++;
                                 window.Close(true);
                                 break;
                             }
@@ -514,6 +552,10 @@ public sealed partial class DesktopGogQueuedInstallationTests
 
         internal Task<DesktopGogWorkflow.GogInstallationResult> InstallDirectlyAsync() =>
             UiThreadHelper.InvokeAsync(() => _gog.InstallGogItemAsync(item, operation: DesktopGogWorkflow.GogInstallOperation.Update)).Unwrap();
+
+        internal Task<DownloadOutcome> ExecuteAsync(DownloadExecution execution) =>
+            UiThreadHelper.InvokeAsync(() => _gog.RunQueuedDownloadAsync(
+                provider.GetRequiredService<GogQueuedDownloadService>(), item, execution, default)).Unwrap();
 
         internal async Task<DownloadJob> RequestAsync(DownloadJob job, bool repair, bool viaDownloadManager = false)
         {
@@ -612,8 +654,10 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 case ("auth.gog.com", "/token"):
                     return Respond("""{"access_token":"fixture","refresh_token":"fixture","user_id":"fixture","expires_in":3600}""");
                 case ("api.gog.com", "/products/123"):
+                    var windows = scenario == "windows-dialog"
+                        ? """{"os":"windows","files":[{"downlink":"https://api.gog.com/windows"}]},""" : "";
                     return Respond($$"""
-                        {"downloads":{"installers":[{"id":"linux-english","os":"linux","version":"2.0","language":"en","files":[
+                        {"downloads":{"installers":[{{windows}}{"id":"linux-english","os":"linux","version":"2.0","language":"en","files":[
                           {"size":{{_installer.Length}},"downlink":"https://api.gog.com/installer/123"}]}]} }
                         """);
                 case ("api.gog.com", "/installer/123"):

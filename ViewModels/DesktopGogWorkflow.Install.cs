@@ -109,20 +109,17 @@ internal sealed partial class DesktopGogWorkflow
             return stopped;
 
         using var foregroundOperation = TrackForegroundOperation();
-        var installedDlcsToReapply = operation != GogInstallOperation.Install ? ReadInstalledDlcs(item) : [];
+        var preparation = new GogInstallPreparation(operation, queuedPayload, installPlan);
+        var installedDlcsToReapply = preparation.ReapplyInstalledDlcs ? ReadInstalledDlcs(item) : [];
 
         var storeGameId = GogMediaItemStateHelper.TryGetGameId(item);
         if (string.IsNullOrWhiteSpace(storeGameId))
             return stopped;
 
-        IReadOnlyList<GogInstallPlatform>? availablePlatforms = installPlan != null
-            ? [installPlan.Base.Platform == "linux" ? GogInstallPlatform.Linux : GogInstallPlatform.Windows]
-            : await LoadOnlineGogPlatformsAsync(owner, storeGameId);
+        var availablePlatforms = preparation.Platforms(installPlan == null
+            ? await LoadOnlineGogPlatformsAsync(owner, storeGameId) : null);
         if (availablePlatforms == null)
             return stopped;
-
-        if (queuedPayload != null)
-            availablePlatforms = availablePlatforms.Where(platform => platform == queuedPayload.Platform).ToArray();
 
         if (availablePlatforms.Count == 0)
         {
@@ -140,9 +137,10 @@ internal sealed partial class DesktopGogWorkflow
             inheritedEmulator);
         var preferredWindowsInstallerPreference = GetPreferredInstalledWindowsInstallerPreference(item);
         var downloadSettings = queuedSettings ?? Workspace.Settings.Downloads;
-        var hasArchivedInstaller = installPlan?.Base.Archive != null || installPlan == null && queuedPayload is { } prepared &&
+        var queuedInstallerFound = preparation.ArchiveLookup is { } prepared &&
             await new GogArchiveManifestStore().HasQueuedInstallerAsync(downloadSettings,
                 storeGameId, item.Title, prepared.Platform, prepared.Revision, prepared.PayloadRevision);
+        var options = preparation.Options(downloadSettings, queuedInstallerFound);
         var dialogVm = new GogInstallDialogViewModel(
             item.Title,
             defaultInstallPath,
@@ -151,19 +149,19 @@ internal sealed partial class DesktopGogWorkflow
             preferredPlatform,
             preferredRunnerId,
             preferredWindowsInstallerPreference,
-            isUpdate: operation == GogInstallOperation.Update,
+            isUpdate: options.IsUpdate,
             installedDlcsToReinstall: installedDlcsToReapply,
-            keepOfflineInstallers: installPlan?.KeepArchive ?? downloadSettings.EffectiveKeepGogInstallers,
-            hasArchivedInstaller: hasArchivedInstaller,
-            allowCleanUpdate: installPlan is { Version: 2 },
-            canArchiveInstallers: !downloadSettings.GameArchiveDisabled && (installPlan?.KeepArchive == true || downloadSettings.GameArchiveRoot != null || downloadSettings.EffectiveKeepGogInstallers ||
-                await Task.Run(() => GameArchiveConfiguration.HasLegacyArchive(downloadSettings, AppPaths.DataRoot))));
-        if (queuedPayload != null || installPlan != null)
-            dialogVm.CleanInstall = installPlan?.Clean ?? false;
+            keepOfflineInstallers: options.KeepOfflineInstallers,
+            hasArchivedInstaller: options.HasArchivedInstaller,
+            allowCleanUpdate: options.AllowCleanUpdate,
+            canArchiveInstallers: options.CanArchiveInstallers ??
+                await Task.Run(() => GameArchiveConfiguration.HasLegacyArchive(downloadSettings, AppPaths.DataRoot)));
+        if (options.CleanInstall is { } clean)
+            dialogVm.CleanInstall = clean;
         dialogVm.RequestBrowseInstallPath += async () => await BrowseFolderForGogInstallAsync(owner);
 
         var dialog = new GogInstallDialogView { DataContext = dialogVm };
-        if (operation == GogInstallOperation.Install && !hasArchivedInstaller)
+        if (options.OfferArchiveSetup)
             dialog.SetArchiveSetupHint(await DesktopArchiveInstallSetup.CreateHintAsync(Workspace, itch: false, configured =>
             {
                 downloadSettings = configured;
@@ -174,31 +172,15 @@ internal sealed partial class DesktopGogWorkflow
             return stopped;
 
         var installRequest = dialogVm.Result;
-        var family = installPlan is { Version: 2 } ? installPlan : null;
+        var family = preparation.Family;
         if (family != null &&
-            (CaptureGogInstallScope(item) is var currentScope &&
-             (family.Scope != currentScope.Identity || family.Target != currentScope.Target) ||
+            (!preparation.MatchesScope(CaptureGogInstallScope(item)) ||
              !TryResolveInstalledGogPath(item, out var savedTarget) ||
-             !FileSystemPathIdentity.Equals(savedTarget, installRequest.InstallPath) ||
-             installRequest.CleanInstall && family.Dlcs!.Any(part => part.State == GogInstallComponentState.Retained)))
+             !preparation.AcceptsTarget(savedTarget, installRequest)))
             return new(GogInstallationPhase.PreparedScopeChanged);
-        downloadSettings = downloadSettings with
-        {
-            KeepGogInstallers = installRequest.KeepOfflineInstallers
-        };
-        var directPlan = fromQueue ? null :
-            GogArchiveInstallAuthorization.Capture(downloadSettings, Guid.NewGuid());
-        var archiveAuthorization = fromQueue ? queuedArchiveAuthorization : directPlan;
-        if (operation == GogInstallOperation.Reinstall &&
-            installRequest.CleanInstall &&
-            installRequest.DlcProductIdsToReinstall != null)
-        {
-            var selectedDlcProductIds = installRequest.DlcProductIdsToReinstall
-                .ToHashSet(StringComparer.Ordinal);
-            installedDlcsToReapply = installedDlcsToReapply
-                .Where(state => selectedDlcProductIds.Contains(state.ProductId.Trim()))
-                .ToArray();
-        }
+        (downloadSettings, var archiveAuthorization, installedDlcsToReapply) = preparation.Confirm(
+            installRequest, downloadSettings, installedDlcsToReapply, fromQueue ? null : Guid.NewGuid(),
+            queuedArchiveAuthorization);
 
         if (!await ValidateGogInstallRuntimeRequirementsAsync(owner, installRequest))
             return stopped;

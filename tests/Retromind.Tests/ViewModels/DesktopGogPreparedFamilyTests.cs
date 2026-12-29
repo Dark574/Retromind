@@ -12,6 +12,7 @@ using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog;
 using Retromind.Tests.Services.Stores.Gog;
 using Retromind.Tests.TestInfrastructure;
+using Retromind.ViewModels;
 
 namespace Retromind.Tests.ViewModels;
 
@@ -51,7 +52,22 @@ public sealed partial class DesktopGogQueuedInstallationTests
     [InlineData("recover-two-failures")]
     [InlineData("recover-decision")]
     [InlineData("recover-unknown")]
-    public async Task PreparedGogFamilyReusesLocalPackagesAndRunsInANewOfflineProcess(string scenario)
+    public Task PreparedGogFamilyReusesLocalPackagesAndRunsInANewOfflineProcess(string scenario) =>
+        RunFamilyScenarioAsync(scenario);
+
+    [Theory]
+    [InlineData("dialog-unchanged")]
+    [InlineData("dialog-dlc")]
+    [InlineData("dialog-stored-path")]
+    [InlineData("dialog-chosen-path")]
+    [InlineData("dialog-retained-clean")]
+    [InlineData("dialog-revision")]
+    [InlineData("dialog-mode-denied")]
+    [InlineData("dialog-start-denied")]
+    public Task PreparationComparisonChecksTheConfirmedFamilyBeforeExecution(string scenario) =>
+        RunFamilyScenarioAsync(scenario);
+
+    private async Task RunFamilyScenarioAsync(string scenario)
     {
         using var root = new TemporaryDirectory();
         using var scope = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
@@ -144,6 +160,17 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 File.WriteAllBytes(file, bytes);
                 File.SetLastWriteTimeUtc(file, previous);
             }
+        }
+        if (scenario == "dialog-retained-clean")
+        {
+            using var queue = new DownloadQueueStore(QueuePath(root));
+            var current = Assert.Single(queue.Load().Jobs);
+            var plan = current.GogPlan!;
+            var retained = plan.Dlcs!.Single(part => part.Product == "501") with
+            {
+                State = GogInstallComponentState.Retained, Archive = null
+            };
+            queue.Save([current with { GogPlan = plan.WithComponent(retained) }]);
         }
         root.CreateFile("family-settings.json", JsonSerializer.Serialize(settings));
         if (scenario.StartsWith("recover-", StringComparison.Ordinal))
@@ -256,6 +283,8 @@ public sealed partial class DesktopGogQueuedInstallationTests
         using var denied = new DeniedFamilyRequests();
         using var http = new HttpClient(denied);
         AvaloniaTestDispatcher.EnsureStarted();
+        if (scenario.StartsWith("dialog-", StringComparison.Ordinal))
+            return await CheckFamilyConfirmationAsync(root, settings, http, denied, scenario);
         await using var desktop = await DesktopSession.StartAsync(root, settings, http, accept: true, authenticated: false,
             clean: scenario is "clean" or "missing" or "modified");
         var sourcePaths = new List<string>();
@@ -278,8 +307,11 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Assert.True(GogInstallPathHelper.TryResolveStoredPath(target, out var install));
         if (scenario is "missing" or "modified" or "scope")
         {
+            Assert.Equal(scenario == "scope" ? DownloadState.InstallationPending : DownloadState.Failed, outcome.State);
             Assert.Equal(scenario == "scope" ? DownloadReason.GogPreparedScopeChanged : DownloadReason.GogPreparedSourceUnavailable,
                 outcome.Reason);
+            Assert.True(outcome.PayloadReady);
+            Assert.Equal(scenario == "scope" ? [] : [DownloadState.Installing], desktop.StatesAtDialog);
             Assert.Equal("old launch file", File.ReadAllText(Path.Combine(install, "start.sh")));
             Assert.False(File.Exists(Path.Combine(install, "started-123")));
         }
@@ -304,6 +336,89 @@ public sealed partial class DesktopGogQueuedInstallationTests
         Console.WriteLine($"E7b.3 family {scenario} state={outcome.State} components={outcome.GogPlan!.Components.Count()} " +
             $"GOG calls={denied.Count} installer-opens={monitor?.CountOpens().Values.Sum()}");
         return 0;
+    }
+
+    private static async Task<int> CheckFamilyConfirmationAsync(TemporaryDirectory root, AppSettings settings,
+        HttpClient http, DeniedFamilyRequests denied, string scenario)
+    {
+        using var calls = new EnvironmentVariableScope(("RETROMIND_TEST_GOG_FAILURES", root.RootPath));
+        var clean = scenario is "dialog-retained-clean" or "dialog-mode-denied";
+        await using var desktop = await DesktopSession.StartAsync(root, settings, http, accept: true,
+            authenticated: false, clean: clean);
+        var job = desktop.CurrentJob;
+        var plan = job.GogPlan!;
+        Assert.True(plan is { Version: 2, IsReady: true } && plan.IsValidFor(job));
+        var item = desktop.Item;
+        var stored = item.CustomFields[CustomFieldKeyHelper.StoreInstallPath];
+        Assert.True(GogInstallPathHelper.TryResolveStoredPath(stored, out var install));
+        var other = root.GetPath("other");
+        var files = Snapshot();
+        GogInstallDialogViewModel? dialog = null;
+        desktop.DialogOpened = vm =>
+        {
+            dialog = vm;
+            var current = DesktopGogWorkflow.CaptureGogInstallScope(item);
+            Assert.Equal((plan.Scope, plan.Target), (current.Identity, current.Target));
+            Assert.Equal(install, vm.InstallPath);
+            Assert.False(vm.ShowDlcReinstallSelection);
+            if (scenario == "dialog-dlc")
+                item.GogDlcInstallations!.RemoveAt(0);
+            if (scenario == "dialog-stored-path")
+                item.CustomFields[CustomFieldKeyHelper.StoreInstallPath] = Path.Combine(stored, ".");
+            if (scenario == "dialog-chosen-path")
+                vm.InstallPath = other;
+        };
+        if (scenario is "dialog-revision" or "dialog-mode-denied" or "dialog-start-denied")
+        {
+            var steps = new List<string>();
+            var revision = scenario == "dialog-revision";
+            var execution = new DownloadExecution(job with
+            {
+                InstallRequested = true, Revision = revision ? new string('A', 64) : job.Revision
+            }, settings.Downloads, true, _ => { }, () => throw new InvalidOperationException(),
+                BeginPreparedGogInstallation: _ => { steps.Add("begin"); return true; },
+                ConfirmGogInstallMode: (_, _) => { steps.Add("mode"); return scenario != "dialog-mode-denied"; },
+                CheckpointGogComponent: (product, state, _, _, _, _) => { steps.Add($"{product}:{state}"); return false; });
+            var outcome = await desktop.ExecuteAsync(execution);
+            Assert.Equal(revision ? (DownloadState.Queued, DownloadReason.GogPayloadChanged, false, true) :
+                (DownloadState.InstallationPending, DownloadReason.ManualGogInstallation, true, false),
+                (outcome.State, outcome.Reason, outcome.PayloadReady, outcome.RedownloadRequired));
+            Assert.Equal(scenario switch
+            {
+                "dialog-revision" => ["begin"],
+                "dialog-mode-denied" => ["begin", "mode"],
+                _ => new[] { "begin", "mode", "123:Started" }
+            }, steps);
+            Assert.Equal(scenario == "dialog-start-denied", desktop.LastProcessLog != null);
+        }
+        else
+        {
+            var outcome = await desktop.RequestAsync(job, repair: false, viaDownloadManager: true);
+            Assert.Equal([DownloadState.Installing], desktop.StatesAtDialog);
+            Assert.Equal(scenario == "dialog-unchanged" ? (DownloadState.Completed, DownloadReason.None, true) :
+                (DownloadState.InstallationPending, DownloadReason.GogPreparedScopeChanged, true),
+                (outcome.State, outcome.Reason, outcome.PayloadReady));
+        }
+        Assert.Single(desktop.StatesAtDialog);
+        Assert.Equal(0, desktop.CleanConfirmations);
+        Assert.NotNull(dialog?.Result);
+        Assert.Equal(scenario == "dialog-chosen-path" ? other : install, dialog.Result.InstallPath);
+        Assert.Equal(clean, dialog.Result.CleanInstall);
+        Assert.Equal(["502", "503", "501"], dialog.Result.DlcProductIdsToReinstall);
+        Assert.Equal(0, denied.Count);
+        var starts = root.GetPath("installer-calls");
+        if (scenario == "dialog-unchanged")
+            Assert.Equal(["123", "501", "502", "503"], File.ReadAllLines(starts));
+        else
+        {
+            Assert.False(File.Exists(starts));
+            Assert.False(Directory.Exists(other));
+            Assert.Equal(files, Snapshot());
+        }
+        return 0;
+
+        string[] Snapshot() => Directory.EnumerateFiles(install, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).Select(path => path + ":" + File.ReadAllText(path)).ToArray();
     }
 
     private sealed class DeniedFamilyRequests : HttpMessageHandler
