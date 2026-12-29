@@ -4,9 +4,11 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Retromind.Helpers;
 using Retromind.Models;
+using Retromind.Resources;
 using Retromind.Services;
 using Retromind.Tests.TestInfrastructure;
 using Retromind.ViewModels;
+using Drop = Retromind.ViewModels.MainWindowViewModel.NodeDropPosition;
 
 namespace Retromind.Tests.ViewModels;
 
@@ -108,6 +110,344 @@ public sealed class NodeAssetMoveIntegrationTests
         Assert.Contains(vm.LastNodeAssetOperation.RecoveryManifest!, vm.SaveErrorMessage);
         Assert.Equal(["NodeAssets.PathUpdateFailed", "NodeAssets.RollbackIncomplete"], state.Errors.Reports.Select(report => report.Code));
         Assert.All(state.Errors.Notifications, Assert.Null);
+    }
+
+    [Theory]
+    [InlineData(false, true, Drop.Before, false)]
+    [InlineData(false, false, Drop.After, false)]
+    [InlineData(false, true, Drop.After, true)]
+    [InlineData(false, false, Drop.Before, true)]
+    [InlineData(true, true, Drop.Before, false)]
+    [InlineData(true, false, Drop.After, false)]
+    [InlineData(true, true, Drop.After, true)]
+    [InlineData(true, false, Drop.Before, true)]
+    public async Task Move_AdjacentSiblingsOnlyPublishAnActualChange(bool nested, bool dragA, Drop position, bool changes)
+    {
+        using var state = new State();
+        var a = state.Source;
+        var b = state.Target;
+        a.Name = "A";
+        b.Name = "B";
+        a.IsExpanded = false;
+        b.IsExpanded = true;
+        var parent = new MediaNode("Parent") { IsExpanded = true };
+        if (nested)
+        {
+            state.Roots.Clear();
+            parent.Children.Add(a);
+            parent.Children.Add(b);
+            state.Roots.Add(parent);
+        }
+        var third = new MediaNode("Third");
+        state.Roots.Add(third);
+        var siblings = nested ? parent.Children : state.Roots;
+        var source = dragA ? a : b;
+        var target = dragA ? b : a;
+        var vm = state.Main(third);
+        var file = state.Temp.CreateFile($"Library/{(nested ? "Parent/" : "")}{source.Name}/Logo/logo.png", "original");
+        var asset = new MediaAsset { Type = AssetType.Logo, RelativePath = NodeAssetFolderHelper.RelativeLocation(file) };
+        source.Assets.Add(asset);
+        var changesSeen = new List<NotifyCollectionChangedEventArgs>();
+        siblings.CollectionChanged += (_, change) => changesSeen.Add(change);
+        var selections = new List<MediaNode?>();
+        var confirmations = 0;
+        var saves = 0;
+        var fileSteps = 0;
+        vm.NodeAssetFileOperations = new NodeAssetFileOperations
+        {
+            StageSource = (_, _, _) => fileSteps++,
+            MoveFile = (_, _) => fileSteps++,
+            DeleteFile = _ => fileSteps++,
+            DeleteDirectory = _ => fileSteps++,
+            AfterFilesMoved = () => fileSteps++
+        };
+
+        var tracker = new LibraryChangeTracker(new MediaDataService(), (_, _) => { });
+        tracker.Initialize(state.Roots);
+        bool result;
+        try
+        {
+            result = await vm.TryMoveNodeAsync(source, target, position,
+                _ => { confirmations++; return Task.FromResult(true); }, selections.Add,
+                () => { saves++; return Task.FromResult(true); });
+            Assert.Equal(changes, tracker.IsDirty);
+        }
+        finally
+        {
+            tracker.StopTracking();
+        }
+
+        Assert.Equal(changes, result);
+        Assert.Equal(changes ? new[] { b, a } : [a, b], siblings.Take(2));
+        Assert.Equal(nested ? new[] { parent, third } : [siblings[0], siblings[1], third], state.Roots);
+        Assert.Equal(nested ? 2 : 3, siblings.Count);
+        if (changes)
+        {
+            Assert.Collection(changesSeen,
+                removed => { Assert.Equal(NotifyCollectionChangedAction.Remove, removed.Action); Assert.Same(source, removed.OldItems![0]); },
+                added => { Assert.Equal(NotifyCollectionChangedAction.Add, added.Action); Assert.Same(source, added.NewItems![0]); });
+            Assert.Same(source, Assert.Single(selections));
+        }
+        else
+        {
+            Assert.Empty(changesSeen);
+            Assert.Empty(selections);
+            Assert.Same(third, vm.SelectedNode);
+        }
+        Assert.False(a.IsExpanded);
+        Assert.True(b.IsExpanded);
+        Assert.True(parent.IsExpanded);
+        Assert.Equal((0, 0, 0), (confirmations, saves, fileSteps));
+        Assert.Null(vm.LastNodeAssetOperation);
+        Assert.Equal(file, asset.AbsolutePath);
+        Assert.Equal("original", File.ReadAllText(file));
+    }
+
+    [Theory]
+    [InlineData(Drop.Inside, false)]
+    [InlineData(Drop.Before, false)]
+    [InlineData(Drop.After, false)]
+    [InlineData(Drop.Before, true)]
+    [InlineData(Drop.After, true)]
+    public async Task Move_ChangesParentAndReloadsAtTheRequestedPosition(Drop position, bool toRoot)
+    {
+        using var state = new State();
+        var parent = new MediaNode("Parent") { IsExpanded = false };
+        var source = state.Source;
+        var target = state.Target;
+        var third = new MediaNode("Third");
+        state.Roots.Clear();
+        state.Roots.Add(parent);
+        state.Roots.Add(third);
+        (toRoot ? parent.Children : state.Roots).Add(source);
+        (toRoot ? state.Roots : parent.Children).Add(target);
+        var destination = position == Drop.Inside ? parent : target;
+        var before = toRoot ? "Parent/Old" : "Old";
+        var after = toRoot ? "Old" : "Parent/Old";
+        var file = state.Temp.CreateFile($"Library/{before}/Logo/Node_Logo_01.png", "logo");
+        var logo = new MediaAsset { Type = AssetType.Logo, RelativePath = NodeAssetFolderHelper.RelativeLocation(file) };
+        source.Assets.Add(logo);
+        third.Assets.Add(new MediaAsset { Type = logo.Type, RelativePath = logo.RelativePath });
+        var data = new MediaDataService();
+        var vm = state.Main(third);
+        var questions = new List<string>();
+        var selections = new List<MediaNode?>();
+        var saves = 0;
+
+        var result = await vm.TryMoveNodeAsync(source, destination, position,
+            message => { questions.Add(message); return Task.FromResult(true); }, selections.Add, async () =>
+            {
+                saves++;
+                await data.SaveJsonAsync(data.Serialize(state.Roots));
+                return true;
+            });
+
+        Assert.True(result);
+        Assert.Equal(string.Format(Strings.Dialog_ConfirmMoveNodeAssetsFormat, source.Name), Assert.Single(questions));
+        Assert.Same(source, Assert.Single(selections));
+        Assert.Equal(1, saves);
+        Assert.Equal(position == Drop.Inside, parent.IsExpanded);
+        MediaNode[] order = position == Drop.Before ? [source, target] : [target, source];
+        Assert.Equal(toRoot ? [parent, third, .. order] : new[] { parent, third }, state.Roots);
+        Assert.Equal(toRoot ? [] : order, parent.Children);
+        Assert.Same(logo, Assert.Single(source.Assets));
+        Assert.Equal($"Library/{after}/Logo/Node_Logo_01.png", logo.RelativePath);
+        var loaded = await data.LoadAsync();
+        Assert.Equal(state.Roots.Select(n => n.Id), loaded.Select(n => n.Id));
+        Assert.Equal(parent.Children.Select(n => n.Id), loaded[0].Children.Select(n => n.Id));
+        var reloaded = Assert.Single(toRoot ? loaded : loaded[0].Children, node => node.Id == source.Id);
+        Assert.Equal(logo.RelativePath, Assert.Single(reloaded.Assets).RelativePath);
+        Assert.Equal("logo", File.ReadAllText(Assert.Single(reloaded.Assets).AbsolutePath));
+        Assert.Equal(file, Assert.Single(loaded[1].Assets).AbsolutePath);
+        Assert.Equal("logo", File.ReadAllText(file));
+    }
+
+    [Theory]
+    [InlineData(Drop.Inside, true, 0)]
+    [InlineData(Drop.Inside, false, 0)]
+    [InlineData(Drop.Before, false, 0)]
+    [InlineData(Drop.After, false, 0)]
+    [InlineData(Drop.Inside, false, 1)]
+    [InlineData(Drop.Inside, false, 2)]
+    [InlineData(Drop.Inside, false, 3)]
+    public async Task Move_MergesInOrderOnlyAfterAllConfirmations(Drop position, bool matchParent, int rejectAt)
+    {
+        using var state = new State();
+        var source = state.Source;
+        var parent = state.Target;
+        parent.Name = matchParent ? "OLD" : "Parent";
+        parent.IsExpanded = false;
+        var first = new MediaNode("o/ld");
+        var second = new MediaNode("Old");
+        var anchor = new MediaNode("Anchor");
+        parent.Children.Add(first);
+        parent.Children.Add(second);
+        parent.Children.Add(anchor);
+        var merge = matchParent ? parent : first;
+        var destination = position == Drop.Inside ? parent : anchor;
+        var third = new MediaNode("Third");
+        state.Roots.Add(third);
+        var child = new MediaNode("Child");
+        source.Children.Add(child);
+        var item = new MediaItem("Source game");
+        source.Items.Add(item);
+        var logo = state.AddAsset(source, "Logo", "Node_Logo_01.png");
+        var cover = state.AddAsset(item, "Cover", "Game_Cover_01.png");
+        var original = logo.AbsolutePath;
+        var folder = matchParent ? "OLD" : "Parent/old";
+        var existing = state.Temp.CreateFile($"Library/{folder}/Logo/Existing.png", "existing");
+        var other = new MediaAsset { Type = AssetType.Logo, RelativePath = NodeAssetFolderHelper.RelativeLocation(existing) };
+        merge.Assets.Add(other);
+        var game = new MediaItem("Existing game");
+        merge.Items.Add(game);
+        merge.Children.Add(new MediaNode("Existing child"));
+        var children = merge.Children.ToArray();
+        var expectedQuestions = new[]
+        {
+            string.Format(Strings.Dialog_ConfirmMergeNodeFormat, merge.Name),
+            string.Format(Strings.Dialog_ConfirmMoveNodeAssetsFormat, source.Name),
+            string.Format(Strings.Dialog_ConfirmMergeNodeAssetsFormat, source.Name)
+        };
+        var questions = new List<string>();
+        var selections = new List<MediaNode?>();
+        var saves = 0;
+        var vm = state.Main(third);
+        var result = await vm.TryMoveNodeAsync(source, destination, position, message =>
+        {
+            questions.Add(message);
+            return Task.FromResult(questions.Count != rejectAt);
+        }, selections.Add, () => { saves++; return Task.FromResult(true); });
+
+        Assert.Equal(expectedQuestions.Take(rejectAt == 0 ? 3 : rejectAt), questions);
+        Assert.Equal(rejectAt == 0, result);
+        Assert.False(parent.IsExpanded);
+        Assert.Equal("existing", File.ReadAllText(existing));
+        Assert.Empty(second.Items);
+        Assert.Same(cover, Assert.Single(item.Assets));
+        Assert.Equal("ours", File.ReadAllText(cover.AbsolutePath));
+        Assert.Equal("ours", File.ReadAllText(logo.AbsolutePath));
+        if (rejectAt != 0)
+        {
+            Assert.Empty(selections);
+            Assert.Equal(0, saves);
+            Assert.Null(vm.LastNodeAssetOperation);
+            Assert.Equal([source, parent, third], state.Roots);
+            Assert.Equal(children, merge.Children);
+            Assert.Equal([game], merge.Items);
+            Assert.Equal([other], merge.Assets);
+            Assert.Equal([child], source.Children);
+            Assert.Equal([item], source.Items);
+            Assert.Equal([logo], source.Assets);
+            Assert.Equal(original, logo.AbsolutePath);
+            Assert.StartsWith("Library/Old/", cover.RelativePath);
+            return;
+        }
+        Assert.Same(merge, Assert.Single(selections));
+        Assert.Equal(1, saves);
+        Assert.Equal([parent, third], state.Roots);
+        Assert.Empty(source.Children);
+        Assert.Empty(source.Items);
+        Assert.Empty(source.Assets);
+        Assert.Equal([.. children, child], merge.Children);
+        Assert.Equal([game, item], merge.Items);
+        Assert.Equal([other, logo], merge.Assets);
+        Assert.StartsWith($"Library/{folder}/", logo.RelativePath);
+        Assert.StartsWith($"Library/{folder}/", cover.RelativePath);
+        Assert.False(File.Exists(original));
+    }
+
+    [Fact]
+    public async Task Move_RefreshesIndicesAndPathsAfterTheFolderConfirmation()
+    {
+        using var state = new State();
+        var asset = state.AddAsset(state.Source, "Logo", "Node_Logo_01.png");
+        var anchor = new MediaNode("Anchor");
+        var sibling = new MediaNode("Another child");
+        var root = new MediaNode("Another root");
+        state.Target.Children.Add(anchor);
+        state.Temp.CreateDirectory("Library", "Target", "Old");
+        var confirmations = 0;
+        var vm = state.Main();
+
+        Assert.True(await vm.TryMoveNodeAsync(state.Source, anchor, Drop.Before, async _ =>
+        {
+            await Task.Yield();
+            if (++confirmations == 2)
+            {
+                state.Roots.Insert(0, root);
+                state.Target.Children.Insert(0, sibling);
+                state.Target.Name = "Renamed";
+            }
+            return true;
+        }, _ => { }, () => Task.FromResult(true)));
+
+        Assert.Equal(2, confirmations);
+        Assert.Equal([root, state.Target], state.Roots);
+        Assert.Equal([sibling, state.Source, anchor], state.Target.Children);
+        Assert.Equal("Library/Renamed/Old/Logo/Node_Logo_01.png", asset.RelativePath);
+        Assert.Equal("ours", File.ReadAllText(asset.AbsolutePath));
+    }
+
+    [Fact]
+    public async Task Move_DoesNotMergeIntoAReplacedNodeAfterConfirmation()
+    {
+        using var state = new State();
+        var asset = state.AddAsset(state.Source, "Cover", "Game_Cover_01.png");
+        var collision = new MediaNode("Old");
+        state.Target.Children.Add(collision);
+        var replacement = new MediaNode("Old") { Id = collision.Id };
+        var vm = state.Main();
+        var questions = 0;
+
+        Assert.False(await vm.TryMoveNodeAsync(state.Source, state.Target, Drop.Inside, async _ =>
+        {
+            await Task.Yield();
+            questions++;
+            state.Target.Children[0] = replacement;
+            return true;
+        }, _ => Assert.Fail("Unexpected selection"), () => throw new InvalidOperationException()));
+
+        Assert.Equal(1, questions);
+        Assert.Equal([state.Source, state.Target], state.Roots);
+        Assert.Same(replacement, Assert.Single(state.Target.Children));
+        Assert.Empty(collision.Assets);
+        Assert.Empty(replacement.Assets);
+        Assert.Same(asset, Assert.Single(state.Source.Assets));
+        Assert.Equal("ours", File.ReadAllText(asset.AbsolutePath));
+        Assert.Null(vm.LastNodeAssetOperation);
+    }
+
+    [Fact]
+    public async Task Move_FailedSelectionRestoresExpansionSelectionAndPaths()
+    {
+        using var state = new State();
+        var third = new MediaNode("Third");
+        state.Roots.Add(third);
+        state.Target.IsExpanded = false;
+        var asset = state.AddAsset(state.Source, "Logo", "Node_Logo_01.png");
+        var original = asset.RelativePath;
+        var vm = state.Main(third);
+        var selections = new List<MediaNode?>();
+        var expanded = false;
+
+        Assert.False(await state.Move(vm, select: node =>
+        {
+            selections.Add(node);
+            if (node != state.Source) return;
+            expanded = state.Target.IsExpanded;
+            throw new IOException("Fixture selection failure");
+        }, save: () => throw new InvalidOperationException()));
+
+        Assert.True(expanded);
+        Assert.Equal([state.Source, third], selections);
+        Assert.False(state.Target.IsExpanded);
+        Assert.Equal([state.Source, state.Target, third], state.Roots);
+        Assert.Empty(state.Target.Children);
+        Assert.Equal(original, asset.RelativePath);
+        Assert.Equal("ours", File.ReadAllText(asset.AbsolutePath));
+        Assert.False(File.Exists(state.Temp.GetPath("Library", "Target", "Old", "Logo", "Node_Logo_01.png")));
+        Assert.True(vm.LastNodeAssetOperation!.RollbackComplete);
+        Assert.Equal("NodeAssets.PathUpdateFailed", Assert.Single(state.Errors.Reports).Code);
     }
 
     [Fact]
@@ -382,6 +722,14 @@ public sealed class NodeAssetMoveIntegrationTests
         Assert.Equal(original, Assert.Single(reloaded.Assets).AbsolutePath);
         Assert.Equal("ours", File.ReadAllText(original));
         Assert.Empty(state.Errors.Reports); // Persistence owns its separate existing diagnosis/notice.
+
+        Directory.Delete(state.Temp.GetPath("retromind_tree.tmp"));
+        await data.SaveJsonAsync(data.Serialize(state.Roots));
+        var retried = Assert.Single(await data.LoadAsync());
+        var saved = Assert.Single(retried.Children);
+        Assert.Equal(state.Source.Id, saved.Id);
+        Assert.Equal(asset.RelativePath, Assert.Single(saved.Assets).RelativePath);
+        Assert.Equal("ours", File.ReadAllText(Assert.Single(saved.Assets).AbsolutePath));
     }
 
     [Theory]
@@ -440,13 +788,14 @@ public sealed class NodeAssetMoveIntegrationTests
         }
         public NodeSettingsViewModel Editor() => new(Source, Roots, new AppSettings(),
             new FileManagementService(AppPaths.LibraryRoot, Errors), ["Old"], Errors, _ => Task.FromResult(true));
-        public MainWindowViewModel Main()
+        public MainWindowViewModel Main(MediaNode? selection = null)
         {
             var vm = (MainWindowViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainWindowViewModel));
             typeof(MainWindowViewModel).GetField("_rootItems", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, Roots);
             typeof(MainWindowViewModel).GetField("_errorService", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, Errors);
             typeof(MainWindowViewModel).GetField("_fileService", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(
                 vm, new FileManagementService(AppPaths.LibraryRoot, Errors));
+            typeof(MainWindowViewModel).GetField("_selectedNode", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, selection);
             return vm;
         }
         public Task<bool> Move(MainWindowViewModel vm, Func<Task<bool>>? save = null, Action<MediaNode?>? select = null, MediaNode? target = null) =>

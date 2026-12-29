@@ -712,6 +712,15 @@ than a cross-process locking protocol. General item-move staging and rollback ar
 
 ### Category asset rename/move and recovery
 
+Both desktop category drop paths use `MainWindowViewModel.TryMoveNodeAsync`.
+[NodeMovePlanner](../ViewModels/NodeMovePlanner.cs) validates the tree and the actual source and
+target instances, resolves parents and name collisions, and computes the insertion index after removal.
+A drop at the current sibling position leaves the tree and selection untouched. Dropping inside a
+matching category gives that category priority over a matching child. The view model asks about a
+merge first, then a parent change, then an existing asset folder if the filesystem check requires it.
+After confirmation it resolves the plan again, rejects a changed assignment and uses current indices
+and paths. The view model owns publication, selection, expansion, recovery and saving.
+
 `NodeAssetFolderHelper` returns an explicit `NodeAssetOperationResult`. `UpdateAssetPathsRecursive` no longer
 silently discards traversal failures: it validates the complete subtree and prepares all path changes before
 changing references. The traversal rejects cycles, shared node references, missing nodes and depth greater
@@ -773,7 +782,7 @@ the `DataRoot`-relative manifest path, or staging location when manifest creatio
 report the failure again. Each move clears its previous operation result; ordinary rejection and cancelled
 confirmation create no new recovery notice and preserve any earlier unresolved notice. Notices are not proof
 that manual recovery has completed and are not persisted across application restarts. Reordering within a
-parent retains its previous behavior. A later `SaveData()` failure after a successful category operation still
+parent uses the debounced library save. A later `SaveData()` failure after a successful category operation still
 returns `false` while retaining the correct filesystem/model move and dirty state for a save retry; persistence
 owns its existing notice, without a duplicate node-asset failure report.
 

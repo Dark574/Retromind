@@ -138,6 +138,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 
+- Dropping a category back in its current position no longer triggers an unnecessary library save.
 - GOG cleanup candidates and protection reasons now stay up to date when a problem in another archive folder appears or is resolved.
 - The shelf magnifier opens smoothly from the selected cover, with the background dimming in step with it.
 - Read fitted titles and local game logos on generated spines. Original spine artwork fills the surrounding strips with colors sampled from its edges.

@@ -51,8 +51,7 @@ internal static class NodeMovePlanner
         if (sameGroup && (inside || sourceIndex < targetIndex))
             insertIndex--;
 
-        var unchanged = !parentChanged && (inside ||
-            sameGroup && (position == Drop.Before ? sourceIndex == targetIndex : sourceIndex == targetIndex + 1));
+        var unchanged = !parentChanged && (inside || sameGroup && sourceIndex == insertIndex);
         return new(sourceParent, destinationParent, sourceIndex, insertIndex, mergeTarget, unchanged);
     }
 
