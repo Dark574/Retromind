@@ -362,9 +362,7 @@ public partial class BigModeViewModel
             !_preview.Scrolling || _gamepadRepeatDirection != null || _gamepadRepeatPageDirection != 0 || _keyboardScrollActive)
             return;
 
-        _selectionVideoResolved = false;
-
-        if (_preview.EndScroll(ResolvePreviewVideoPath()) is int index && ResumePreviewPlayer(index))
+        if (_preview.EndScroll(ResolvePreviewVideoPath(refresh: true)) is int index && ResumePreviewPlayer(index))
             return;
 
         TriggerPreviewPlaybackWithDebounce();

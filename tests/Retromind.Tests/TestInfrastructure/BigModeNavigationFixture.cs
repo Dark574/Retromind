@@ -45,6 +45,7 @@ internal sealed class BigModeNavigationFixture : IDisposable
         Set("_selectedCategoryIndex", -1);
         Set("_mainVideoActiveSurfaceIndex", -1);
         Set("_preview", new BigModePreviewCoordinator());
+        Set("_previewPaths", new BigModePreviewPathResolver());
         Set("_retirementFailed", new bool[2]);
         Set("_videoDiagnosticsLock", Activator.CreateInstance(typeof(System.Threading.Lock)));
         Set("_videoPlaybackExpected", new int[3]);

@@ -423,6 +423,7 @@ public sealed class BigModeAlphabetNavigationTests(ITestOutputHelper output)
             fixture.Vm.CircularLogoPreloadCount = 2;
             Assert.NotEmpty(fixture.Vm.CircularItems);
             probes.Clear();
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
             var watch = Stopwatch.StartNew();
             fixture.Vm.OpenAlphabetNavigation();
             watch.Stop();
@@ -447,7 +448,8 @@ public sealed class BigModeAlphabetNavigationTests(ITestOutputHelper output)
             Assert.Equal(temp.GetPath($"Library/media-{count - 1}.rom"), probes[0]);
             Assert.NotNull(fixture.Get<CancellationTokenSource?>("_circularLogoPreloadCts"));
             output.WriteLine($"{count} media + 20 categories; index={buildMs:F2}ms; 1000 grid moves={moveMs:F2}ms; " +
-                $"confirm={watch.Elapsed.TotalMilliseconds:F2}ms; target selections={selected.Count}; video probes={probes.Count}");
+                $"confirm={watch.Elapsed.TotalMilliseconds:F2}ms; target selections={selected.Count}; video probes={probes.Count}; " +
+                $"allocated={GC.GetAllocatedBytesForCurrentThread() - allocated}B");
         });
 
     [Theory]

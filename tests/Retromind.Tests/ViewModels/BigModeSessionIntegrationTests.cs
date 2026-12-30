@@ -43,6 +43,8 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
     [InlineData("early-prism")]
     [InlineData("early-keyboard")]
     [InlineData("early-controller")]
+    [InlineData("paths-refresh")]
+    [InlineData("paths-session")]
     [InlineData("cycles")]
     [InlineData("disabled")]
     [InlineData("rollback")]
@@ -167,6 +169,71 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
 
         Console.WriteLine($"scenario={scenario} pid={Environment.ProcessId}");
         Area().SelectedMediaItem = node.Items[1];
+        if (scenario is "paths-session" or "paths-refresh")
+        {
+            await enter.ExecuteAsync(null);
+            var first = vm;
+            try
+            {
+                var shared = await playback.NextAsync(Shared);
+                await shared.PresentAsync(vm);
+                await SelectAndSettleAsync(vm, 0);
+                await SelectAndSettleAsync(vm, 1);
+                shared.AssertCurrent(vm, playback);
+                Assert.Equal(1, playback.Starts);
+                Assert.Equal(1, vm.MainVideoFrameRevision);
+
+                await SelectAndSettleAsync(vm, 2);
+                var own = await playback.NextAsync(Own);
+                await own.PresentAsync(vm);
+                await shared.Stopped.Task.WaitAsync(Timeout);
+                own.AssertCurrent(vm, playback);
+
+                await SelectAndSettleAsync(vm, 1);
+                var again = await playback.NextAsync(Shared);
+                await again.PresentAsync(vm);
+                await own.Stopped.Task.WaitAsync(Timeout);
+                again.AssertCurrent(vm, playback);
+                Assert.Equal(3, playback.Starts);
+                Assert.Equal(3, vm.MainVideoFrameRevision);
+                if (scenario == "paths-refresh")
+                {
+                    // The initial selection still knows Comet's old path. Its file
+                    // disappears before the timer settles on the retained fallback.
+                    vm.SelectedEntryIndex = 2;
+                    File.Delete(AppPaths.ResolveDataPathInsideRootOrEmpty(Own));
+                    await WaitForSelectionAsync(vm);
+                    Assert.Equal(again.Path, vm.Preview.TargetPath);
+                    again.AssertCurrent(vm, playback);
+                    Assert.Equal(3, playback.Starts);
+                    Assert.Equal(3, vm.MainVideoFrameRevision);
+                }
+                vm.InvalidatePreviewCaches(stopCurrentPreview: false);
+                Assert.False(again.Stopped.Task.IsCompleted);
+                vm.InvalidatePreviewCaches(stopCurrentPreview: true);
+                await again.Stopped.Task.WaitAsync(Timeout);
+                Assert.False(vm.IsVideoVisible);
+            }
+            finally { await vm.HardExitBigModeCommand.ExecuteAsync(null); }
+            AssertRetired(vm, playback, desktop, tool);
+
+            // A new session must not reuse a previous path or negative result.
+            if (scenario == "paths-session") File.Delete(AppPaths.ResolveDataPathInsideRootOrEmpty(Own));
+            Area().SelectedMediaItem = node.Items[2];
+            await enter.ExecuteAsync(null);
+            try
+            {
+                Assert.NotSame(first, vm);
+                Assert.Same(node.Items[2], vm.SelectedItem);
+                var fallback = await playback.NextAsync(Shared);
+                await fallback.PresentAsync(vm);
+                fallback.AssertCurrent(vm, playback);
+                Assert.Equal(1, vm.MainVideoFrameRevision);
+            }
+            finally { await vm.HardExitBigModeCommand.ExecuteAsync(null); }
+            AssertRetired(vm, playback, desktop, tool);
+            return;
+        }
         if (scenario.StartsWith("early-", StringComparison.Ordinal))
         {
             await enter.ExecuteAsync(null);
@@ -476,6 +543,31 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         return second;
     }
 
+    private static async Task SelectAndSettleAsync(BigModeViewModel vm, int index)
+    {
+        vm.SelectedEntry = vm.NavigationEntries[index];
+        await WaitForSelectionAsync(vm);
+        Assert.Equal(index, vm.SelectedEntryIndex);
+    }
+
+    private static DispatcherTimer PreviewTimer(BigModeViewModel vm) =>
+        (DispatcherTimer)typeof(BigModeViewModel).GetField("_previewDebounceTimer",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
+
+    private static async Task WaitForSelectionAsync(BigModeViewModel vm)
+    {
+        var timer = PreviewTimer(vm);
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnTick(object? sender, EventArgs args) => settled.TrySetResult();
+        timer.Tick += OnTick;
+        try
+        {
+            await settled.Task.WaitAsync(Timeout);
+            Assert.False(timer.IsEnabled);
+        }
+        finally { timer.Tick -= OnTick; }
+    }
+
     private static async Task EarlyReturnAsync(MainWindowViewModel desktop, BigModeHostView host,
         BigModeViewModel vm, Playback output, string scenario)
     {
@@ -505,8 +597,7 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
 
         // The VM subscribed first. Observe the actual one-shot evaluation, including
         // its settled path check, instead of guessing when a start should be absent.
-        var timer = (DispatcherTimer)typeof(BigModeViewModel).GetField("_previewDebounceTimer",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
+        var timer = PreviewTimer(vm);
         var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnTick(object? sender, EventArgs args) => settled.TrySetResult();
         timer.Tick += OnTick;

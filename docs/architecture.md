@@ -959,9 +959,10 @@ BigMode is an overlay workflow with clear host/VM split:
   rule and independently falls back to its Default system subtheme
 - node-aware artwork resolution and fallback overrides (logo/marquee etc.)
 - wallpaper-aware screenshot fallback for themes that must avoid decoding two full-screen backgrounds for one selection
-- delegates main preview selection, start validity and presentation to one internal
-  `BigModePreviewCoordinator` per session. The VM resolves paths, executes the requested player actions
-  and projects the coordinator's display state onto the existing theme bindings
+- supplies the current selection and source category to a session-local `BigModePreviewPathResolver`
+  and passes its effective path to the `BigModePreviewCoordinator`. The coordinator owns playback
+  transitions, start validity and presentation. The VM schedules evaluations, executes player actions
+  and projects the display state onto the existing theme bindings
 - owns both main players, media references, scheduling, audio, overlays, bezels and the separate background
   channel. The VM reports video failures to `IErrorService`. Native frame allocation and callback safety
   remain in `LibVlcVideoSurface`, and bitmap presentation remains in `VideoSurfaceControl`. Error reporting
@@ -1172,11 +1173,27 @@ that start and restores visibility after a successful resume. A missing player o
 resume clears the main preview before a debounced retry. Achievement, Home and launch transitions
 retain their existing stop and restart boundaries.
 
-Preview resolution shares one result, including a missing video or node fallback, among consumers of the
-current selection. Selection/context changes, observed library edits and explicit cache invalidation drop
-that result; settled playback and scroll release recheck it. This is not a persistent negative cache.
-Existing positive path caches and their limits remain in place; edits to an unselected item/node invalidate
-its cached path as well. File probes still run synchronously on the UI thread once per unresolved selection.
+Main preview file selection belongs to `BigModePreviewPathResolver`. A category shows its own video
+regardless of its fallback switch. Media try the assigned video, a supported local launch video, then
+a same-name video beside an existing local launch file in `VideoExtensionOrder`. Only then can the
+source category supply its video if fallback is enabled. Assigned assets stay inside the data root.
+Home uses the entry's source node. Search results start resolving only on navigation to the result.
+
+The resolver shares the result (including absence) for the current item, source node and selection
+kind. Navigation invalidates that snapshot. Only successful assigned or neighboring item paths and
+successful category paths survive across selections, keyed separately by ID. Neither a launch video
+nor a category fallback enters the item cache. As before, a miss clears the corresponding dictionary
+if it already exceeds 10,000 items or 2,000 categories. Changing library levels clears item paths.
+Observed edits invalidate the affected owner even when it is off screen. A structural or queued
+presentation refresh can clear both dictionaries. Explicit invalidation also clears the coordinator's
+target and optionally stops playback. A new session starts with empty caches.
+
+The fast path may still use a previous hit after an external file change. Scroll release and the
+playback timer recheck the selected sources synchronously in priority order, including cached hits.
+There is no background polling. After playback settles, a file-only change needs another evaluation
+or explicit invalidation. Replacing bytes at the same path does not force a running player to reload.
+The coordinator still compares effective paths with `FileSystemPathIdentity` and can restore a hidden
+frame if a recheck returns to the presented video.
 
 Circular-logo preloads have a cancelable lookahead lifetime. New consumers join overlapping shared image
 operations before the preceding batch is canceled, preserving visible consumers and overlapping lookahead.

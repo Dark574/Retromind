@@ -209,7 +209,7 @@ public partial class BigModeViewModel
 
     private void ApplyHomeEntry(BigModeHomeEntryViewModel? entry)
     {
-        _selectionVideoResolved = false;
+        _previewPaths.InvalidateSelection();
         SelectedHomeEntry = entry;
         SelectedCategory = entry?.Node;
         SelectedCategoryIndex = -1;

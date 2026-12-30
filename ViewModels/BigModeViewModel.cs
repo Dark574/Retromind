@@ -60,10 +60,6 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
 
     private bool _isViewReady;
 
-    // --- Caches ---
-    private readonly Dictionary<string, string?> _itemVideoPathCache = new();
-    private readonly Dictionary<string, string?> _nodeVideoPathCache = new();
-
     // --- Index helpers ---
     [ObservableProperty]
     private int _selectedItemIndex = -1;

@@ -223,8 +223,7 @@ public sealed class BigModeNavigationIntegrationTests(ITestOutputHelper output)
             fixture.Settings.RetroAchievements.Enabled = true;
             fixture.Settings.RetroAchievements.ShowInBigMode = true;
             fixture.Session.ActivateSelected();
-            string? Preview() => (string?)typeof(Retromind.ViewModels.BigModeViewModel)
-                .GetMethod("ResolvePreviewVideoPath", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(fixture.Vm, null);
+            string? Preview() => fixture.Vm.ResolvePreviewVideoPath();
             Assert.Equal(directory.GetPath("Library/child.mp4"), Preview());
             fixture.Vm.SelectNextCommand.Execute(null);
             Assert.Equal(directory.GetPath("Library/owner.mp4"), Preview());

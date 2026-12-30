@@ -1,6 +1,4 @@
 using System;
-using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -28,19 +26,6 @@ internal readonly record struct PreviewRelease(Action Stop, Action? DetachMedia 
 
 public partial class BigModeViewModel
 {
-    private static readonly string[] VideoExtensionOrder =
-    [
-        ".mp4",
-        ".mkv",
-        ".avi",
-        ".mov",
-        ".wmv",
-        ".webm",
-        ".m4v",
-        ".mpg",
-        ".mpeg"
-    ];
-
     // --- Timing knobs ---
     private static readonly TimeSpan PreviewDebounceSmall = TimeSpan.FromMilliseconds(150);
     private static readonly TimeSpan PreviewDebounceMedium = TimeSpan.FromMilliseconds(200);
@@ -57,10 +42,6 @@ public partial class BigModeViewModel
     private static readonly bool IsAppImage =
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("APPIMAGE"));
     
-    // Cache limits (soft caps) to avoid unbounded growth in very large libraries.
-    private const int MaxItemVideoCacheEntries = 10_000;
-    private const int MaxNodeVideoCacheEntries = 2_000;
-
     // --- Preview state ---
     private DispatcherTimer? _previewDebounceTimer;
     private DispatcherTimer? _bezelDebounceTimer;
@@ -88,14 +69,12 @@ public partial class BigModeViewModel
     private int _audioFadeGeneration;
     private int _audioCrossfadeStartedGeneration;
 
-    private bool _selectionVideoResolved;
-    private MediaItem? _selectionVideoItem;
-    private MediaNode? _selectionVideoNode;
-    private bool _selectionVideoIsMedia;
-    private string? _selectionVideoPath;
-    // Counts/provides file probes in deterministic pipeline tests; production uses the filesystem.
-    internal Func<string, bool>? PreviewFileExistsOverride { get; set; }
-    private bool PreviewFileExists(string path) => (PreviewFileExistsOverride ?? File.Exists)(path);
+    private readonly BigModePreviewPathResolver _previewPaths = new();
+    internal Func<string, bool>? PreviewFileExistsOverride
+    {
+        get => _previewPaths.FileExistsOverride;
+        set => _previewPaths.FileExistsOverride = value;
+    }
 
     /// <summary>
     /// Forces the main MediaPlayer instance to be recreated on the next playback start.
@@ -469,9 +448,6 @@ public partial class BigModeViewModel
         if (_previewDebounceTimer != null)
             _previewDebounceTimer.IsEnabled = false;
 
-        // Recheck missing/sibling files at the settled playback boundary. Negative
-        // results are shared only within a selection, never across navigation.
-        _selectionVideoResolved = false;
         if (_disposed == 0 && !_preview.Scrolling && !_isLaunching && !IsAchievementsOverlayOpen && !IsAlphabetNavigationOpen && !IsSearchOpen)
             TriggerPreviewPlayback();
     }
@@ -786,31 +762,22 @@ public partial class BigModeViewModel
     /// </summary>
     private void TriggerPreviewPlayback()
     {
-        var videoPath = ResolvePreviewVideoPath();
-        
-        // Main channel: Derive content flag from path and mode
+        var videoPath = ResolvePreviewVideoPath(refresh: true);
         MainVideoHasContent = CanShowVideo && !string.IsNullOrEmpty(videoPath);
 
+        // A file change can lead back to the frame hidden by the initial selection.
+        // Request alone keeps an already playing target without restoring visibility.
+        if (MainVideoHasContent && _preview.CanReuse(videoPath))
+            StopVideoIfPreviewPathChanged(videoPath);
         PlayPreviewForPath(videoPath);
     }
 
-    private string? ResolvePreviewVideoPath()
+    internal string? ResolvePreviewVideoPath(bool refresh = false)
     {
         var item = IsHomeActive ? SelectedHomeEntry?.Item : SelectedItem;
         var isMedia = IsHomeActive ? item != null : IsGameListActive;
-        var node = IsHomeActive
-            ? (isMedia ? SelectedHomeEntry?.SourceNode : SelectedHomeEntry?.Node)
-            : (isMedia ? ThemeContextNode ?? CurrentNode : SelectedCategory);
-        if (_selectionVideoResolved && ReferenceEquals(item, _selectionVideoItem) &&
-            ReferenceEquals(node, _selectionVideoNode) && isMedia == _selectionVideoIsMedia)
-            return _selectionVideoPath;
-
-        _selectionVideoItem = item;
-        _selectionVideoNode = node;
-        _selectionVideoIsMedia = isMedia;
-        _selectionVideoPath = isMedia ? ResolveItemVideoPath(item, node) : ResolveNodeVideoPath(node);
-        _selectionVideoResolved = true;
-        return _selectionVideoPath;
+        var node = isMedia ? GetActiveItemSourceNode() : IsHomeActive ? SelectedHomeEntry?.Node : SelectedCategory;
+        return _previewPaths.Resolve(item, node, isMedia, refresh);
     }
 
     /// <summary>
@@ -825,112 +792,6 @@ public partial class BigModeViewModel
             HasTargetVideo: !string.IsNullOrWhiteSpace(targetPath),
             CanReuseCurrentFrame: _preview.CanReuse(targetPath),
             FrameRevision: _preview.Display.Revision);
-    }
-
-    private string? ResolveItemVideoPath(MediaItem? item, MediaNode? node)
-    {
-        if (item == null) return null;
-
-        if (_itemVideoPathCache.TryGetValue(item.Id, out var cached))
-            return cached;
-
-        if (_itemVideoPathCache.Count > MaxItemVideoCacheEntries)
-            _itemVideoPathCache.Clear();
-        
-        string? videoPath = null;
-        var hasItemVideo = false;
-
-        var relativeVideoPath = item.GetPrimaryAssetPath(AssetType.Video);
-        if (!string.IsNullOrEmpty(relativeVideoPath))
-        {
-            var candidate = AppPaths.ResolveDataPathInsideRootOrEmpty(relativeVideoPath);
-            if (!string.IsNullOrWhiteSpace(candidate) && PreviewFileExists(candidate))
-            {
-                videoPath = candidate;
-                hasItemVideo = true;
-            }
-        }
-
-        // Fallback: use the launch file if it is already a video; otherwise try
-        // a same-name video next to the launch file (local file path only).
-        if (videoPath == null)
-        {
-            var primary = item.GetPrimaryLaunchPath();
-
-            if (!string.IsNullOrWhiteSpace(primary) &&
-                Path.IsPathRooted(primary) &&
-                PreviewFileExists(primary))
-            {
-                try
-                {
-                    var primaryExt = Path.GetExtension(primary);
-                    if (!string.IsNullOrEmpty(primaryExt) &&
-                        VideoExtensionOrder.Contains(primaryExt, StringComparer.OrdinalIgnoreCase))
-                    {
-                        videoPath = primary;
-                    }
-                    else
-                    {
-                        var dir = Path.GetDirectoryName(primary);
-                        var name = Path.GetFileNameWithoutExtension(primary);
-                        if (dir != null)
-                        {
-                            foreach (var ext in VideoExtensionOrder)
-                            {
-                                var candidate = Path.Combine(dir, name + ext);
-                                if (PreviewFileExists(candidate))
-                                {
-                                    videoPath = candidate;
-                                    hasItemVideo = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                catch
-                {
-                    // best-effort only
-                }
-            }
-        }
-
-        if (videoPath == null && node != null && node.IsFallbackEnabled(AssetType.Video))
-            videoPath = ResolveNodeVideoPath(node);
-
-        if (hasItemVideo)
-        {
-            _itemVideoPathCache[item.Id] = videoPath;
-        }
-        else
-        {
-            _itemVideoPathCache.Remove(item.Id);
-        }
-        return videoPath;
-    }
-
-    private string? ResolveNodeVideoPath(MediaNode? node)
-    {
-        if (node == null) return null;
-
-        if (_nodeVideoPathCache.TryGetValue(node.Id, out var cached))
-            return cached;
-
-        if (_nodeVideoPathCache.Count > MaxNodeVideoCacheEntries)
-            _nodeVideoPathCache.Clear();
-        
-        string? videoPath = null;
-
-        var videoAsset = node.GetPrimaryAssetPath(AssetType.Video);
-        if (!string.IsNullOrEmpty(videoAsset))
-        {
-            var candidate = AppPaths.ResolveDataPathInsideRootOrEmpty(videoAsset);
-            if (!string.IsNullOrWhiteSpace(candidate) && PreviewFileExists(candidate))
-                videoPath = candidate;
-        }
-
-        _nodeVideoPathCache[node.Id] = videoPath;
-        return videoPath;
     }
 
     private void PlayPreviewForPath(string? videoPath)

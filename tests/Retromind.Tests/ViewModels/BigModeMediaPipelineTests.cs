@@ -50,9 +50,7 @@ public sealed class BigModeMediaPipelineTests(ITestOutputHelper output)
             using var fixture = new BigModeNavigationFixture([root]);
             fixture.Vm.CanShowVideo = true;
             fixture.Session.ActivateSelected();
-            string? Resolve() => (string?)typeof(Retromind.ViewModels.BigModeViewModel)
-                .GetMethod("ResolvePreviewVideoPath", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .Invoke(fixture.Vm, null);
+            string? Resolve() => fixture.Vm.ResolvePreviewVideoPath();
             Assert.Null(Resolve());
             temp.CreateFile("Library/first.mp4");
             Assert.Null(Resolve()); // Shared negative result within this selection.
@@ -113,7 +111,7 @@ public sealed class BigModeMediaPipelineTests(ITestOutputHelper output)
             fixture.Session.ActivateSelected();
             // Warm JIT, node fallback and fixed setup outside the measured burst.
             fixture.Session.TrySelect(1);
-            Assert.Equal(fallback ? temp.GetPath("Library/fallback.mp4") : null, fixture.Get<string?>("_selectionVideoPath"));
+            Assert.Equal(fallback ? temp.GetPath("Library/fallback.mp4") : null, fixture.Vm.ResolvePreviewVideoPath());
             probes = 0;
             var count = simulatedProbeMilliseconds == 0 ? 2000 : 100;
             var allocated = GC.GetAllocatedBytesForCurrentThread();
