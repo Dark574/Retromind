@@ -268,7 +268,7 @@ public sealed class BigModeVlcOwnershipTests
     }
 
     // Supplies a native identity without loading VLC on the CI runner.
-    private sealed class MediaReference : Media
+    internal sealed class MediaReference : Media
     {
         private MediaReference() : base(null!, "unused") { }
 

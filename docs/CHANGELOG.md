@@ -138,7 +138,7 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 
-- Quickly returning to the previous game in BigMode keeps its preview playing without briefly showing the other game's video.
+- Quickly returning to the previous game in BigMode keeps its preview visible and playing, even if you return before the other video starts.
 - You can retry an interrupted GOG download after the server rejects both the resume request and the automatic restart, even after reopening Retromind.
 - Dropping a category back in its current position no longer triggers an unnecessary library save.
 - GOG cleanup candidates and protection reasons now stay up to date when a problem in another archive folder appears or is resolved.

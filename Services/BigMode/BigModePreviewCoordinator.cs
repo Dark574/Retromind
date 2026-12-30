@@ -31,7 +31,9 @@ internal sealed class BigModePreviewCoordinator
 {
     private enum Phase { Idle, Rendering, Starting, AwaitingFrame, Failed, Fading, Presented }
 
-    private readonly bool[] _playing = new bool[2];
+    private enum PlayerState { Idle, Playing, Unavailable }
+
+    private readonly PlayerState[] _players = new PlayerState[2];
     private int _generation;
     private Phase _phase;
     private bool _closed;
@@ -47,8 +49,9 @@ internal sealed class BigModePreviewCoordinator
     internal bool Paused { get; private set; }
     internal PreviewStart? Rendering => _phase == Phase.Rendering ? _attempt : null;
     internal PreviewStart? Starting => _phase is Phase.Starting or Phase.AwaitingFrame ? _attempt : null;
-    internal PreviewDisplay Display => new(_surface, _presented, _revision, _visible, _playing[0] || _playing[1]);
-    internal bool IsPlaying(int index) => _playing[index];
+    internal PreviewDisplay Display => new(_surface, _presented, _revision, _visible, IsPlaying(0) || IsPlaying(1));
+    internal bool IsPlaying(int index) => _players[index] == PlayerState.Playing;
+    internal bool IsUnavailable(int index) => _players[index] == PlayerState.Unavailable;
     internal bool CanReuse(string? path) => _surface >= 0 && !string.IsNullOrWhiteSpace(path) &&
         FileSystemPathIdentity.Equals(_presented, path);
 
@@ -58,7 +61,13 @@ internal sealed class BigModePreviewCoordinator
     {
         if (_closed) return default;
         var change = Scrolling ? PauseForScroll(path) : default;
-        if (FileSystemPathIdentity.Equals(TargetPath, path)) return change;
+        if (FileSystemPathIdentity.Equals(TargetPath, path))
+        {
+            // A direct selection can return before the other path reaches Request.
+            // Nothing was paused or started, only the previous frame was hidden.
+            if (!Paused && CanReuse(path)) _visible = true;
+            return change;
+        }
 
         // A theme can return to the still presented clip without a direction release.
         if (!Scrolling && HasIncoming && CanReuse(path))
@@ -130,10 +139,17 @@ internal sealed class BigModePreviewCoordinator
         if (Scrolling || (FileSystemPathIdentity.Equals(TargetPath, path) && (Rendering != null || Display.Playing)))
             return default;
 
+        var target = _surface == 0 ? 1 : 0;
+        if (IsUnavailable(target)) target = 1 - target;
+        if (IsUnavailable(target)) return default;
+
+        // With only one usable surface, stop the presented clip before rendering
+        // its replacement. There is no previous player to fade in this case.
+        var replace = target == _surface;
         TargetPath = path;
         _phase = Phase.Rendering;
-        _attempt = new(path, Interlocked.Increment(ref _generation), _surface == 0 ? 1 : 0, _surface);
-        return new(Start: _attempt);
+        _attempt = new(path, Interlocked.Increment(ref _generation), target, replace ? -1 : _surface);
+        return new(Stop: replace ? target : null, Start: _attempt);
     }
 
     internal bool AfterRender(PreviewStart start, bool allowed)
@@ -153,12 +169,12 @@ internal sealed class BigModePreviewCoordinator
     {
         if (!Owns(start) || _phase != Phase.Starting) return;
         _phase = succeeded ? Phase.AwaitingFrame : Phase.Failed;
-        if (succeeded) _playing[start.Surface] = true;
+        if (succeeded) _players[start.Surface] = PlayerState.Playing;
     }
 
     internal PreviewTransition? FirstFrame(PreviewStart start, int surface, bool fade)
     {
-        if (!Owns(start) || _phase != Phase.AwaitingFrame || surface != start.Surface || !_playing[surface])
+        if (!Owns(start) || _phase != Phase.AwaitingFrame || surface != start.Surface || !IsPlaying(surface))
             return null;
 
         var previous = _surface;
@@ -186,7 +202,23 @@ internal sealed class BigModePreviewCoordinator
 
     internal void Stopped(int index)
     {
-        _playing[index] = false;
+        if (IsPlaying(index)) _players[index] = PlayerState.Idle;
+        ClearPresentation(index);
+    }
+
+    internal void StopFailed(int index)
+    {
+        // A reset or a new player cannot isolate this session's shared buffer
+        // from the previous producer. Only a new session owns fresh surfaces.
+        _players[index] = PlayerState.Unavailable;
+        ClearPresentation(index);
+        if (_attempt?.Surface != index) return;
+        InvalidateAttempt();
+        TargetPath = _presented;
+    }
+
+    private void ClearPresentation(int index)
+    {
         if (_surface != index) return;
         _surface = -1;
         _presented = null;

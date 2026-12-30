@@ -39,6 +39,10 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
     [InlineData("reuse-direction-frame-cut")]
     [InlineData("reuse-theme-timeout-cut")]
     [InlineData("reuse-direction-timeout-fade")]
+    [InlineData("early-direct")]
+    [InlineData("early-prism")]
+    [InlineData("early-keyboard")]
+    [InlineData("early-controller")]
     [InlineData("cycles")]
     [InlineData("disabled")]
     [InlineData("rollback")]
@@ -83,10 +87,17 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
                 <Border x:Name="VideoSlot"/>
             </Grid>
             """);
+        var themePath = ThemeDiscovery.DefaultThemePath;
+        if (scenario.StartsWith("early-", StringComparison.Ordinal))
+        {
+            themePath = scenario is "early-direct" or "early-prism" ? "Prism/theme.axaml" : "Wheel/theme.axaml";
+            var theme = Path.Combine("Themes", themePath);
+            root.CreateFile(theme, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, theme)));
+        }
         var library = new MediaDataService();
         await library.SaveJsonAsync(library.Serialize([new MediaNode("Arcade")
         {
-            VideoFallbackEnabled = true, ThemePath = ThemeDiscovery.DefaultThemePath,
+            VideoFallbackEnabled = true, ThemePath = themePath,
             Assets = [new MediaAsset { Type = AssetType.Video, RelativePath = Shared }],
             Items = [new MediaItem("Atlas"), new MediaItem("Borealis"),
                 new MediaItem("Comet") { Id = "12345678-0000-4000-8000-000000000003", Assets = [new MediaAsset { Type = AssetType.Video, RelativePath = Own }] }]
@@ -94,7 +105,7 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         var settings = new AppSettings
         {
             RestoreBigModeNavigationOnStartup = true, EnableBigModeHomeScreen = false,
-            RootBigModeThemePath = ThemeDiscovery.DefaultThemePath
+            RootBigModeThemePath = themePath
         };
         var services = new ServiceCollection();
         services.AddSingleton(settings);
@@ -156,6 +167,19 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
 
         Console.WriteLine($"scenario={scenario} pid={Environment.ProcessId}");
         Area().SelectedMediaItem = node.Items[1];
+        if (scenario.StartsWith("early-", StringComparison.Ordinal))
+        {
+            await enter.ExecuteAsync(null);
+            var active = Assert.IsType<BigModeHostView>(desktop.FullScreenContent);
+            try
+            {
+                Assert.Same(node.Items[1], vm.SelectedItem);
+                await EarlyReturnAsync(desktop, active, vm, playback, scenario);
+            }
+            finally { await vm.HardExitBigModeCommand.ExecuteAsync(null); }
+            AssertRetired(vm, playback, desktop, tool);
+            return;
+        }
         settings.RestoreBigModeNavigationOnStartup = scenario != "disabled";
         if (scenario == "disabled")
         {
@@ -452,22 +476,95 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         return second;
     }
 
-    private static async Task MoveAsync(MainWindowViewModel desktop, BigModeViewModel vm, bool controller)
+    private static async Task EarlyReturnAsync(MainWindowViewModel desktop, BigModeHostView host,
+        BigModeViewModel vm, Playback output, string scenario)
     {
-        Console.WriteLine(controller ? "SDL D-pad down" : "Keyboard down");
+        var shared = await output.NextAsync(Shared);
+        await shared.PresentAsync(vm);
+        var video = host.GetVisualDescendants().OfType<CrossfadeVideoSurfaceControl>()
+            .Single(control => ReferenceEquals(control.SurfaceA, vm.MainVideoSurfaceA));
+        var slot = video.GetVisualAncestors().OfType<Border>().First(border => border.Name == "VideoSlot");
+        Assert.True(video.IsEffectivelyVisible && slot.IsVisible);
+        var generation = vm.Preview.Generation;
+        var list = scenario == "early-prism" ? host.GetVisualDescendants().OfType<ListBox>()
+            .Single(control => control.Classes.Contains("prism-carousel")) : null;
+
+        async Task Select(int index)
+        {
+            if (list != null)
+                list.SetCurrentValue(ListBox.SelectedItemProperty, vm.NavigationEntries[index]);
+            else if (scenario == "early-direct")
+                vm.SelectedEntry = vm.NavigationEntries[index];
+            else
+                await MoveAsync(desktop, vm, controller: scenario == "early-controller", back: index == 1);
+
+            Assert.Same(vm.NavigationEntries[index], vm.SelectedEntry);
+            Console.WriteLine($"selected={vm.SelectedItem?.Title} generation={vm.Preview.Generation} " +
+                $"visible={vm.IsVideoVisible} slot={slot.IsVisible} element={video.IsEffectivelyVisible}");
+        }
+
+        // The VM subscribed first. Observe the actual one-shot evaluation, including
+        // its settled path check, instead of guessing when a start should be absent.
+        var timer = (DispatcherTimer)typeof(BigModeViewModel).GetField("_previewDebounceTimer",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnTick(object? sender, EventArgs args) => settled.TrySetResult();
+        timer.Tick += OnTick;
+        try
+        {
+            await Select(2);
+            Assert.False(vm.IsVideoVisible);
+            await Select(1);
+            Assert.False(settled.Task.IsCompleted);
+            // Direction release resumes B synchronously and consumes the pending timer.
+            if (scenario is "early-keyboard" or "early-controller")
+                Assert.Equal(1, output.Resumes);
+            else
+                await settled.Task.WaitAsync(Timeout);
+        }
+        finally { timer.Tick -= OnTick; }
+        await DrainAsync();
+        Console.WriteLine($"settled={vm.SelectedItem?.Title} generation={vm.Preview.Generation} " +
+            $"starts={output.Starts} revision={vm.MainVideoFrameRevision} visible={vm.IsVideoVisible} " +
+            $"slot={slot.IsVisible} element={video.IsEffectivelyVisible} tones={string.Join(",", output.Tones)}");
+        Assert.False(timer.IsEnabled);
+        Assert.True(vm.MainVideoHasContent);
+        Assert.Equal(1, vm.SelectedEntryIndex);
+        Assert.Equal(generation, vm.Preview.Generation);
+        Assert.Equal(1, output.Starts);
+        Assert.Equal(1, vm.MainVideoFrameRevision);
+        Assert.Equal([440], output.Tones);
+        Assert.False(shared.Stopped.Task.IsCompleted);
+        Assert.True(vm.IsVideoVisible && video.IsEffectivelyVisible && slot.IsVisible);
+        shared.AssertCurrent(vm, output);
+
+        await Select(2);
+        var own = await output.NextAsync(Own);
+        await own.PresentAsync(vm);
+        await shared.Stopped.Task.WaitAsync(Timeout);
+        Assert.Equal(2, output.Starts);
+        Assert.Equal(2, vm.MainVideoFrameRevision);
+        Assert.True(video.IsEffectivelyVisible && slot.IsVisible);
+        own.AssertCurrent(vm, output);
+    }
+
+    private static async Task MoveAsync(MainWindowViewModel desktop, BigModeViewModel vm, bool controller, bool back = false)
+    {
+        var key = back ? Key.Up : Key.Down;
+        Console.WriteLine($"{(controller ? "SDL D-pad" : "Keyboard")} {key}");
         if (controller)
         {
             foreach (var pressed in new[] { true, false })
                 desktop.Gamepad.ProcessEvent(new Event { Cbutton = new ControllerButtonEvent
                 {
                     Type = (uint)(pressed ? EventType.Controllerbuttondown : EventType.Controllerbuttonup),
-                    Which = 42, Button = (byte)GameControllerButton.DpadDown
+                    Which = 42, Button = (byte)(back ? GameControllerButton.DpadUp : GameControllerButton.DpadDown)
                 } });
         }
         else
         {
-            Assert.True(vm.HandleKeyboardKeyDown(Key.Down, KeyModifiers.None));
-            vm.HandleKeyboardKeyUp(Key.Down);
+            Assert.True(vm.HandleKeyboardKeyDown(key, KeyModifiers.None));
+            vm.HandleKeyboardKeyUp(key);
         }
         await DrainAsync();
     }
@@ -510,6 +607,7 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         internal bool HoldRelease;
         internal int Starts;
         internal int Pauses;
+        internal int Resumes;
         internal bool FailNextPlay;
         internal bool HoldFrame;
         internal (PreviewStart Start, Action Present)? Captured;
@@ -551,12 +649,13 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         public bool Resume(int index)
         {
             if (_active[index] is not { } clip) return false;
+            Resumes++;
             Console.WriteLine($"session={session} resume={index}");
             clip.Paused = false;
             return true;
         }
 
-        public void Stop(int index, bool dispose)
+        public PreviewRelease Release(int index, bool dispose) => new(() =>
         {
             if (dispose && HoldRelease && Releasing.TrySetResult())
                 AllowRelease.Task.WaitAsync(Timeout).GetAwaiter().GetResult();
@@ -565,7 +664,7 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
             _active[index] = null;
             if (dispose) Released.Add(index);
             NextStop?.TrySetResult();
-        }
+        });
     }
 
     private sealed class Clip(int index, string path, LibVlcVideoSurface surface)

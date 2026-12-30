@@ -95,9 +95,9 @@ public partial class BigModeViewModel
             void RecordFailure() => succeeded = false;
             var secondaryStopped = ReleaseVideoPlayer(2, secondaryPlayer, secondaryMedia, "SecondaryOnDispose",
                 disposePlayer: true, cleanupFailed: RecordFailure);
-            var mainAStopped = ReleaseVideoPlayer(0, mainPlayerA, mainMediaA, "PreviewOnDispose",
+            var mainAStopped = !_retirementFailed[0] && ReleaseVideoPlayer(0, mainPlayerA, mainMediaA, "PreviewOnDispose",
                 disposePlayer: true, cleanupFailed: RecordFailure);
-            var mainBStopped = ReleaseVideoPlayer(1, mainPlayerB, mainMediaB, "PreviewOnDispose",
+            var mainBStopped = !_retirementFailed[1] && ReleaseVideoPlayer(1, mainPlayerB, mainMediaB, "PreviewOnDispose",
                 disposePlayer: true, cleanupFailed: RecordFailure);
 
             // If every native operation on a player failed, its callbacks may

@@ -1148,15 +1148,27 @@ The VM arms a single first-frame registration under the playback diagnostics loc
 `Play()`. A native callback claims it once and queues the captured start for UI processing. The
 coordinator checks the session's current start by identity, generation, phase and surface. The same
 identity protects render, fade and timeout work when a slot is reused. A fresh LibVLC `FrameReady`
-callback carries no start identifier. Reuse relies on disarming before synchronous player stop,
-completion of that stop and the surface's buffer lifetime. Session shutdown invalidates pending work
-before handing player and buffer ownership to asynchronous teardown.
+callback carries no start identifier. Disarming before stop protects queued work. A callback arriving
+after rearming the same surface cannot by itself identify the producer.
+
+The VM takes its own media reference once. For the main players, `VlcPlayerCleanup` treats a successful
+synchronous stop or media detach as sufficient to reuse the surface. If neither succeeds, the coordinator
+excludes that slot for the rest of the session, including preview resets and forced player replacement.
+With one usable surface a transition requires stopping that player first and skips the crossfade. With
+neither available, main previews stay off until the next session. The background channel is independent.
+
+Session shutdown invalidates pending work and hands the players and surfaces to asynchronous VM teardown.
+Final player disposal can also end access to the buffer. Removing event handlers cannot. Cleanup errors
+are reported separately from buffer safety. If stop, media detach and player disposal all fail, the
+buffer stays with VLC's format cleanup. A failed final retirement during forced replacement is never
+retried on a potentially partially disposed player. Reopening creates new players and surfaces.
 
 Beginning a scroll cancels pending preview debounce work. A shared node fallback keeps its position
 during render wait, between play and first frame, and after presentation. A changed path pauses the
 presented player and cancels an unpresented start. Releasing the last input resumes a matching player.
-Direct theme selection can also return to the presented path, cancel the incoming start and resume
-without a direction release. Visibility returns after a successful resume. A missing player or failed
+Returning directly to the presented path before debounce restores the unpaused frame's visibility
+without another start or revision. Once a different start is pending, direct theme selection cancels
+that start and restores visibility after a successful resume. A missing player or failed
 resume clears the main preview before a debounced retry. Achievement, Home and launch transitions
 retain their existing stop and restart boundaries.
 

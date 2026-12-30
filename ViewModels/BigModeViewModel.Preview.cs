@@ -20,8 +20,11 @@ internal interface IBigModePreviewOutput
     void Pause(int index);
     bool Resume(int index);
     void PostFrame(PreviewStart start, Action present);
-    void Stop(int index, bool dispose);
+    PreviewRelease Release(int index, bool dispose);
 }
+
+internal readonly record struct PreviewRelease(Action Stop, Action? DetachMedia = null,
+    Action? DisposePlayer = null, Action? DetachEvents = null);
 
 public partial class BigModeViewModel
 {
@@ -80,6 +83,7 @@ public partial class BigModeViewModel
     // One application-owned Media per slot, independent of the player's native reference.
     private Media? _currentPreviewMediaA;
     private Media? _currentPreviewMediaB;
+    private readonly bool[] _retirementFailed = new bool[2];
 
     private int _audioFadeGeneration;
     private int _audioCrossfadeStartedGeneration;
@@ -377,8 +381,8 @@ public partial class BigModeViewModel
 
     private void ApplyPreviewChange(PreviewChange change)
     {
-        if (change.Stop is int obsolete)
-            StopPreviewPlayer(obsolete);
+        if (change.Stop is int obsolete && !StopPreviewPlayer(obsolete) && change.Start != null)
+            return;
         if (change.Pause is int index)
         {
             try
@@ -709,8 +713,9 @@ public partial class BigModeViewModel
 
         if (_previewOutput != null)
         {
-            _previewOutput.Stop(index, disposePlayer);
-            return true;
+            var actions = _previewOutput.Release(index, disposePlayer);
+            return VlcPlayerCleanup.Release(actions.Stop, actions.DetachMedia, actions.DisposePlayer,
+                media, Report, actions.DetachEvents);
         }
 
         var events = disposePlayer ? player as VlcPreviewPlayer : null;
@@ -738,13 +743,23 @@ public partial class BigModeViewModel
     /// </summary>
     private MediaPlayer EnsureMediaPlayerForIndex(int index, bool forceRecreate = false)
     {
+        if (_preview.IsUnavailable(index))
+            throw new InvalidOperationException("The previous player may still be using this surface.");
+
         var player = GetMediaPlayer(index);
 
         if (player is not null && (forceRecreate || player is VlcPreviewPlayer { EventsDisabled: true }))
         {
             ExpectVideoStop(index);
             if (!ReleaseVideoPlayer(index, player, TakePreviewMedia(index), "RecreatedPlayer", disposePlayer: true))
+            {
+                // All three operations failed. Do not retry Dispose on a possibly
+                // partially released handle or free its buffer at session end.
+                _retirementFailed[index] = true;
+                _preview.StopFailed(index);
+                PublishPreview();
                 throw new InvalidOperationException("The previous preview player could not be stopped.");
+            }
 
             player = null;
             SetMediaPlayer(index, null);
@@ -1102,7 +1117,7 @@ public partial class BigModeViewModel
 
     private bool StopPreviewPlayer(int index)
     {
-        if (_disposed != 0 || index is not (0 or 1))
+        if (_disposed != 0 || index is not (0 or 1) || _preview.IsUnavailable(index))
             return false;
 
         ExpectVideoStop(index);
@@ -1110,7 +1125,8 @@ public partial class BigModeViewModel
         // thread, even if Stopped fired inline, is late, or was never emitted.
         var stopped = ReleaseVideoPlayer(index, GetMediaPlayer(index), TakePreviewMedia(index), "Preview");
 
-        _preview.Stopped(index);
+        if (stopped) _preview.Stopped(index);
+        else _preview.StopFailed(index);
         PublishPreview();
         return stopped;
     }
