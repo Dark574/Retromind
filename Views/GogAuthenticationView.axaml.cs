@@ -20,8 +20,7 @@ public partial class GogAuthenticationView : Window
     private string? _cacheDirectory;
     private NativeWebView _loginWebView = null!;
     private TextBlock _statusTextBlock = null!;
-    private bool _authenticationActive;
-    private bool _authenticationCompleted;
+    private bool _finished;
 
     public GogAuthenticationView()
     {
@@ -36,7 +35,15 @@ public partial class GogAuthenticationView : Window
         _statusTextBlock.Text = message;
 
         CreateSessionDirectories();
-        _loginWebView.Source = authorizeUri;
+        try
+        {
+            _loginWebView.Source = authorizeUri;
+        }
+        catch
+        {
+            TryDeleteSessionDirectory(_sessionDirectory);
+            throw;
+        }
     }
 
     public Uri? CallbackUri { get; private set; }
@@ -44,22 +51,17 @@ public partial class GogAuthenticationView : Window
 
     public async Task<bool> AuthenticateAsync(Window owner, CancellationToken ct)
     {
-        _authenticationActive = true;
         Dispatcher.UIThread.UnhandledException += OnDispatcherUnhandledException;
-        using var cancellationRegistration = ct.Register(() =>
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (IsVisible)
-                    Close(false);
-            }));
-
         try
         {
+            ct.ThrowIfCancellationRequested();
+            using var cancellationRegistration = ct.Register(() =>
+                Dispatcher.UIThread.Post(() => Finish()));
             return await ShowDialog<bool>(owner);
         }
         finally
         {
-            _authenticationActive = false;
+            _finished = true;
             Dispatcher.UIThread.UnhandledException -= OnDispatcherUnhandledException;
             await DeleteSessionDirectoryAsync();
         }
@@ -79,49 +81,69 @@ public partial class GogAuthenticationView : Window
     {
         if (_loginWebView.AdapterInfo?.Type != WebViewAdapterType.WpeWebKit)
         {
-            FailInitialization(new PlatformNotSupportedException("The GOG login dialog requires WPE WebKit."));
+            Finish(error: new PlatformNotSupportedException("The GOG login dialog requires WPE WebKit."));
             return;
         }
 
         _statusTextBlock.IsVisible = false;
     }
 
-    private void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
+    internal void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
     {
         if (e.Request == null || !IsCallbackUri(e.Request, _redirectUri))
             return;
 
         e.Cancel = true;
-        CallbackUri = e.Request;
-        _authenticationCompleted = true;
-        Close(true);
+        Finish(callback: e.Request);
     }
 
-    private void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
+    internal void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
     {
-        if (!e.IsSuccess && !_authenticationCompleted)
-            FailInitialization(new InvalidOperationException("The embedded GOG login page could not be loaded."));
+        if (!e.IsSuccess)
+            Finish(error: new InvalidOperationException("The embedded GOG login page could not be loaded."));
+    }
+
+    internal void OnProcessTerminated(object? sender, WebViewProcessTerminatedEventArgs e)
+    {
+        Finish(error: new InvalidOperationException("The embedded GOG login web process terminated."));
     }
 
     private void OnDispatcherUnhandledException(object? sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        if (!_authenticationActive || _authenticationCompleted || !IsWebViewException(e.Exception))
+        if (_finished || !IsWebViewException(e.Exception))
             return;
 
         e.Handled = true;
-        FailInitialization(e.Exception);
+        Finish(error: e.Exception);
     }
 
     private void OnCancelClick(object? sender, RoutedEventArgs e)
     {
-        Close(false);
+        Finish();
     }
 
-    private void FailInitialization(Exception exception)
+    protected override void OnClosing(WindowClosingEventArgs e)
     {
-        InitializationException ??= exception;
-        if (IsVisible)
-            Close(false);
+        base.OnClosing(e);
+        if (!e.Cancel)
+            _finished = true;
+    }
+
+    private void Finish(Uri? callback = null, Exception? error = null)
+    {
+        if (_finished)
+            return;
+
+        _finished = true;
+        CallbackUri = callback;
+        InitializationException = error;
+
+        // Let the native callback return before detaching its adapter.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsVisible)
+                Close(callback != null);
+        });
     }
 
     private void CreateSessionDirectories()
@@ -162,6 +184,9 @@ public partial class GogAuthenticationView : Window
         if (string.IsNullOrWhiteSpace(sessionDirectory))
             return;
 
+        await Task.Run(() => TryDeleteSessionDirectory(sessionDirectory));
+        // WPE's network process can recreate data while it shuts down.
+        await Task.Delay(500);
         await Task.Run(() => TryDeleteSessionDirectory(sessionDirectory));
     }
 

@@ -23,6 +23,7 @@
                        Background="White"
                        EnvironmentRequested="OnEnvironmentRequested"
                        AdapterCreated="OnAdapterCreated"
+                       ProcessTerminated="OnProcessTerminated"
                        NavigationStarted="OnNavigationStarted"
                        NavigationCompleted="OnNavigationCompleted" />
 

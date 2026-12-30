@@ -32,7 +32,7 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
   - callback handling:
     - loopback listener for loopback redirect URIs
     - embedded OAuth dialog for non-loopback redirect URIs via WPE WebKit `NativeWebView` (automatic callback capture)
-    - fallback: system browser + manual callback URL input when embedded OAuth runtime is unavailable
+    - system browser and manual callback input if WPE is missing, initialization or loading fails, or the web process terminates
   - `state` validation and PKCE challenge generation
   - token exchange + refresh against `https://auth.gog.com/token`
   - access tokens with 30 seconds or less remaining are refreshed before API use
@@ -44,6 +44,7 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
     - redirect URI validation (absolute URI + allowlist policy for non-loopback)
     - callback URI must match expected redirect scheme/host/port/path (+ required static query params)
     - isolated per-login WPE data/cache directories that are deleted after the dialog closes
+    - the first callback, cancellation or failure ends the attempt. Later web events cannot start a second sign-in.
 - Read-only library fetch:
   - owned products from `https://embed.gog.com/account/getFilteredProducts` (paged)
 - Initial UI wiring:
@@ -61,10 +62,9 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
   - `Avalonia.Controls.WebView` is used for embedded OAuth authentication dialogs
   - Linux runtime prerequisite for embedded OAuth: WPE WebKit with offscreen-renderer support
   - the WPE renderer works independently of Retromind's Avalonia X11/Wayland backend
-  - WebView 12.1.1 requires a host WPE build with the legacy libwpe/FDO API; modern Arch/CachyOS WPE packages alone may not satisfy this
-  - see [WPE runtime compatibility analysis](gog-wpe-runtime.md) for the verified API mismatch, upstream fix and Bookworm constraints
+  - [WebView 12.1.2](https://github.com/AvaloniaUI/Avalonia.Controls.WebView/releases/tag/12.1.2) supports modern and legacy host WPE APIs. The dialog uses shared memory (`Shm`) for rendering.
+  - the historical [WPE runtime compatibility analysis](gog-wpe-runtime.md) describes the 12.1.1 API mismatch and Bookworm constraints
   - WebKitGTK is not used by the GOG authentication flow
-  - missing or unusable WPE WebKit falls back to system-browser callback capture instead of crashing the application
 - Performance/UX:
   - owned-games fetch is cached in-memory for a short TTL to avoid repeated full pagination on consecutive imports
   - long-running GOG import/picker preparation shows wait cursor feedback
@@ -259,7 +259,7 @@ Required behavior for native GOG auth:
 - Use OAuth authorization flow only.
 - Do not implement username/password input fields for GOG credentials in Retromind forms.
 - For non-loopback redirect URIs, use embedded OAuth through a WPE `NativeWebView` with isolated per-login data/cache directories that are deleted when the dialog closes.
-- If embedded OAuth runtime is unavailable, fall back to system browser flow with manual callback URL capture.
+- Fall back to the system browser with manual callback capture on embedded sign-in failure. Closing or cancelling the dialog ends sign-in without opening a browser.
 - Validate authorize endpoint before opening auth UI (`https://auth.gog.com/auth`).
 - Validate `state` on callback.
 - Use PKCE where supported.
