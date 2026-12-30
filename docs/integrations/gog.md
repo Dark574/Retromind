@@ -14,10 +14,12 @@ Please test it carefully and expect rough edges or breaking behavior between alp
 - Embedded sign-in requires WPE WebKit with offscreen rendering on the host. WebView 12.1.2 supports
   both modern and legacy WPE APIs. Retromind uses the same WPE dialog on XWayland and native Wayland.
   - Sign in directly in the dialog. Retromind captures the redirect automatically and closes the dialog.
-    Closing it yourself cancels sign-in.
+    Closing it yourself cancels sign-in. Retromind removes the temporary profile for that dialog
+    and checks for files that WPE writes shortly after it closes.
   - If WPE is unavailable, the page fails to load or the web process exits unexpectedly, Retromind opens
     the system browser. Once the final GOG page loads, copy the URL from the address bar and paste it
-    into Retromind. Keep this URL private.
+    into Retromind. Keep this URL private. The AppImage can use this route even when WPE is installed
+    if the host libraries are incompatible with the packaged runtime.
   - Set `RETROMIND_GOG_FORCE_BROWSER_LOGIN=1` to force this fallback for testing or troubleshooting.
 
 ## Usage

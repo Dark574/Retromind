@@ -506,6 +506,7 @@ done < "$WORK_DIR/build-environment/debian-packages.tsv"
 
 manifest_record component butler "$BUTLER_VERSION" "commit $BUTLER_COMMIT; SHA-256 $BUTLER_ARCHIVE_SHA256"
 manifest_record component legendary "$LEGENDARY_VERSION" "commit $LEGENDARY_SOURCE_COMMIT"
+manifest_record component legendary-uv.lock "$LEGENDARY_LOCK_SHA256" "SHA-256 after patch"
 manifest_record component innoextract "$(awk -F '\t' '$1 == "innoextract" {print $2; exit}' "$WORK_DIR/build-environment/debian-packages.tsv")" "Debian Bookworm archive reader"
 manifest_record component 7zz "$(sed -n '1s/^7-Zip \([^,]*\),.*/\1/p' "$WORK_DIR/gog-archive-licenses/7-Zip/Source.txt")" "pinned upstream RAR reader"
 manifest_record component uv "$UV_VERSION" "Legendary build tool"

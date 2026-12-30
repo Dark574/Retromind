@@ -93,6 +93,30 @@ public sealed class GogAuthenticationViewTests
             });
         });
 
+    [Fact]
+    public async Task RetiredProfileRemovesRepeatedLateWritesAndPreservesConcurrentLogins()
+    {
+        using var root = new TemporaryDirectory();
+        var closed = root.CreateDirectory("profiles", "closed");
+        var other = root.CreateFile("profiles/parallel/data/session");
+        await GogAuthenticationView.RetireSessionDirectoryAsync(closed);
+        Assert.False(Directory.Exists(closed));
+
+        var reopened = root.CreateFile("profiles/reopened/cache/session");
+        for (var i = 0; i < 2; i++)
+        {
+            // Publish a complete late write atomically so cleanup cannot race the fixture.
+            root.CreateFile("pending/data/file");
+            Directory.Move(root.GetPath("pending"), closed);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (Directory.Exists(closed))
+                await Task.Delay(20, timeout.Token);
+        }
+
+        Assert.True(File.Exists(other));
+        Assert.True(File.Exists(reopened));
+    }
+
     private static WebViewNavigationStartingEventArgs Callback(string value)
         => new() { Request = new Uri($"{ExpectedCallback}&code={value}") };
 

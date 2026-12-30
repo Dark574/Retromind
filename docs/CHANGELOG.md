@@ -138,7 +138,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 
-- GOG sign-in works inside Retromind on Linux systems with modern WPE WebKit. If the web process stops unexpectedly, you can continue in your browser.
+- GOG sign-in works inside Retromind on Linux systems with compatible WPE WebKit. If the web process stops unexpectedly, you can continue in your browser. Retromind now also cleans up temporary sign-in files written after the dialog closes.
+- Epic sign-in and downloads with the AppImage's bundled helper use an updated set of trusted certificates. [Local copies take precedence](integrations/epic-games.md).
 - Switching previews in BigMode no longer plays both soundtracks throughout the visual transition.
 - Navigator shows artwork again when a BigMode preview fails to start and no previous video is playing.
 - BigMode picks up newly available preview videos and falls back when a video disappears as you select a game or category again.

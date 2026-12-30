@@ -21,6 +21,7 @@ public partial class GogAuthenticationView : Window
     private NativeWebView _loginWebView = null!;
     private TextBlock _statusTextBlock = null!;
     private bool _finished;
+    private bool _wpeRequested;
 
     public GogAuthenticationView()
     {
@@ -72,6 +73,7 @@ public partial class GogAuthenticationView : Window
         if (e is not LinuxWpeWebViewEnvironmentRequestedEventArgs wpe)
             return;
 
+        _wpeRequested = true;
         wpe.DataDirectory = _dataDirectory;
         wpe.CacheDirectory = _cacheDirectory;
         wpe.RenderingMode = WpeRenderingMode.Shm;
@@ -184,10 +186,59 @@ public partial class GogAuthenticationView : Window
         if (string.IsNullOrWhiteSpace(sessionDirectory))
             return;
 
-        await Task.Run(() => TryDeleteSessionDirectory(sessionDirectory));
-        // WPE's network process can recreate data while it shuts down.
-        await Task.Delay(500);
-        await Task.Run(() => TryDeleteSessionDirectory(sessionDirectory));
+        if (_wpeRequested)
+            await Task.Run(() => RetireSessionDirectoryAsync(sessionDirectory));
+        else
+            TryDeleteSessionDirectory(sessionDirectory);
+    }
+
+    internal static async Task RetireSessionDirectoryAsync(string sessionDirectory)
+    {
+        // WPE's shared network process can recreate a closed profile even after
+        // AdapterDestroyed. Arm the watch before deleting, scoped to this login.
+        FileSystemWatcher? watcher = null;
+        try
+        {
+            watcher = new FileSystemWatcher(Path.GetDirectoryName(sessionDirectory)!, Path.GetFileName(sessionDirectory))
+            {
+                NotifyFilter = NotifyFilters.DirectoryName
+            };
+            watcher.Created += (_, _) => _ = RemoveProfileAsync(sessionDirectory);
+            watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Debug.WriteLine($"[GOG] Could not watch temporary WPE login data: {ex.Message}");
+        }
+
+        await RemoveProfileAsync(sessionDirectory).ConfigureAwait(false);
+        _ = FinishCleanupAsync(sessionDirectory, watcher);
+    }
+
+    private static async Task RemoveProfileAsync(string sessionDirectory)
+    {
+        // A creation event can arrive while WPE is still populating the directory.
+        // Cope with files added during recursive deletion.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await Task.Delay(40).ConfigureAwait(false);
+            TryDeleteSessionDirectory(sessionDirectory);
+            if (!Directory.Exists(sessionDirectory))
+                break;
+        }
+    }
+
+    private static async Task FinishCleanupAsync(string sessionDirectory, FileSystemWatcher? watcher)
+    {
+        // Cover missed notifications and unavailable watches without holding up a new login.
+        using (watcher)
+        {
+            foreach (var delay in new[] { 250, 500, 1000, 2000, 4000 })
+            {
+                await Task.Delay(delay).ConfigureAwait(false);
+                TryDeleteSessionDirectory(sessionDirectory);
+            }
+        }
     }
 
     private static void TryDeleteSessionDirectory(string? sessionDirectory)

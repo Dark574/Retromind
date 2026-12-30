@@ -24,7 +24,11 @@ Launcher is required.
   are resumable and Retromind creates a game-specific prefix where required.
 - Installed games can be updated, repaired, uninstalled and managed together with their owned DLCs. Repair verifies
   the installed files and downloads only missing or damaged data.
-- Retromind keeps Legendary and its configuration below `Tools/Legendary` inside the portable data root. Epic
-  authentication data is not written to Retromind's normal settings or library backups.
+- Retromind keeps Legendary's configuration under `Tools/Legendary` in the portable data root. A local
+  `Tools/Legendary/legendary` executable takes precedence over the AppImage's bundled copy, even after
+  an update. To use the updated helper and its certificate bundle, close Retromind and rename just that
+  executable to `legendary.backup` (choose an unused name). Leave the rest of the folder in place.
+  Restart Retromind to use the bundled version. Epic authentication data stays out of normal settings
+  and library backups.
 
 See the [Download Manager guide](../download-manager.md#provider-behavior) for queueing, repair and automatic updates, and [AppImage packaging](../development/appimage.md#build) for the Legendary build pins.

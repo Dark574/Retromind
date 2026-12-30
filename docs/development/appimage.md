@@ -151,9 +151,27 @@ or packaging metadata can still affect bytes. The manifest explains what was use
 unrequested base/package/.NET movement; true reproducibility would additionally require controlling every input,
 timestamp and nondeterministic build step and comparing independent builds.
 
-The bundled Legendary source revision and build-tool version are maintained centrally in
-`build/legendary-version.env`. Legendary's own `uv.lock` supplies the exact Python dependency versions and hashes.
-To update Legendary, change the values in that file, rebuild the AppImage and verify the Epic integration.
+The bundled Legendary source revision, build tool and final lock SHA-256 are pinned in
+`build/legendary-version.env`. The [upstream lock refresh](https://github.com/legendary-gl/legendary/commit/170964e75affc0c04be467ec2b12879376738ef5)
+includes certifi 2026.10.23. The builder applies `build/legendary-uv.lock.patch` for the subsequent
+[urllib3](https://github.com/urllib3/urllib3/security/advisories/GHSA-rhw4-jf8v-p749) and
+[filelock](https://github.com/advisories/GHSA-386w-3w6q-9c53) fixes, checks the resulting hash and
+installs with `uv sync --frozen`. The Bookworm builder uses Python 3.11.
+
+To reproduce the patch, run the pinned uv in a clean copy of the verified upstream source.
+Review the diff (exit 1 for differences), then compare the hash with `LEGENDARY_LOCK_SHA256`.
+
+```bash
+cp uv.lock upstream.lock
+uv lock --upgrade-package urllib3==2.8.1 --upgrade-package 'filelock<=4.7.0' --default-index https://pypi.org/simple
+diff -U0 --label uv.lock --label uv.lock upstream.lock uv.lock > legendary-uv.lock.patch
+sha256sum uv.lock
+```
+
+On the next update, drop the patch when upstream covers both fixes. Inspect the packaged metadata and
+certificate bundle, then test Epic sign-in and downloads. Requests normally reads PyInstaller's bundled
+certifi roots. A process-specific `REQUESTS_CA_BUNDLE` takes precedence, with `CURL_CA_BUNDLE` as fallback.
+Check the [executable selected for an existing profile](../integrations/epic-games.md) as well.
 
 The Retromind-specific Comet fork revision, protocol submodule, and exact Rust builder image are pinned in
 `build/comet-version.env`. See the [Comet handoff](../comet-fork.md). Comet's committed `Cargo.lock` supplies the Rust dependency versions and checksums.

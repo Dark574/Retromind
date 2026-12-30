@@ -24,6 +24,26 @@ public sealed class LegendaryExecutableResolverTests
     }
 
     [Fact]
+    public void Resolve_PrefersExistingUserCopyOverAppImageAndFallsBackWhenMovedAside()
+    {
+        using var temp = new TempDirectory();
+        var appDir = Path.Combine(temp.RootPath, "AppDir");
+        var bundled = Path.Combine(appDir, "usr", "bin", LegendaryExecutableResolver.ExecutableName);
+        CreateFile(bundled);
+        var resolver = new LegendaryExecutableResolver(temp.RootPath, temp.RootPath, appDir, null);
+        Assert.Equal(bundled, resolver.Resolve());
+
+        var managed = LegendaryExecutableResolver.GetManagedExecutablePath(temp.RootPath);
+        CreateFile(managed);
+        File.WriteAllText(managed, "existing");
+        Assert.Equal(managed, resolver.Resolve());
+        Assert.Equal("existing", File.ReadAllText(managed));
+
+        File.Move(managed, managed + ".backup");
+        Assert.Equal(bundled, resolver.Resolve());
+    }
+
+    [Fact]
     public void Resolve_FallsBackToAbsolutePathEntry()
     {
         using var temp = new TempDirectory();

@@ -86,6 +86,7 @@ RUN configure-bookworm-snapshot "$DEBIAN_SNAPSHOT_MAIN" "$DEBIAN_SNAPSHOT_SECURI
        ca-certificates \
        curl \
        libpython3.11 \
+       patch \
        python3 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -111,10 +112,13 @@ RUN set -eu; \
 
 ENV UV_PYTHON_DOWNLOADS=never
 ENV UV_LINK_MODE=copy
+COPY build/legendary-uv.lock.patch /tmp/legendary-uv.lock.patch
 
 RUN set -eu; \
     . /tmp/legendary-version.env; \
     cd /build/legendary; \
+    patch --batch --forward --fuzz=0 uv.lock /tmp/legendary-uv.lock.patch; \
+    printf '%s  uv.lock\n' "$LEGENDARY_LOCK_SHA256" | sha256sum --check --strict; \
     /opt/uv/uv sync --frozen --no-dev --extra pyinstaller_build; \
     PYTHONOPTIMIZE=1 .venv/bin/python -m PyInstaller \
       --onefile \
@@ -122,6 +126,10 @@ RUN set -eu; \
       --strip \
       --paths /build/legendary \
       --copy-metadata legendary-gl \
+      --copy-metadata certifi \
+      --copy-metadata requests \
+      --copy-metadata urllib3 \
+      --copy-metadata filelock \
       legendary/cli.py; \
     mkdir -p /out/licenses/Python /out/licenses/Python-Packages; \
     cp dist/legendary /out/legendary; \
