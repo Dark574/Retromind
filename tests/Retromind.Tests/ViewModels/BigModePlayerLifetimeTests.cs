@@ -232,6 +232,8 @@ public sealed class BigModePlayerLifetimeTests(ITestOutputHelper log)
             fixture.SeedPreview("category.mp4", surface: index);
             fixture.Preview.StopFailed(1 - index);
             var media = output.AssignMedia();
+            fixture.Vm.MainVideoHasContent = true;
+            fixture.Vm.IsVideoOverlayVisible = true;
             var cut = fixture.Preview.Request("comet.mp4", allowed: true);
             Assert.Equal(index, cut.Stop);
             Assert.Equal(index, cut.Start!.Surface);
@@ -239,6 +241,9 @@ public sealed class BigModePlayerLifetimeTests(ITestOutputHelper log)
             fixture.Call("ApplyPreviewChange", cut);
             await output.AssertReports("Preview");
             Assert.Null(fixture.Preview.Rendering);
+            fixture.Vm.CompletePreviewAudioRetry(cut.Start);
+            Assert.False(fixture.Vm.MainVideoHasContent);
+            Assert.False(fixture.Vm.IsVideoOverlayVisible);
             fixture.Call("StartPlaybackOnUiThread", cut.Start);
             Assert.Null(fixture.Preview.Starting);
             fixture.Call("StopVideo");
@@ -327,6 +332,11 @@ public sealed class BigModePlayerLifetimeTests(ITestOutputHelper log)
         internal Task<int> NextPlay() => _plays.Reader.ReadAsync().AsTask().WaitAsync(Limit);
         public bool Play(int index, string path, LibVlcVideoSurface surface) => _plays.Writer.TryWrite(index);
         public void PostFrame(PreviewStart start, Action present) => Pending = present;
+        public void SetVolume(int index, int volume)
+        {
+            Assert.DoesNotContain(index, Released);
+            Assert.False(_fixture.Preview.IsUnavailable(index));
+        }
         public void Pause(int index) => Actions.Add("Pause");
         public bool Resume(int index) { Actions.Add("Resume"); return true; }
 

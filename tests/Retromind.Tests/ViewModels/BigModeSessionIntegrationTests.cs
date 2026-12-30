@@ -25,7 +25,7 @@ using Window = Avalonia.Controls.Window;
 
 namespace Retromind.Tests.ViewModels;
 
-public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
+public sealed partial class BigModeSessionIntegrationTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
     private const string Shared = "Library/category.mp4";
@@ -45,6 +45,11 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
     [InlineData("early-controller")]
     [InlineData("paths-refresh")]
     [InlineData("paths-session")]
+    [InlineData("audio-handoff")]
+    [InlineData("audio-cancel")]
+    [InlineData("audio-overlay")]
+    [InlineData("audio-failure")]
+    [InlineData("audio-close")]
     [InlineData("cycles")]
     [InlineData("disabled")]
     [InlineData("rollback")]
@@ -93,6 +98,12 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         if (scenario.StartsWith("early-", StringComparison.Ordinal))
         {
             themePath = scenario is "early-direct" or "early-prism" ? "Prism/theme.axaml" : "Wheel/theme.axaml";
+            var theme = Path.Combine("Themes", themePath);
+            root.CreateFile(theme, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, theme)));
+        }
+        if (scenario is "audio-overlay" or "audio-failure")
+        {
+            themePath = "Navigator/theme.axaml";
             var theme = Path.Combine("Themes", themePath);
             root.CreateFile(theme, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, theme)));
         }
@@ -169,6 +180,43 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
 
         Console.WriteLine($"scenario={scenario} pid={Environment.ProcessId}");
         Area().SelectedMediaItem = node.Items[1];
+        if (scenario.StartsWith("audio-", StringComparison.Ordinal))
+        {
+            if (scenario is "audio-overlay" or "audio-failure")
+            {
+                node.VideoFallbackEnabled = false;
+                Area().SelectedMediaItem = node.Items[2];
+            }
+            await enter.ExecuteAsync(null);
+            Action? afterClose;
+            var first = vm;
+            try
+            {
+                var host = Assert.IsType<BigModeHostView>(desktop.FullScreenContent);
+                afterClose = await ExerciseAudioAsync(scenario, vm, playback, host);
+            }
+            finally { await vm.HardExitBigModeCommand.ExecuteAsync(null); }
+            AssertRetired(vm, playback, desktop, tool);
+            if (afterClose == null) return;
+
+            Area().SelectedMediaItem = node.Items[1];
+            await enter.ExecuteAsync(null);
+            try
+            {
+                Assert.NotSame(first, vm);
+                var reopened = await playback.NextAsync(Shared);
+                await reopened.PresentAsync(vm);
+                Dispatcher.UIThread.Post(afterClose, DispatcherPriority.Background);
+                await DrainAsync();
+                reopened.AssertCurrent(vm, playback);
+                Assert.True(vm.IsVideoOverlayVisible);
+                Assert.Equal(1, vm.MainVideoFrameRevision);
+                Assert.Equal(1, playback.Starts);
+            }
+            finally { await vm.HardExitBigModeCommand.ExecuteAsync(null); }
+            AssertRetired(vm, playback, desktop, tool);
+            return;
+        }
         if (scenario is "paths-session" or "paths-refresh")
         {
             await enter.ExecuteAsync(null);
@@ -698,12 +746,24 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         internal bool HoldRelease;
         internal int Starts;
         internal int Pauses;
+        internal readonly List<(int Index, int Volume)> VolumeWrites = [];
         internal int Resumes;
         internal bool FailNextPlay;
         internal bool HoldFrame;
         internal (PreviewStart Start, Action Present)? Captured;
         internal TaskCompletionSource? NextStop;
-        internal IEnumerable<int> Tones => _active.OfType<Clip>().Where(c => !c.Paused).Select(c => c.Tone);
+        internal IEnumerable<int> Tones => _active.OfType<Clip>().Where(c => !c.Paused && c.Volume > 0).Select(c => c.Tone);
+
+        public void SetVolume(int index, int volume)
+        {
+            Assert.DoesNotContain(index, Released);
+            var active = Assert.IsType<Clip>(_active[index]);
+            VolumeWrites.Add((index, volume));
+            active.Volume = volume;
+            if (volume == 100 && ++active.VolumeRaises == 3)
+                active.BothRetries.TrySetResult();
+            Console.WriteLine($"session={session} volume={volume} slot={index} video={active.Path}");
+        }
 
         public void PostFrame(PreviewStart start, Action present)
         {
@@ -766,6 +826,9 @@ public sealed class BigModeSessionIntegrationTests(ITestOutputHelper output)
         internal string Path => path;
         internal int Tone { get; } = int.Parse(File.ReadAllText(path));
         internal bool Paused;
+        internal int Volume = 100;
+        internal int VolumeRaises;
+        internal readonly TaskCompletionSource BothRetries = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int Pixel => Tone == 440 ? 0x0080ff : 0xff8000;
 
         internal void PrepareFrame()

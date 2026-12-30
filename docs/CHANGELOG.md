@@ -138,6 +138,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 
+- Switching previews in BigMode no longer plays both soundtracks throughout the visual transition.
+- Navigator shows artwork again when a BigMode preview fails to start and no previous video is playing.
 - BigMode picks up newly available preview videos and falls back when a video disappears as you select a game or category again.
 - Quickly returning to the previous game in BigMode keeps its preview visible and playing, even if you return before the other video starts.
 - You can retry an interrupted GOG download after the server rejects both the resume request and the automatic restart, even after reopening Retromind.

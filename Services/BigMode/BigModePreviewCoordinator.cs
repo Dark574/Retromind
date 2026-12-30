@@ -16,7 +16,12 @@ internal sealed class PreviewStart(string path, int generation, int surface, int
 // Stop the obsolete slot first, then pause or resume the retained one.
 internal readonly record struct PreviewChange(
     int? Stop = null, int? Pause = null, int? Resume = null, bool StopAll = false,
-    PreviewStart? Start = null, bool RecreatePlayer = false);
+    PreviewStart? Start = null, bool RecreatePlayer = false, PreviewAudio? Audio = null);
+
+internal readonly record struct PreviewAudio(int Surface, int? Silence = null)
+{
+    internal bool RecheckHandoff => Silence.HasValue;
+}
 
 internal readonly record struct PreviewTransition(int Previous, bool Fade);
 
@@ -54,6 +59,37 @@ internal sealed class BigModePreviewCoordinator
     internal bool IsUnavailable(int index) => _players[index] == PlayerState.Unavailable;
     internal bool CanReuse(string? path) => _surface >= 0 && !string.IsNullOrWhiteSpace(path) &&
         FileSystemPathIdentity.Equals(_presented, path);
+
+    // The overlay stays mounted through render, first-frame wait and the hide delay.
+    // The UI executes the hide on the same coordinator that issued the stop.
+    private bool _overlay;
+    internal bool NeedsArtwork => !_closed &&
+        ((_phase == Phase.Failed && !Display.Playing) || (IsUnavailable(0) && IsUnavailable(1)));
+    internal bool OverlayVisible => _overlay && !NeedsArtwork;
+
+    internal bool HideOverlay(int generation)
+    {
+        if (_closed || generation != Generation || _visible || !OverlayVisible) return false;
+        _overlay = false;
+        return true;
+    }
+
+    internal PreviewAudio? AudioFor(PreviewStart start)
+    {
+        if (!Owns(start) || !IsPlaying(start.Surface) ||
+            _phase is not (Phase.AwaitingFrame or Phase.Fading or Phase.Presented))
+            return null;
+
+        // Transfer sound only once Play has succeeded. The outgoing player
+        // can still supply frames until the visual transition completes.
+        var previous = start.Previous;
+        return new PreviewAudio(start.Surface,
+            _phase == Phase.AwaitingFrame && previous >= 0 && IsPlaying(previous) ? previous : null);
+    }
+
+    internal int? RetryAudio(PreviewStart start, PreviewStart? waiting, bool expected) =>
+        expected && ReferenceEquals(waiting, start) && _phase == Phase.AwaitingFrame && Owns(start) &&
+        IsPlaying(start.Surface) ? start.Surface : null;
 
     internal void InvalidatePath() => TargetPath = null;
 
@@ -126,9 +162,14 @@ internal sealed class BigModePreviewCoordinator
 
     internal PreviewChange ResumeCompleted(bool succeeded)
     {
+        if (_closed) return default;
         Paused = false;
-        _visible = succeeded && _surface >= 0;
-        return new(StopAll: !succeeded);
+        _visible = succeeded && _surface >= 0 && IsPlaying(_surface);
+        if (!_visible) return new(StopAll: true);
+
+        // A cancelled start may already have silenced the retained clip.
+        _overlay = true;
+        return new(Audio: new PreviewAudio(_surface));
     }
 
     internal PreviewChange Request(string? path, bool allowed)
@@ -147,6 +188,7 @@ internal sealed class BigModePreviewCoordinator
         // its replacement. There is no previous player to fade in this case.
         var replace = target == _surface;
         TargetPath = path;
+        _overlay = true;
         _phase = Phase.Rendering;
         _attempt = new(path, Interlocked.Increment(ref _generation), target, replace ? -1 : _surface);
         return new(Stop: replace ? target : null, Start: _attempt);
@@ -181,6 +223,7 @@ internal sealed class BigModePreviewCoordinator
         _surface = surface;
         _presented = start.Path;
         _visible = true;
+        _overlay = true;
         _revision++;
         _phase = fade && previous >= 0 ? Phase.Fading : Phase.Presented;
         return new(previous, _phase == Phase.Fading);
@@ -214,6 +257,7 @@ internal sealed class BigModePreviewCoordinator
         ClearPresentation(index);
         if (_attempt?.Surface != index) return;
         InvalidateAttempt();
+        if (_surface < 0) _phase = Phase.Failed;
         TargetPath = _presented;
     }
 
@@ -247,6 +291,7 @@ internal sealed class BigModePreviewCoordinator
     internal void Close()
     {
         _closed = true;
+        _overlay = false;
         InterruptScroll();
         Stop();
     }

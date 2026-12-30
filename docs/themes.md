@@ -191,14 +191,16 @@ Themes never talk to LibVLC directly — you only decide **where** and **how** t
 
 There are two logical channels:
 
-- **Main channel** – per-item/system preview (host‑managed, crossfaded)
+- **Main channel** – per-item/system preview with a host-managed visual transition
 - **Secondary channel** – optional background / B‑Roll (theme-configured, host/VM-managed)
 
 The `BigModeViewModel` exposes:
 
 - `bool MainVideoHasContent`
 - `bool MainVideoIsPlaying`
-- `bool IsVideoOverlayVisible`: visibility used by the host's shared main control.
+- `bool IsVideoVisible` tracks the presented frame.
+- `bool IsVideoOverlayVisible` controls the shared host element. It can stay visible
+  while waiting for a frame or during the 250 ms hide delay after a stop.
 - `MainVideoSurfaceA`, `MainVideoSurfaceB`, `MainVideoActiveSurfaceIndex`,
   `MainVideoFrameRevision`: existing dual-surface presentation bindings.
 
@@ -227,12 +229,17 @@ Default slot name: `VideoSlot` (can be overridden via `ThemeProperties.VideoSlot
 ```
 
 Behavior:
-- The shared pipeline sequences the two preview surfaces and video/audio fades.
-  By default it clears previous frames and fades in the new first frame; retaining
+- The shared pipeline sequences the two preview surfaces. By default it clears
+  previous frames and fades in the new first frame. Retaining
   the old surface requires `VideoRetainPreviousFrameDuringFade="True"`.
+- Audio switches directly when the next player starts successfully, even when
+  the old image is retained. Scrolling to a different video can pause the sound
+  until playback resumes or the next clip starts.
 - If the **same video** is selected again, it keeps playing (no restart).
 - If no video is available, the shared control is hidden. A transparent slot leaves
-  sibling artwork/fallbacks visible; its own opaque background would still paint.
+  sibling artwork visible. An opaque slot background would still paint. Navigator
+  shows its artwork when both `MainVideoHasContent` and `IsVideoOverlayVisible`
+  are false, including when playback fails and no previous player remains.
 
 **Crossfade timing**
 - Controlled by `ThemeProperties.VideoFadeDurationMs` on the theme root (default: `250` ms).
@@ -507,7 +514,7 @@ Example:
   The host does not automatically apply them to the slot; set/bind the actual
   slot's `CornerRadius` and `BorderThickness` in your AXAML.
 - `ThemeProperties.VideoFadeDurationMs` (int, default: `250`)  
-  Crossfade duration for the **main** preview channel (video + audio).
+  Visual transition duration for the **main** preview. Audio switches without a fade.
 - `ThemeProperties.VideoRetainPreviousFrameDuringFade` (bool, default: `false`)
   When `false`, clears the old video surface immediately and fades in only the
   new first frame. Set it to `true` only when the theme intentionally crossfades

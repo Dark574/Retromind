@@ -961,9 +961,9 @@ BigMode is an overlay workflow with clear host/VM split:
 - wallpaper-aware screenshot fallback for themes that must avoid decoding two full-screen backgrounds for one selection
 - supplies the current selection and source category to a session-local `BigModePreviewPathResolver`
   and passes its effective path to the `BigModePreviewCoordinator`. The coordinator owns playback
-  transitions, start validity and presentation. The VM schedules evaluations, executes player actions
-  and projects the display state onto the existing theme bindings
-- owns both main players, media references, scheduling, audio, overlays, bezels and the separate background
+  transitions, start validity, presentation, main audio handoff and video overlay visibility. The VM
+  schedules evaluations, executes player actions and projects the results onto the theme bindings
+- owns both main players, media references, scheduling, bezels and the separate background
   channel. The VM reports video failures to `IErrorService`. Native frame allocation and callback safety
   remain in `LibVlcVideoSurface`, and bitmap presentation remains in `VideoSurfaceControl`. Error reporting
   never performs playback recovery or changes crossfade generations
@@ -1141,9 +1141,27 @@ The UI thread delivers selection, scroll, permission, playback result, first fra
 shutdown events to the coordinator. It has no dispatcher, clock, file access or player references.
 It distinguishes the requested path from the surface and path actually presented. A render request
 carries an immutable `PreviewStart` with its generation, path, target slot and previous slot. Returning
-from `Play()` successfully only marks that slot as playing. A matching first frame advances the display
+from `Play()` successfully marks the slot as playing and allows immediate audio handoff.
+A matching first frame advances the display
 revision once and chooses an immediate cut or a deferred stop after the theme fade. If the first frame
-takes too long, the timeout retires the previous player and still allows the incoming frame.
+takes too long, the 900 ms timeout from the request retires the previous player and still allows
+the incoming frame.
+
+The VM prepares the incoming player at volume 0. Once playback succeeds, the coordinator directs
+the VM to silence the previous main player before raising the new one to 100. The previous player
+can keep supplying frames. A failed start leaves the previous volume alone. Returning before the
+first frame stops the incoming player and restores the retained player's volume on successful
+resume. Scrolling across different paths can pause playback until release. A shared path keeps its
+player, volume and frame revision. The first accepted frame reapplies the volume. A handoff
+also schedules an early retry after 12 ms for audio streams still opening at Play. The AppImage
+keeps its 100 ms retry even on a fresh start. Both retries require the current, playing start
+and its still unclaimed frame registration when the dispatcher runs them.
+
+`IsVideoVisible` tracks frame presentation. The host binds the shared video control to
+`IsVideoOverlayVisible` so it can be present while a frame is pending or fading out. A queued
+hide runs after 250 ms only for the same stop generation in the open session. A failed start
+without a remaining player or loss of both surfaces releases the overlay and clears
+`MainVideoHasContent` so themes can show artwork.
 
 The VM arms a single first-frame registration under the playback diagnostics lock before calling
 `Play()`. A native callback claims it once and queues the captured start for UI processing. The

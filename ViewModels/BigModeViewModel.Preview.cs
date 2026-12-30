@@ -15,6 +15,7 @@ namespace Retromind.ViewModels;
 internal interface IBigModePreviewOutput
 {
     bool Play(int index, string path, LibVlcVideoSurface surface);
+    void SetVolume(int index, int volume);
     void Pause(int index);
     bool Resume(int index);
     void PostFrame(PreviewStart start, Action present);
@@ -36,6 +37,7 @@ public partial class BigModeViewModel
     private static readonly TimeSpan VideoFadeOutDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan VideoStartSettleDelay = TimeSpan.FromMilliseconds(75);
     private static readonly TimeSpan VideoStartTimeout = TimeSpan.FromMilliseconds(900);
+    private static readonly TimeSpan AudioHandoffRetryDelay = TimeSpan.FromMilliseconds(12);
     private static readonly TimeSpan AudioStartFallbackDelay = TimeSpan.FromMilliseconds(100);
     
     // AppImage-specific: some bundled LibVLC builds can lose audio after Stop/Play cycles.
@@ -58,16 +60,10 @@ public partial class BigModeViewModel
     // lock. LibVLC itself supplies no generation on a new callback.
     private PreviewStart? _frameToCapture;
 
-    // Prevent old fade tasks from hiding the overlay after a new playback started.
-    private int _overlayFadeGeneration;
-
     // One application-owned Media per slot, independent of the player's native reference.
     private Media? _currentPreviewMediaA;
     private Media? _currentPreviewMediaB;
     private readonly bool[] _retirementFailed = new bool[2];
-
-    private int _audioFadeGeneration;
-    private int _audioCrossfadeStartedGeneration;
 
     private readonly BigModePreviewPathResolver _previewPaths = new();
     internal Func<string, bool>? PreviewFileExistsOverride
@@ -220,16 +216,9 @@ public partial class BigModeViewModel
             GetPreviewMedia(index)?.Tracks, player?.VideoTrack ?? -1);
         MediaPlayer = player;
         PresentPendingBezelForVideo(start.Path);
-        IsVideoOverlayVisible = true;
+        IsVideoOverlayVisible = _preview.OverlayVisible;
         PublishPreview();
-
-        var audioFadeMs = ResolveAudioFadeDurationMs(videoFadeMs);
-        if (audioFadeMs == 0)
-        {
-            if (player != null) player.Volume = 100;
-            Interlocked.CompareExchange(ref _audioCrossfadeStartedGeneration, start.Generation, 0);
-        }
-        else TryStartAudioCrossfadeOnce(previous, index, start.Generation, audioFadeMs);
+        ApplyPreviewAudio(_preview.AudioFor(start));
 
         if (previous < 0) return;
         if (!transition.Fade)
@@ -374,6 +363,8 @@ public partial class BigModeViewModel
                 _ = ReportVideoPlaybackFailureAsync(index, "PausePreview", ex);
             }
         }
+
+        ApplyPreviewAudio(change.Audio);
 
         // A no-media transition can leave audio unusable on bundled LibVLC builds.
         if (change.RecreatePlayer) _forceRecreateMediaPlayerNextTime = true;
@@ -712,6 +703,11 @@ public partial class BigModeViewModel
         MainVideoActiveSurfaceIndex = display.Surface;
         IsVideoVisible = display.Visible;
         MainVideoFrameRevision = display.Revision;
+        if (_preview.NeedsArtwork)
+        {
+            IsVideoOverlayVisible = _preview.OverlayVisible;
+            MainVideoHasContent = false;
+        }
     }
 
     /// <summary>
@@ -745,13 +741,6 @@ public partial class BigModeViewModel
         {
             player = CreateMediaPlayerForSurface(_libVlc!, GetSurface(index), index);
             SetMediaPlayer(index, player);
-        }
-        else
-        {
-            if (player.Volume <= 0)
-                player.Volume = 100;
-
-            player.Mute = false;
         }
 
         return player;
@@ -804,9 +793,7 @@ public partial class BigModeViewModel
 
     private void SchedulePreviewStart(PreviewStart start)
     {
-        Interlocked.Increment(ref _overlayFadeGeneration);
-        IsVideoOverlayVisible = true;
-        Volatile.Write(ref _audioCrossfadeStartedGeneration, 0);
+        IsVideoOverlayVisible = _preview.OverlayVisible;
         _ = StartPlaybackAfterRenderAsync(start);
         if (start.Previous >= 0)
             _ = FallbackStopOldAfterTimeoutAsync(start);
@@ -837,7 +824,6 @@ public partial class BigModeViewModel
             return;
 
         var targetIndex = start.Surface;
-        var oldIndex = start.Previous;
         var generation = start.Generation;
         var videoPath = start.Path;
         BeginVideoPlayback(targetIndex, GetSurface(targetIndex).VideoPath, generation, playbackExpected: false);
@@ -875,24 +861,15 @@ public partial class BigModeViewModel
                 return;
             }
 
-            // Start audio immediately on playback start to avoid long delays
-            // when the first video frame takes time to arrive.
-            var audioFadeMs = ResolveAudioFadeDurationMs(VideoFadeDurationMs);
-            var fromPlayer = oldIndex is 0 or 1 ? GetMediaPlayer(oldIndex) : null;
-            var hasFromPlaying = oldIndex >= 0 && _preview.IsPlaying(oldIndex);
+            var audio = _preview.AudioFor(start);
+            ApplyPreviewAudio(audio);
 
-            if (audioFadeMs == 0 || fromPlayer == null || !hasFromPlaying)
-            {
-                if (player != null)
-                    player.Volume = 100;
-                Interlocked.CompareExchange(ref _audioCrossfadeStartedGeneration, generation, 0);
-            }
-            else
-            {
-                TryStartAudioCrossfadeOnce(oldIndex, targetIndex, generation, audioFadeMs);
-            }
-
-            _ = StartAudioFallbackAfterDelayAsync(oldIndex, targetIndex, generation);
+            // The new audio stream may still be opening when we silence the
+            // previous one. Reapply promptly even if the first frame is slow.
+            if (audio is { RecheckHandoff: true })
+                _ = StartAudioFallbackAfterDelayAsync(start, AudioHandoffRetryDelay);
+            if (IsAppImage)
+                _ = StartAudioFallbackAfterDelayAsync(start, AudioStartFallbackDelay);
 
             PublishPreview();
 
@@ -908,6 +885,7 @@ public partial class BigModeViewModel
                 requirePlaybackExpected: false);
             if (GetPreviewMedia(targetIndex) != null)
                 StopPreviewPlayer(targetIndex);
+            else PublishPreview();
         }
     }
 
@@ -926,15 +904,13 @@ public partial class BigModeViewModel
         CancelPreviewDebounce();
         PublishPreview();
         MainVideoHasContent = false;
-        Volatile.Write(ref _audioCrossfadeStartedGeneration, 0);
 
         // AppImage workaround: force a fresh MediaPlayer on the next preview start
         // to avoid LibVLC losing audio after frequent Stop/Play cycles.
         if (IsAppImage)
             _forceRecreateMediaPlayerNextTime = true;
         
-        var fadeGen = Interlocked.Increment(ref _overlayFadeGeneration);
-        _ = HideOverlayAfterFadeAsync(fadeGen);
+        _ = HideOverlayAfterFadeAsync(_preview.Generation);
 
         StopPreviewPlayer(0);
         StopPreviewPlayer(1);
@@ -971,8 +947,9 @@ public partial class BigModeViewModel
             _ = ReportVideoPlaybackFailureAsync(index, "ResumePreview", ex);
         }
 
-        if (resumed) IsVideoOverlayVisible = true;
-        ApplyPreviewChange(_preview.ResumeCompleted(resumed));
+        var change = _preview.ResumeCompleted(resumed);
+        if (resumed) IsVideoOverlayVisible = _preview.OverlayVisible;
+        ApplyPreviewChange(change);
         return resumed;
     }
 
@@ -992,109 +969,32 @@ public partial class BigModeViewModel
         return stopped;
     }
 
-    private void StartAudioCrossfade(int fromIndex, int toIndex, int generation, int durationMs)
+    private void ApplyPreviewAudio(PreviewAudio? change)
     {
-        var fromPlayer = fromIndex is 0 or 1 ? GetMediaPlayer(fromIndex) : null;
-        var toPlayer = toIndex is 0 or 1 ? GetMediaPlayer(toIndex) : null;
-
-        if (toPlayer is { Volume: < 0 })
-            toPlayer.Volume = 0;
-
-        var fadeGen = Interlocked.Increment(ref _audioFadeGeneration);
-        _ = CrossfadeAudioAsync(fromPlayer, toPlayer, durationMs, fadeGen, generation);
+        if (change is not { } audio) return;
+        if (audio.Silence is int previous) SetPreviewVolume(previous, 0);
+        SetPreviewVolume(audio.Surface, 100);
     }
 
-    private void TryStartAudioCrossfadeOnce(int fromIndex, int toIndex, int generation, int durationMs)
+    private void SetPreviewVolume(int index, int volume)
     {
-        if (Interlocked.CompareExchange(ref _audioCrossfadeStartedGeneration, generation, 0) != 0)
-            return;
-
-        StartAudioCrossfade(fromIndex, toIndex, generation, durationMs);
+        if (_previewOutput != null)
+            _previewOutput.SetVolume(index, volume);
+        else if (GetMediaPlayer(index) is { } player)
+            player.Volume = volume;
     }
 
-    private async Task StartAudioFallbackAfterDelayAsync(int fromIndex, int toIndex, int generation)
+    private async Task StartAudioFallbackAfterDelayAsync(PreviewStart start, TimeSpan delay)
     {
-        if (!IsAppImage)
-            return;
-
-        var delayMs = (int)Math.Max(0, AudioStartFallbackDelay.TotalMilliseconds);
-        if (delayMs == 0)
-            return;
-
-        try
-        {
-            await Task.Delay(delayMs).ConfigureAwait(false);
-        }
-        catch
-        {
-            return;
-        }
-
-        UiThreadHelper.Post(() =>
-        {
-            if (_disposed != 0 || generation != _preview.Generation ||
-                Volatile.Read(ref _frameToCapture)?.Generation != generation || _videoPlaybackExpected[toIndex] == 0)
-                return;
-
-            var audioFadeMs = ResolveAudioFadeDurationMs(VideoFadeDurationMs);
-            if (audioFadeMs == 0)
-            {
-                if (GetMediaPlayer(toIndex) is { } player)
-                    player.Volume = 100;
-
-                Interlocked.CompareExchange(ref _audioCrossfadeStartedGeneration, generation, 0);
-                return;
-            }
-
-            TryStartAudioCrossfadeOnce(fromIndex, toIndex, generation, audioFadeMs);
-        }, DispatcherPriority.Background);
+        await Task.Delay(delay).ConfigureAwait(false);
+        UiThreadHelper.Post(() => CompletePreviewAudioRetry(start), DispatcherPriority.Background);
     }
 
-    private static int ResolveAudioFadeDurationMs(int videoFadeMs)
+    internal void CompletePreviewAudioRetry(PreviewStart start)
     {
-        _ = videoFadeMs;
-        // Audio fade has caused noticeable delays on some LibVLC builds.
-        // Keep it immediate for consistent UX.
-        return 0;
-    }
-
-    private async Task CrossfadeAudioAsync(MediaPlayer? fromPlayer, MediaPlayer? toPlayer, int durationMs, int fadeGen, int previewGen)
-    {
-        if (durationMs <= 0)
-        {
-            if (toPlayer != null)
-                toPlayer.Volume = 100;
-            if (fromPlayer != null)
-                fromPlayer.Volume = 0;
-            return;
-        }
-
-        var steps = Math.Clamp(durationMs / 30, 4, 60);
-        var stepDelay = Math.Max(1, durationMs / steps);
-
-        for (var i = 0; i <= steps; i++)
-        {
-            if (fadeGen != Volatile.Read(ref _audioFadeGeneration))
-                return;
-
-            if (previewGen != _preview.Generation)
-                return;
-
-            var t = (double)i / steps;
-            if (fromPlayer != null)
-                fromPlayer.Volume = (int)Math.Round(100 * (1.0 - t));
-            if (toPlayer != null)
-                toPlayer.Volume = (int)Math.Round(100 * t);
-
-            try
-            {
-                await Task.Delay(stepDelay);
-            }
-            catch
-            {
-                return;
-            }
-        }
+        if (_preview.RetryAudio(start, Volatile.Read(ref _frameToCapture),
+                _videoPlaybackExpected[start.Surface] != 0) is int index)
+            SetPreviewVolume(index, 100);
     }
 
     private async Task StopPreviewPlayerAfterDelayAsync(PreviewStart start, int delayMs)
@@ -1121,23 +1021,14 @@ public partial class BigModeViewModel
 
     private async Task HideOverlayAfterFadeAsync(int generation)
     {
-        try
-        {
-            await Task.Delay(VideoFadeOutDelay).ConfigureAwait(false);
-        }
-        catch
-        {
-            return;
-        }
+        await Task.Delay(VideoFadeOutDelay).ConfigureAwait(false);
+        UiThreadHelper.Post(() => CompleteOverlayHide(generation), DispatcherPriority.Background);
+    }
 
-        if (generation != Volatile.Read(ref _overlayFadeGeneration))
-            return;
-
-        await UiThreadHelper.InvokeAsync(() =>
-        {
-            if (_disposed == 0 && generation == _overlayFadeGeneration && !_preview.Display.Visible)
-                IsVideoOverlayVisible = false;
-        }, DispatcherPriority.Background);
+    internal void CompleteOverlayHide(int generation)
+    {
+        if (_preview.HideOverlay(generation))
+            IsVideoOverlayVisible = false;
     }
 
     /// <summary>
