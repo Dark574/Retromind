@@ -154,7 +154,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var app = windows.AttachRetromindTheme();
                 vm = provider.GetRequiredService<MainWindowViewModel>();
                 view = new MainWindow { DataContext = vm, WindowState = WindowState.Normal };
-                ((IClassicDesktopStyleApplicationLifetime)app.ApplicationLifetime!).MainWindow = view;
+                Assert.IsAssignableFrom<IClassicDesktopStyleApplicationLifetime>(app.ApplicationLifetime).MainWindow = view;
                 await vm.LoadData();
                 view.Show();
                 ArchiveLayoutF28CTests.LayoutAt(view, 1200, 800);

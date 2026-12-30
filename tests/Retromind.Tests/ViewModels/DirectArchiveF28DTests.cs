@@ -73,7 +73,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var app = windows.AttachRetromindTheme();
                 vm = services.GetRequiredService<MainWindowViewModel>();
                 main = new MainWindow { DataContext = vm, WindowState = WindowState.Normal };
-                ((IClassicDesktopStyleApplicationLifetime)app.ApplicationLifetime!).MainWindow = main;
+                Assert.IsAssignableFrom<IClassicDesktopStyleApplicationLifetime>(app.ApplicationLifetime).MainWindow = main;
                 await vm.LoadData();
                 main.Show();
                 var node = vm.RootItems.Single();

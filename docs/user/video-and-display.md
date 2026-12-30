@@ -34,7 +34,7 @@ well (e.g. smoother BigMode videos, lower CPU load).
 
 ## Wayland and X11
 
-Retromind uses X11/XWayland by default. Avalonia 12.1's native Wayland backend is available as an
+Retromind uses X11/XWayland by default. Avalonia 12.2.2's native Wayland backend is available as an
 **experimental opt-in**:
 
 ```bash
