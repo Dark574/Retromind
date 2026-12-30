@@ -246,17 +246,11 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### GOG archive compatibility
 
-Before upgrading, create a metadata backup in 0.2.5-alpha and keep a separate copy of the entire GOG
-installer archive. The backup covers your library and settings. It does not contain the installers.
+Upgrading from 0.2.5-alpha
 
-0.2.6-alpha recognizes the older archive layout, including flat package markers and version 1 payload
-records. It checks the available evidence before reusing installers. For managed packages it reads and
-writes only version 6 receipts. It leaves unsupported receipts from development builds untouched.
-The archive manifest uses version 2. New metadata backups use version 3 and can include archive metadata.
+Retromind automatically recognizes GOG offline installers previously saved by 0.2.5-alpha.
 
-To roll back, restore the version 1 backup you made in 0.2.5-alpha and point that release at the
-separate pre-upgrade archive copy before resuming downloads. 0.2.5-alpha cannot restore newer backups
-and could overwrite installer files if both versions share the same archive.
+We recommend creating a metadata backup before upgrading. If you plan to return to 0.2.5-alpha, also keep a separate copy of your existing GOG installer folder. Older versions cannot restore backups created with 0.2.6-alpha.
 
 ---
 
