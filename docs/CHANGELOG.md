@@ -246,10 +246,17 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### GOG archive compatibility
 
-Retromind 0.2.6 reads existing version 2 package receipts and writes version 3 receipts when saving installer
-or cleanup metadata. Use a separate installer folder if you go back to 0.2.5. That release uses the older
-archive layout and can still write installer files into a shared folder. Keep a metadata backup created with
-0.2.5 for rollback. Its restore supports the version 1 backup format.
+Before upgrading, create a metadata backup in 0.2.5-alpha and keep a separate copy of the entire GOG
+installer archive. The backup covers your library and settings. It does not contain the installers.
+
+0.2.6-alpha recognizes the older archive layout, including flat package markers and version 1 payload
+records. It checks the available evidence before reusing installers. For managed packages it reads and
+writes only version 6 receipts. It leaves unsupported receipts from development builds untouched.
+The archive manifest uses version 2. New metadata backups use version 3 and can include archive metadata.
+
+To roll back, restore the version 1 backup you made in 0.2.5-alpha and point that release at the
+separate pre-upgrade archive copy before resuming downloads. 0.2.5-alpha cannot restore newer backups
+and could overwrite installer files if both versions share the same archive.
 
 ---
 
