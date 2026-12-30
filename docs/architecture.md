@@ -1731,6 +1731,19 @@ using their own current handles, package receipts and approval documents.
   launches and handles the managed uninstall that precedes library-item deletion. Both use the same
   desktop operation guard, persistence and selection callbacks. The main window owns command bindings,
   library selection after import, and the call to the launcher with the prepared arguments.
+- `GogInstallerSelector` reads GOG product JSON in memory for installation and the owned DLC catalog.
+  The language-independent platform list contains Linux and Windows once each when available.
+  OS names match case-insensitively without trimming. A single nonblank downlink qualifies a group.
+  With a language request the normalized exact match wins over `neutral`. Without one, `en` and
+  `en-us` share first place. Ties keep provider order regardless of version. The selected JSON
+  element belongs to the caller's document. The selector only needs `GogJsonValueReader` and
+  the language normalization in `GogInstallerFingerprint` to read and rank groups.
+- `GogInstallService` owns the document, authentication, HTTP and cancellation. It builds packages
+  and DLC metadata, validates the selected parts, resolves links and checksums, and handles reuse
+  of checked offers. A broken part fails package resolution without trying a lower-ranked group.
+  Reuse still checks the language argument supplied to the resolver. Offer uniqueness and archive
+  comparison consider the full variant list, including incomplete groups. These checks trim OS
+  names. Choosing the entry file from downloaded files remains a separate step.
 - For GOG base-game installs, reinstalls and updates, `GogInstallPreparation` derives the platform
   choices and dialog defaults from the operation, optional queue payload and existing prepared plan.
   The desktop workflow supplies the path and runner preferences, obtains online platforms only without

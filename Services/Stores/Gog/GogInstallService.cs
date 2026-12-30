@@ -224,7 +224,7 @@ public sealed partial class GogInstallService
             throw new HttpRequestException("GOG product request failed.", null, productResponse.StatusCode);
 
         using var productJson = JsonDocument.Parse(productBody);
-        if (!TrySelectInstaller(productJson.RootElement, platform, out var selectedInstaller, language))
+        if (!GogInstallerSelector.TrySelect(productJson.RootElement, platform, out var selectedInstaller, language))
             return null;
 
         var installerName = GetString(selectedInstaller, "name");
@@ -233,11 +233,8 @@ public sealed partial class GogInstallService
 
         var installerVersion = GetString(selectedInstaller, "version") ?? string.Empty;
 
-        if (!selectedInstaller.TryGetProperty("files", out var filesElement) || filesElement.ValueKind != JsonValueKind.Array)
-            return null;
-
         var resolvedFiles = new List<GogInstallerDownloadFile>();
-        var parts = ReadArchiveParts(selectedInstaller, filesElement, out var fileListProblem);
+        var parts = ReadArchiveParts(selectedInstaller, selectedInstaller.GetProperty("files"), out var fileListProblem);
         if (fileListProblem != null)
             throw new InvalidDataException("GOG returned an inconsistent installer file list.");
         var fileList = UpdateFileListKey(parts);
@@ -286,7 +283,7 @@ public sealed partial class GogInstallService
         var resolved = await ResolvePackageChecksumsAsync(package, ct).ConfigureAwait(false);
         var installers = productJson.RootElement.GetProperty("downloads").GetProperty("installers").EnumerateArray().ToArray();
         var platformInstallers = installers.Where(candidate =>
-            GetString(candidate, "os")?.Trim().Equals(platform == GogInstallPlatform.Linux ? "linux" : "windows",
+            GetString(candidate, "os")?.Trim().Equals(GogInstallerSelector.OsName(platform),
                 StringComparison.OrdinalIgnoreCase) == true).ToArray();
         var unambiguous = platformInstallers.Count(candidate =>
             GogInstallerFingerprint.NormalizeOptionalLanguage(GetString(candidate, "language")) == selectedLanguage) == 1;
@@ -319,7 +316,7 @@ public sealed partial class GogInstallService
                 $"GOG product request failed ({(int)productResponse.StatusCode} {productResponse.ReasonPhrase}): {ExtractErrorDetail(productBody)}");
 
         using var productJson = JsonDocument.Parse(productBody);
-        return ExtractAvailableInstallerPlatforms(productJson.RootElement);
+        return GogInstallerSelector.AvailablePlatforms(productJson.RootElement);
     }
 
     public async Task<IReadOnlyList<GogDlcCatalogItem>> GetOwnedDlcCatalogAsync(
@@ -1969,72 +1966,6 @@ public sealed partial class GogInstallService
         return request;
     }
 
-    private static bool TrySelectInstaller(JsonElement productRoot, GogInstallPlatform platform, out JsonElement installer,
-        string? language = null)
-    {
-        installer = default;
-        language = GogInstallerFingerprint.NormalizeOptionalLanguage(language);
-
-        if (!productRoot.TryGetProperty("downloads", out var downloads) || downloads.ValueKind != JsonValueKind.Object)
-            return false;
-
-        if (!downloads.TryGetProperty("installers", out var installers) || installers.ValueKind != JsonValueKind.Array)
-            return false;
-
-        var osName = platform == GogInstallPlatform.Linux ? "linux" : "windows";
-        var candidates = new List<JsonElement>();
-        foreach (var candidate in installers.EnumerateArray())
-        {
-            if (!string.Equals(GetString(candidate, "os"), osName, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var candidateLanguage = GogInstallerFingerprint.NormalizeOptionalLanguage(GetString(candidate, "language"));
-            if (language != null && candidateLanguage != language && candidateLanguage != "neutral")
-                continue;
-
-            if (!HasInstallerFiles(candidate))
-                continue;
-
-            candidates.Add(candidate);
-        }
-
-        if (candidates.Count == 0)
-            return false;
-
-        installer = candidates
-            .OrderByDescending(c => language == null ? IsPreferredLanguage(GetString(c, "language")) :
-                GogInstallerFingerprint.NormalizeOptionalLanguage(GetString(c, "language")) == language)
-            .First();
-        return true;
-    }
-
-    private static IReadOnlyList<GogInstallPlatform> ExtractAvailableInstallerPlatforms(JsonElement productRoot)
-    {
-        var availablePlatforms = new HashSet<GogInstallPlatform>();
-
-        if (!productRoot.TryGetProperty("downloads", out var downloads) || downloads.ValueKind != JsonValueKind.Object)
-            return Array.Empty<GogInstallPlatform>();
-
-        if (!downloads.TryGetProperty("installers", out var installers) || installers.ValueKind != JsonValueKind.Array)
-            return Array.Empty<GogInstallPlatform>();
-
-        foreach (var candidate in installers.EnumerateArray())
-        {
-            if (!HasInstallerFiles(candidate))
-                continue;
-
-            var os = GetString(candidate, "os");
-            if (string.Equals(os, "linux", StringComparison.OrdinalIgnoreCase))
-                availablePlatforms.Add(GogInstallPlatform.Linux);
-            else if (string.Equals(os, "windows", StringComparison.OrdinalIgnoreCase))
-                availablePlatforms.Add(GogInstallPlatform.Windows);
-        }
-
-        return availablePlatforms
-            .OrderBy(static p => p == GogInstallPlatform.Linux ? 0 : 1)
-            .ToArray();
-    }
-
     internal static List<GogDlcCatalogItem> ParseOwnedDlcCatalog(
         JsonElement productRoot,
         IReadOnlySet<string> ownedProductIds)
@@ -2083,9 +2014,9 @@ public sealed partial class GogInstallService
     private static IReadOnlyList<GogDlcInstallerMetadata> ExtractDlcInstallerMetadata(JsonElement productRoot)
     {
         var result = new List<GogDlcInstallerMetadata>(2);
-        foreach (var platform in new[] { GogInstallPlatform.Linux, GogInstallPlatform.Windows })
+        foreach (var platform in GogInstallerSelector.SupportedPlatforms)
         {
-            if (!TrySelectInstaller(productRoot, platform, out var installer))
+            if (!GogInstallerSelector.TrySelect(productRoot, platform, out var installer))
                 continue;
 
             result.Add(new GogDlcInstallerMetadata(
@@ -2099,11 +2030,8 @@ public sealed partial class GogInstallService
 
     private static string BuildDlcCatalogInstallerSignature(JsonElement installer)
     {
-        if (!installer.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array)
-            return string.Empty;
-
         var parts = new List<string>();
-        var normalized = ReadArchiveParts(installer, files, out var problem);
+        var normalized = ReadArchiveParts(installer, installer.GetProperty("files"), out var problem);
         if (problem != null) return string.Empty;
         foreach (var file in normalized)
         {
@@ -2135,24 +2063,6 @@ public sealed partial class GogInstallService
 
         return result;
     }
-
-    private static bool HasInstallerFiles(JsonElement installer)
-    {
-        if (!installer.TryGetProperty("files", out var filesElement) || filesElement.ValueKind != JsonValueKind.Array)
-            return false;
-
-        foreach (var file in filesElement.EnumerateArray())
-        {
-            var downlink = GetString(file, "downlink");
-            if (!string.IsNullOrWhiteSpace(downlink))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsPreferredLanguage(string? language) =>
-        GogInstallerFingerprint.NormalizeLanguage(language) is "en" or "en-us";
 
     internal static string SelectPrimaryInstallerFile(IReadOnlyList<string> files, GogInstallPlatform platform)
     {

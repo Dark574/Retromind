@@ -16,6 +16,31 @@ namespace Retromind.Tests.Services.Stores.Gog;
 
 public sealed class GogArchiveComparisonTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task IncompleteGroupStillMakesTheArchivedVariantAmbiguous()
+    {
+        using var root = new TemporaryDirectory();
+        using var api = new Api(["123"], ["123"]);
+        var main = api.Group("windows", "en", "selected", "1.0",
+            api.Part("setup.exe", "game"), api.Part("setup-1.bin", "part one"));
+        api.AddProduct("123", "Game", [], main);
+        var setup = await AdoptWindows(root, api);
+        api.AddProduct("123", "Game", [], main,
+            api.Group("windows", " EN ", "incomplete", "2.0", new { id = "other", size = 4 }));
+        api.RequestPaths.Clear();
+
+        var comparison = Assert.Single((await Compare(api, setup)).Variants);
+
+        output.WriteLine(JsonSerializer.Serialize(new
+        {
+            comparison.Language, comparison.Platform, comparison.Status, api.RequestPaths
+        }));
+        Assert.Equal("en", comparison.Language);
+        Assert.Equal(GogInstallPlatform.Windows, comparison.Platform);
+        Assert.Equal(GogArchiveUpdateStatus.Ambiguous, comparison.Status);
+        Assert.Equal(["/account/getFilteredProducts", "/user/data/games", "/products/123"], api.RequestPaths);
+    }
+
     [Theory]
     [InlineData("md5", GogArchiveUpdateStatus.UpdateAvailable)]
     [InlineData("label", GogArchiveUpdateStatus.Current)]
