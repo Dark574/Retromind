@@ -28,15 +28,17 @@
     </ItemGroup>
 
     <ItemGroup>
-        <AvaloniaResource Include="Assets\**"/>
-        <Content Include="Themes\**">
+        <!-- Match each explicit glob's search root so MSBuild can prune the directory before opening it. -->
+        <AvaloniaResource Include="Assets\**" Exclude="@(_RetromindPrefixDirectory->'Assets/**/%(Identity)/**')" />
+        <Content Include="Themes\**" Exclude="@(_RetromindPrefixDirectory->'Themes/**/%(Identity)/**')">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
             <CopyToPublishDirectory>Always</CopyToPublishDirectory>
         </Content>
     </ItemGroup>
 
     <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
-        <RcheevosNativeSource Include="$(MSBuildProjectDirectory)/native/rcheevos/**/*.c;$(MSBuildProjectDirectory)/native/rcheevos/**/*.h;$(MSBuildProjectDirectory)/native/rcheevos/**/*.map;$(MSBuildProjectDirectory)/native/rcheevos/build.sh;$(MSBuildProjectDirectory)/native/libchdr/**/*.c;$(MSBuildProjectDirectory)/native/libchdr/**/*.h" />
+        <RcheevosNativeSource Include="$(MSBuildProjectDirectory)/native/rcheevos/**/*.c;$(MSBuildProjectDirectory)/native/rcheevos/**/*.h;$(MSBuildProjectDirectory)/native/rcheevos/**/*.map;$(MSBuildProjectDirectory)/native/rcheevos/build.sh;$(MSBuildProjectDirectory)/native/libchdr/**/*.c;$(MSBuildProjectDirectory)/native/libchdr/**/*.h"
+                             Exclude="@(_RetromindPrefixDirectory->'native/rcheevos/**/%(Identity)/**');@(_RetromindPrefixDirectory->'native/libchdr/**/%(Identity)/**')" />
     </ItemGroup>
 
     <Target Name="BuildItchArchiveReader"

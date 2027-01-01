@@ -14,4 +14,13 @@
     <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(VSTestResultsDirectory)' == ''">
         <VSTestResultsDirectory>$(ArtifactsPath)/test-results/$(MSBuildProjectName)/$(ArtifactsPivots)</VSTestResultsDirectory>
     </PropertyGroup>
+
+    <!-- Only replace the standalone C# extension's Razor probe in our two non-web projects. -->
+    <Import Project="build/Retromind.NoRazorDiscovery.targets"
+            Condition="'$(DesignTimeBuild)' == 'true'
+                       and '$(UsingMicrosoftNETSdkRazor)' != 'true'
+                       and ('$(MSBuildProjectFullPath)' == '$(MSBuildThisFileDirectory)Retromind.csproj'
+                            or '$(MSBuildProjectFullPath)' == '$(MSBuildThisFileDirectory)tests/Retromind.Tests/Retromind.Tests.csproj')
+                       and Exists('$(CSharpDesignTimeTargetsPath)')
+                       and '$([System.IO.Path]::GetFileName($(CSharpDesignTimeTargetsPath)))' == 'Microsoft.CSharpExtension.DesignTime.targets'" />
 </Project>

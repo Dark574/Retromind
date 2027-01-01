@@ -1,6 +1,12 @@
 <Project>
+    <!-- Wine drive links can point outside the checkout. Skip these trees during glob expansion. -->
+    <ItemGroup>
+        <_RetromindPrefixDirectory Include="Prefixes;pfx;dosdevices;drive_c" />
+    </ItemGroup>
+
     <PropertyGroup>
         <ArtifactsPath Condition="'$(ArtifactsPath)' == ''">$(MSBuildThisFileDirectory).build-work/dotnet</ArtifactsPath>
         <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;**/Bin/**;**/Obj/**;**/TestResults/**;.build-work/**;.build-cache/**;.build-secrets/**;.retromind-dev/**</DefaultItemExcludes>
+        <DefaultItemExcludes>$(DefaultItemExcludes);@(_RetromindPrefixDirectory->'**/%(Identity)/**')</DefaultItemExcludes>
     </PropertyGroup>
 </Project>

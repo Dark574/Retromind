@@ -1,0 +1,6 @@
+<Project>
+    <!-- The C# extension's DetectRazorOrCshtmlFiles scans the entire tree, ignoring
+         DefaultItemExcludes and following Wine drive links. Neither project uses Razor.
+         Keep the override in a conditional import so other builds retain their targets. -->
+    <Target Name="DetectRazorOrCshtmlFiles" />
+</Project>
