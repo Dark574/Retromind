@@ -298,6 +298,14 @@ RUN set -eu; \
     rm -f /out/vlc/vlc/plugins/audio_filter/libspatialaudio_plugin.so; \
     rm -f /out/vlc/vlc/plugins/meta_engine/libtaglib_plugin.so; \
     \
+    # Avalonia displays LibVLC frames. Exclude standalone player interfaces before ldd.
+    vlc_plugins=/out/vlc/vlc/plugins; \
+    rm -f "$vlc_plugins/gui/libqt_plugin.so" "$vlc_plugins/gui/libskins2_plugin.so"; \
+    # .NET loads ICU dynamically. Without Qt, ldd no longer pulls in libicui18n.
+    for lib in libicudata.so.72 libicuuc.so.72 libicui18n.so.72; do \
+      cp -L "/usr/lib/x86_64-linux-gnu/$lib" /out/vlc/lib/; \
+    done; \
+    \
     copy_binary_deps() { \
       bin="$1"; \
       ldd "$bin" 2>/dev/null \
@@ -361,6 +369,21 @@ RUN set -eu; \
         [ -n "$lib" ] || continue; \
         copy_vlc_deps "$lib"; \
       done; \
+    done; \
+    \
+    for lib in /out/vlc/lib/libQt5*.so*; do \
+      [ ! -e "$lib" ] || { echo "Unexpected Qt dependency in LibVLC export: $lib" >&2; exit 1; }; \
+    done; \
+    # Rebuild Debian's plugin index for the exported tree and check preview support.
+    rm -f "$vlc_plugins/plugins.dat"; \
+    LD_LIBRARY_PATH=/out/vlc/lib:/out/vlc/vlc /out/vlc/vlc/vlc-cache-gen "$vlc_plugins"; \
+    test -s "$vlc_plugins/plugins.dat"; \
+    for plugin in video_output/libvmem_plugin.so audio_output/libalsa_plugin.so \
+                  video_chroma/libswscale_plugin.so codec/libavcodec_plugin.so codec/libopus_plugin.so \
+                  demux/libmp4_plugin.so demux/libmkv_plugin.so demux/libavformat_plugin.so; do \
+      if [ ! -s "$vlc_plugins/$plugin" ] || ! LC_ALL=C grep -aFq "$plugin" "$vlc_plugins/plugins.dat"; then \
+        echo "Missing LibVLC preview plugin or cache entry: $plugin" >&2; exit 1; \
+      fi; \
     done; \
     \
     bundle_tool() { \

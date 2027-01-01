@@ -14,6 +14,14 @@ This project ships a build script that creates a portable **AppImage** containin
 Note: When using the AppImage, you do not need a system-wide VLC installation because LibVLC is bundled.
 The [Wayland and X11 settings](../user/video-and-display.md#wayland-and-x11) still affect how video is embedded into the Avalonia window.
 
+The builder excludes VLC's standalone Qt and Skins2 interfaces before collecting shared libraries.
+It keeps Bookworm's ICU 72 libraries (`libicudata`, `libicuuc`, `libicui18n`) together because .NET
+loads ICU dynamically for globalization.
+The build rejects Qt5 libraries in the VLC export and rebuilds the plugin cache. It checks the files
+and cache entries for video callbacks (vmem), ALSA, swscale, avcodec, Opus and the MP4, Matroska/WebM
+and avformat demuxers. When changing this set, use the packaged AppImage to check video and audio in
+BigMode, both on direct startup and when switching to and from the desktop.
+
 ## Host build requirements
 - Docker with the Buildx plugin (for the locked BuildKit/Bookworm build pipeline)
 - `curl` (to download packaging tools when no verified cached copy exists)
