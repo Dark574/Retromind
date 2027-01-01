@@ -52,6 +52,7 @@ public class SoundEffectService
                 // The file path is added last
                 startInfo.ArgumentList.Add(filePath);
 
+                ChildProcessEnvironment.RemoveInheritedCredentials(startInfo);
                 // Keep AppImage runtime env for bundled tools.
                 // Only sanitize host fallback launches inside AppImage runtime.
                 if (bundledExecutable != null)

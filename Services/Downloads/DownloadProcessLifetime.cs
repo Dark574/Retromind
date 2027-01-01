@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Retromind.Helpers;
 
 namespace Retromind.Services.Downloads;
 
@@ -57,6 +58,7 @@ internal static partial class DownloadProcessLifetime
             UseShellExecute = false,
             RedirectStandardInput = true
         };
+        ChildProcessEnvironment.RemoveInheritedCredentials(info);
         foreach (var argument in args.Skip(2))
             info.ArgumentList.Add(argument);
 

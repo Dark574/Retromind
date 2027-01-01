@@ -397,6 +397,7 @@ internal sealed class LegendaryCliProcessRunner : ILegendaryCliProcessRunner
             CreateNoWindow = true
         };
 
+        ChildProcessEnvironment.RemoveInheritedCredentials(startInfo);
         // Legendary supports this override natively and will keep config, credentials,
         // manifests and temporary metadata inside this Retromind-owned directory.
         startInfo.Environment[ConfigPathEnvironmentVariable] = _configDirectory;

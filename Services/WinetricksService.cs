@@ -398,7 +398,10 @@ public sealed class WinetricksService
             foreach (var argument in arguments)
                 startInfo.ArgumentList.Add(argument);
             foreach (var pair in environmentOverrides)
+            {
+                if (ChildProcessEnvironment.IsCopiedCredential(pair.Key, pair.Value)) continue;
                 startInfo.EnvironmentVariables[pair.Key] = pair.Value;
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
             process = _startProcess(startInfo);

@@ -158,6 +158,7 @@ public class AudioService
                         Debug.WriteLine($"[AudioService] Playing via {startInfo.FileName}: {filePath}");
                     }
 
+                    ChildProcessEnvironment.RemoveInheritedCredentials(startInfo);
                     // Keep AppImage runtime env for bundled tools.
                     // Only sanitize host fallback launches inside AppImage runtime.
                     if (bundledExecutable != null)

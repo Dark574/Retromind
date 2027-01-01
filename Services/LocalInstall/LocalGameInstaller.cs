@@ -90,7 +90,10 @@ internal sealed class LocalGameInstaller(string libraryRoot)
             StoreDirectoryDeletionHelper.DirectoryIdentity target;
             if (request.Environment != null && (ownership != null || request.Platform == LocalInstallPlatform.Windows))
                 foreach (var (key, value) in request.Environment)
+                {
+                    if (ChildProcessEnvironment.IsCopiedCredential(key, value)) continue;
                     startInfo.Environment[key] = EnvironmentPathHelper.NormalizeDataRootPathIfNeeded(key, value);
+                }
             if (request.Platform == LocalInstallPlatform.Windows)
             {
                 var runner = request.Runner ?? throw new IOException(Get("MissingRunner", "Select an installed Windows runner."));

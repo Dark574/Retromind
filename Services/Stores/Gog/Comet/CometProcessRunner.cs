@@ -177,6 +177,7 @@ internal sealed class CometProcessRunner
             CreateNoWindow = true
         };
 
+        ChildProcessEnvironment.RemoveInheritedCredentials(startInfo);
         startInfo.ArgumentList.Add("--credentials-stdin");
         startInfo.ArgumentList.Add("--quit");
         startInfo.Environment["XDG_CONFIG_HOME"] = configHome;

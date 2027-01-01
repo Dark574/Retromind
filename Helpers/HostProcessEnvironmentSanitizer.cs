@@ -16,6 +16,8 @@ public static class HostProcessEnvironmentSanitizer
         if (psi == null)
             return;
 
+        ChildProcessEnvironment.RemoveInheritedCredentials(psi);
+
         // Avoid AppImage-shipped libs shadowing host libs for desktop helpers.
         psi.Environment.Remove("LD_LIBRARY_PATH");
         psi.Environment.Remove("VLC_PLUGIN_PATH");

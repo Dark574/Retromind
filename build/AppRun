@@ -1,7 +1,11 @@
 #!/bin/sh
 set -eu
 
-HERE="$(dirname "$(readlink -f "$0")")"
+# Only the path lookup runs without Retromind's credentials.
+HERE="$(
+    unset RETROMIND_GOG_CLIENT_SECRET RETROMIND_SCREENSCRAPER_DEVELOPER_PASSWORD
+    dirname "$(readlink -f "$0")"
+)"
 
 # Prefer bundled VLC libs only.
 # Do NOT prepend the whole "$HERE/usr/lib" globally; that can mix bundled runtime libraries

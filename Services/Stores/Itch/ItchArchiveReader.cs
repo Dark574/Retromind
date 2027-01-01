@@ -102,6 +102,7 @@ internal sealed class ItchArchiveReader : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
+        ChildProcessEnvironment.RemoveInheritedCredentials(start);
         start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
         start.ArgumentList.Add(format switch
         {

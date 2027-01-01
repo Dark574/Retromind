@@ -73,6 +73,7 @@ public sealed class LaunchEnvironmentService
 
     private static void PrepareExternalProcess(ProcessStartInfo startInfo)
     {
+        ChildProcessEnvironment.RemoveInheritedCredentials(startInfo);
         SanitizeAppImageRuntimeEnvironment(
             startInfo,
             Environment.GetEnvironmentVariable("APPIMAGE"),
@@ -151,6 +152,8 @@ public sealed class LaunchEnvironmentService
                 continue;
 
             var key = rawKey.Trim();
+            if (ChildProcessEnvironment.IsCopiedCredential(key, rawValue))
+                continue;
             var value = EnvironmentPathHelper.NormalizeDataRootPathIfNeeded(key, rawValue);
             startInfo.EnvironmentVariables[key] = value;
         }
