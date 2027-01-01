@@ -2032,7 +2032,7 @@ Importiert: {3} · Ohne sicheren Treffer: {4} · Übersprungen: {5} · Fehlgesch
     <value>Melde dich beim Store an und versuche es erneut.</value>
   </data>
   <data name="Downloads.Reason.GameUnavailable" xml:space="preserve">
-    <value>Der Bibliothekseintrag ist nicht mehr verfügbar.</value>
+    <value>Das Spiel fehlt oder lässt sich dem Auftrag nicht eindeutig zuordnen. Prüfe, ob die Medien-ID in der Bibliothek genau einmal vorkommt.</value>
   </data>
   <data name="Downloads.Reason.UnsafeDirectory" xml:space="preserve">
     <value>Das Spielverzeichnis konnte keiner sicheren, von Retromind verwalteten Installation zugeordnet werden.</value>

@@ -320,7 +320,7 @@ internal sealed partial class DesktopDownloadWorkflow(
     {
         if (job is not { Store: DownloadStore.Gog, Kind: DownloadKind.Update, StoreGameId: { } product,
             State: DownloadState.InstallationPending, PayloadReady: true }) return [];
-        var item = AllItems().FirstOrDefault(item => item.Id == job.ItemId);
+        var item = FindUniqueItem(job.ItemId);
         return item != null && workspace.FindParentNode(item) != null && GogMediaItemStateHelper.TryGetGameId(item) == product
             ? DesktopGogWorkflow.ReadInstalledDlcs(item).Select(dlc => dlc.ProductId.Trim()).Distinct(StringComparer.Ordinal).ToArray() : [];
     }
@@ -350,7 +350,7 @@ internal sealed partial class DesktopDownloadWorkflow(
             }
             if (job.Itch?.Archive?.Only == true && itch != null)
                 return await itch.ExecuteArchiveAsync(execution, ct);
-            var item = AllItems().FirstOrDefault(item => item.Id == job.ItemId);
+            var item = FindUniqueItem(job.ItemId);
             if (item == null || workspace.FindParentNode(item) == null)
                 return new DownloadOutcome(DownloadState.Failed, DownloadReason.GameUnavailable);
             if (job.Store == DownloadStore.Itch)
@@ -371,6 +371,20 @@ internal sealed partial class DesktopDownloadWorkflow(
                 ? await gog.RunQueuedDownloadAsync(gogDownloads, item, execution, ct)
                 : await epic.RunQueuedUpdateAsync(item, execution, ct);
         }).Unwrap();
+
+    private MediaItem? FindUniqueItem(string itemId)
+    {
+        MediaItem? match = null;
+        foreach (var item in AllItems())
+        {
+            if (!string.Equals(item.Id, itemId, StringComparison.Ordinal))
+                continue;
+            if (match != null)
+                return null;
+            match = item;
+        }
+        return match;
+    }
 
     private IEnumerable<MediaItem> AllItems()
     {

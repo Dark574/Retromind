@@ -2030,7 +2030,7 @@ Imported: {3} · No safe match: {4} · Skipped: {5} · Failed: {6}</value></data
     <value>Sign in to the store and retry.</value>
   </data>
   <data name="Downloads.Reason.GameUnavailable" xml:space="preserve">
-    <value>This library item is no longer available.</value>
+    <value>The game is missing or cannot be uniquely matched to this job. Check that the media ID appears exactly once in the library.</value>
   </data>
   <data name="Downloads.Reason.UnsafeDirectory" xml:space="preserve">
     <value>The game directory could not be matched to a safe Retromind-managed installation.</value>

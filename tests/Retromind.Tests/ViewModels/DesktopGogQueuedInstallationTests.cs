@@ -61,6 +61,52 @@ public sealed partial class DesktopGogQueuedInstallationTests
     }
 
     [Fact]
+    public async Task PreparedUpdate_AmbiguousTargetKeepsTheOriginalInstallerForManualRetry()
+    {
+        using var root = new TemporaryDirectory();
+        using var scope = new EnvironmentVariableScope(("APPIMAGE", root.GetPath("Retromind.AppImage")), ("APPDIR", null));
+        using var transport = new GogResponses(root.GetPath("starts"), "declined");
+        using var http = new HttpClient(transport);
+        var (settings, job, _) = await SeedAsync(root, http, "declined", repair: false, archive: false);
+        Assert.NotNull(job.GogPlan?.Base.Staging);
+        var installer = Path.Combine(GogInstallerArchive.GetKnownStagingDirectory(job)!, "setup.sh");
+        var original = await File.ReadAllBytesAsync(installer);
+        using var denied = new DeniedFamilyRequests();
+        using var offline = new HttpClient(denied);
+        await using (var desktop = await DesktopSession.StartAsync(root, settings, offline, accept: false))
+        {
+            var duplicate = new MediaNode("Second") { Items = [new MediaItem("Other") { Id = job.ItemId }] };
+            // The installed game still comes first, and only it matches the product.
+            await UiThreadHelper.InvokeAsync(() => desktop.Roots.Insert(0, duplicate));
+            var blocked = await desktop.RequestAsync(job, repair: false, viaDownloadManager: true);
+            Assert.Equal(DownloadState.Failed, blocked.State);
+            Assert.Equal(DownloadReason.GameUnavailable, blocked.Reason);
+            Assert.Empty(desktop.StatesAtDialog);
+            Assert.Null(blocked.PendingInstallation);
+            Assert.False(blocked.RepairRequested);
+            await UiThreadHelper.InvokeAsync(() => desktop.Roots.Remove(duplicate));
+        }
+
+        var saved = ReadStoredJob(root);
+        Assert.Equal(JsonSerializer.Serialize(job with
+        {
+            State = DownloadState.Failed, Reason = DownloadReason.GameUnavailable,
+            InstallRequested = true, OverrideWindow = true
+        }), JsonSerializer.Serialize(saved));
+        Assert.Equal(original, await File.ReadAllBytesAsync(installer));
+        await using var reopened = await DesktopSession.StartAsync(root, settings, offline, accept: false);
+        Assert.Equal(DownloadState.Failed, reopened.CurrentJob.State);
+        Assert.True(reopened.RetryJob(job.Id));
+        var declined = await WaitForFamilyAsync(reopened);
+        Assert.Equal(DownloadState.InstallationPending, declined.State);
+        Assert.Equal([DownloadState.Installing], reopened.StatesAtDialog);
+        Assert.Equal(job.Id, reopened.JobAtDialog!.Id);
+        Assert.Equal(job.GogPlan.Base.Staging, reopened.JobAtDialog.GogPlan!.Base.Staging);
+        Assert.Equal(0, denied.Count);
+        Assert.Equal(0, transport.Starts);
+    }
+
+    [Fact]
     public async Task PreparedUpdateInstallsFromHistoricalArchiveAfterRestart()
     {
         using var root = new TemporaryDirectory();
@@ -566,7 +612,7 @@ public sealed partial class DesktopGogQueuedInstallationTests
                 var current = CurrentJob;
                 if (current.State == DownloadState.Installing)
                     reserved = true;
-                else if (reserved || current is { State: DownloadState.Failed, Reason: DownloadReason.GogPreparationRequired } or
+                else if (reserved || current is { State: DownloadState.Failed, Reason: DownloadReason.GogPreparationRequired or DownloadReason.GameUnavailable } or
                          { State: DownloadState.InstallationPending, Reason: DownloadReason.GogPreparedScopeChanged })
                     settled.TrySetResult(current);
             }
