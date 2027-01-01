@@ -102,11 +102,16 @@ public sealed class BigModeNavigationSession
 
     public BigModeNavigationResult RequestExit() => new BigModeNavigationResult.ExitRequested();
 
-    /// <summary>Direct jump for a future Home shortcut. Only indexed, visible nodes can be opened.</summary>
-    public bool TryOpenNode(BigModeNavigationKey key)
+    /// <summary>Direct jump to a visible node in the current library index.</summary>
+    public bool TryOpenNode(BigModeNavigationKey key) => TryOpenNode(key, null);
+
+    // A delayed shortcut must still refer to the original object under the original ID.
+    internal bool TryOpenNode(BigModeNavigationKey key, MediaNode? expectedNode)
     {
         if (key.Kind != BigModeNavigationEntryKind.Node ||
             !_snapshot.TryGetNode(key.Id, out var info) || !info.Visible) return false;
+        if (expectedNode != null && (expectedNode.Id != key.Id || !ReferenceEquals(info.Node, expectedNode)))
+            return false;
         if (Current.OpenedNodeKey == key) return true;
         MoveToPath(BigModeLibrarySnapshot.PathTo(info));
         NotifyChanged();

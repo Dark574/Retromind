@@ -15,7 +15,7 @@ public partial class BigModeViewModel
     {
         var generation = Volatile.Read(ref _navigationInputGeneration);
         if (pressed && _disposed == 0 && !_isLaunching && !_isCloseRequestInProgress)
-            InvalidateSearchResultActivation();
+            InvalidatePendingActivation();
         DispatchGamepadAction(() =>
         {
             if (IsSearchOpen)
@@ -58,7 +58,7 @@ public partial class BigModeViewModel
         if (_disposed != 0 || _isCloseRequestInProgress || _isLaunching || IsSystemMenuOpen || IsAlphabetNavigationOpen || direction == 0)
             return;
 
-        InvalidateSearchResultActivation();
+        InvalidatePendingActivation();
         ResetAttractIdleTimer();
 
         var moved = IsAchievementsOverlayOpen

@@ -67,6 +67,8 @@ public sealed class BigModeNavigationRefreshTests
         roots[0] = replacement;
         session.Refresh();
         Assert.Same(replacement, session.Current.OpenedNode);
+        Assert.False(session.TryOpenNode(Key(node), node));
+        Assert.True(session.TryOpenNode(Key(node), replacement));
         Assert.Equal(Key(item), session.Current.Selection.Key);
         var activation = Assert.IsType<BigModeNavigationResult.MediaActivationRequested>(session.ActivateSelected());
         Assert.Same(replacementItem, activation.Entry.Item);

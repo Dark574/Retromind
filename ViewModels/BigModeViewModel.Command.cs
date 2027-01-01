@@ -23,13 +23,21 @@ public partial class BigModeViewModel
     private long _gamepadRepeatStartedTimestamp;
     internal TimeProvider NavigationTimeProvider { get; set; } = TimeProvider.System;
     private long _navigationInputGeneration;
+    private long _activationGeneration;
     private bool _keyboardScrollActive;
+
+    // A new press can supersede an activation without changing the input context.
+    private long InvalidatePendingActivation() => Interlocked.Increment(ref _activationGeneration);
+
+    private bool IsCurrentActivation(long? generation, BigModeInputContext context) =>
+        _disposed == 0 && !_isCloseRequestInProgress && !_isLaunching && InputContext == context &&
+        generation == Volatile.Read(ref _activationGeneration);
 
     private void OnGamepadDirectionStateChanged(GamepadService.GamepadDirection direction, bool isPressed)
     {
         var generation = Volatile.Read(ref _navigationInputGeneration);
         if (isPressed && _disposed == 0 && !_isLaunching && !_isCloseRequestInProgress)
-            InvalidateSearchResultActivation();
+            InvalidatePendingActivation();
         DispatchGamepadAction(() =>
         {
             if (_disposed != 0 || _isCloseRequestInProgress || generation != _navigationInputGeneration)
@@ -186,7 +194,7 @@ public partial class BigModeViewModel
         // Input may arrive while a Home continuation has higher dispatcher priority.
         // Invalidate at receipt; the UI generation below still rejects stale actions.
         if (_disposed == 0 && !_isLaunching && !_isCloseRequestInProgress)
-            InvalidateSearchResultActivation();
+            InvalidatePendingActivation();
         DispatchGamepadAction(() =>
         {
             if (_disposed == 0 && !_isLaunching && !_isCloseRequestInProgress && generation == _navigationInputGeneration) action();
@@ -382,9 +390,9 @@ public partial class BigModeViewModel
 
     // Context changes consume the current hold. A queued old press/release must
     // not restart it in Home, an overlay, a returned game or a closing instance.
-    private void EndNavigationScroll(bool resumePreview)
+    private long EndNavigationScroll(bool resumePreview)
     {
-        InvalidateSearchResultActivation();
+        var activation = InvalidatePendingActivation();
         Interlocked.Increment(ref _navigationInputGeneration);
         _gamepadService?.DiscardPendingUiInput();
         _blockedKeyboardKeys.UnionWith(_pressedKeyboardKeys);
@@ -396,6 +404,7 @@ public partial class BigModeViewModel
             ResumePreviewAfterScroll();
         else
             _preview.InterruptScroll();
+        return activation;
     }
 
     public void NotifyNavigationInputLost() => EndNavigationScroll(resumePreview: true);
@@ -453,7 +462,7 @@ public partial class BigModeViewModel
         if (InputContext != BigModeInputContext.Library) return;
         if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress) return;
 
-        InvalidateSearchResultActivation();
+        InvalidatePendingActivation();
         ResetAttractIdleTimer();
         
         FlushNavigationChanges();
@@ -499,9 +508,7 @@ public partial class BigModeViewModel
 
             if (homeEntry.Node != null)
             {
-                var node = homeEntry.Node;
-                await ToggleHomeAsync();
-                await OpenHomeLibraryNodeAsync(node);
+                await OpenHomeLibraryNodeAsync(homeEntry.Node);
                 return;
             }
 
@@ -552,7 +559,7 @@ public partial class BigModeViewModel
         if (_disposed != 0 || _isLaunching || _isCloseRequestInProgress)
             return;
 
-        InvalidateSearchResultActivation();
+        InvalidatePendingActivation();
         ResetAttractIdleTimer();
 
         if (HandleSystemMenuBack()) return;

@@ -1395,17 +1395,17 @@ Closing releases results and keyboard keys; normal BigMode retains no additional
 `BigModeViewModel.Search` coordinates this context with the existing navigation session and regular
 `PlayCurrent` path. Confirm shows a result using `TryReveal`; Details starts it. Both revalidate current
 object identity, actual owner, visibility and protection, including after leaving Home asynchronously.
-A separate result-activation generation rejects a request overtaken by newer navigation, selection,
-context changes or input loss, even when the final context is Library again. Home row selection bindings
-also invalidate pending actions, so pointer selection is covered before the library cursor is restored. Controller presses invalidate
-at receipt, before dispatch, so a higher-priority Home continuation cannot overtake already received input;
-old queued callbacks still obey the existing navigation-generation guard. Capture follows the synchronous
-start of the activation's own Home transition. While Home is still active, a newer intent also invalidates
-that exact owned Home-transition generation, preventing an obsolete exit from restoring the library.
-Compare-exchange ownership ensures neither cleanup nor cancellation can affect a subsequent transition.
-Home restores its saved cursor while still active and does not invalidate its own transition; later library
-cursor changes do. Releasing confirmation is not a new
-intent. Final visibility/identity checks and the regular launch path remain authoritative.
+Search results and direct Home node shortcuts share an activation generation. Each Home exit captures
+its generation when it consumes the old input context. New navigation, selection, context changes or
+input loss invalidate the request even if the final context is Library again. Home row bindings cover
+pointer selection. Controller presses invalidate at receipt, before a higher-priority render continuation
+can overtake dispatch. Queued actions still obey the existing navigation-input generation. Releasing
+confirmation leaves the activation valid.
+An activation checks its local generation before leaving Home and after restoring the saved cursor.
+The restore notification itself occurs while Home is active. Later library cursor changes invalidate
+the activation. A superseded continuation abandons only its own exit. Before a direct jump the VM
+checks the library context and session again after flushing edits. The navigation index must still
+contain the same visible node instance under its original ID.
 Search rows contain frozen display text, type geometry and an opaque item identity; they never trigger
 artwork or video requests and changing the search selection never moves the library cursor. Scope defaults
 to the entire library; optional category scope includes descendants of the category captured at opening.

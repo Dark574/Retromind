@@ -42,7 +42,7 @@ public partial class BigModeViewModel
             InputContext is BigModeInputContext.Library or BigModeInputContext.Home)
             return true;
 
-        InvalidateSearchResultActivation();
+        InvalidatePendingActivation();
         if (InputContext == BigModeInputContext.Search) return HandleSearchAction(action, isRepeat);
 
         if (InputContext == BigModeInputContext.Alphabet)

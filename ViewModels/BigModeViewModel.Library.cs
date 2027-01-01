@@ -141,8 +141,8 @@ public partial class BigModeViewModel
             _gridPreferredColumn = null;
 
         // Home restores its own cursor while still active. Subsequent library
-        // cursor changes (including pointer selection) supersede pending search actions.
-        if (!IsHomeActive) InvalidateSearchResultActivation();
+        // cursor changes (including pointer selection) supersede pending activations.
+        if (!IsHomeActive) InvalidatePendingActivation();
         if (!_applyingAttractSelection) ResetAttractIdleTimer();
         SynchronizeNavigation();
     }

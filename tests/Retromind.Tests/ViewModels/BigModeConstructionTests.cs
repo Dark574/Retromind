@@ -297,12 +297,12 @@ public sealed class BigModeConstructionTests(ITestOutputHelper log)
     private static ObservableCollection<MediaNode> Roots() =>
         [new MediaNode("root") { Items = [new MediaItem("x"), new MediaItem("y")] }];
 
-    private static BigModeViewModel Create(GamepadService pad, AppSettings settings, ObservableCollection<MediaNode> roots,
-        Output? output = null, Action<BigModeViewModel>? own = null) =>
+    internal static BigModeViewModel Create(GamepadService pad, AppSettings settings, ObservableCollection<MediaNode> roots,
+        Output? output = null, Action<BigModeViewModel>? own = null, bool startOnHome = false) =>
         new(output ?? new Output(), roots, settings, new Theme(new Border(), new ThemeSounds(), AppContext.BaseDirectory,
-            primaryVideoEnabled: false, secondaryVideoEnabled: false), new SoundEffectService(), pad,
+            primaryVideoEnabled: false, secondaryVideoEnabled: false, supportsHome: startOnHome), new SoundEffectService(), pad,
             Stub<IRetroAchievementsProgressService>(), Stub<IRetroAchievementsBadgeService>(),
-            Stub<ISteamAchievementsProgressService>(), new RecordingErrorService(), false, false, null, null, own);
+            Stub<ISteamAchievementsProgressService>(), new RecordingErrorService(), false, startOnHome, null, null, own);
 
     private static T Stub<T>() where T : class => DispatchProxy.Create<T, UnexpectedCall>();
 
@@ -312,7 +312,7 @@ public sealed class BigModeConstructionTests(ITestOutputHelper log)
             throw new InvalidOperationException(method?.Name);
     }
 
-    private sealed class Output : IBigModePreviewOutput
+    internal sealed class Output : IBigModePreviewOutput
     {
         internal int FailAt = -1;
         internal bool ThrowOnRelease;

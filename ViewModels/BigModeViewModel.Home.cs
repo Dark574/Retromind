@@ -118,25 +118,38 @@ public partial class BigModeViewModel
     }
 
     [RelayCommand]
-    private async Task ToggleHomeAsync()
+    private Task ToggleHomeAsync() => TransitionHomeAsync(forActivation: false);
+
+    // Keep ownership local. A superseded shortcut or search result can abandon
+    // its exit without touching a later transition. Null means no exit to use.
+    private async Task<long?> TransitionHomeAsync(bool forActivation)
     {
-        if (IsSearchOpen) return;
-        if (_disposed != 0 || _isCloseRequestInProgress || !SupportsHome || _isLaunching)
-            return;
+        if (IsSearchOpen || _disposed != 0 || _isCloseRequestInProgress || !SupportsHome || _isLaunching)
+            return null;
 
         ResetAttractIdleTimer();
         CloseAlphabetNavigation(resumePreview: false);
         CloseAchievementsOverlay();
-        EndNavigationScroll(resumePreview: false);
-
         var generation = Interlocked.Increment(ref _homeTransitionGeneration);
+        var activation = EndNavigationScroll(resumePreview: false);
         await PrepareForHomeTransitionAsync();
 
         if (generation != Volatile.Read(ref _homeTransitionGeneration))
-            return;
+            return null;
+
+        if (forActivation && !IsCurrentActivation(activation, BigModeInputContext.Home))
+        {
+            // Preparation stopped playback even if the new input left the card unchanged.
+            if (InputContext == BigModeInputContext.Home && !_isCloseRequestInProgress)
+                TriggerPreviewPlaybackWithDebounce();
+            return null;
+        }
 
         if (IsHomeActive)
-            RestoreLibraryViewState();
+        {
+            if (!RestoreLibraryViewState(forActivation ? activation : null))
+                return null;
+        }
         else
         {
             CaptureLibraryViewState();
@@ -148,10 +161,11 @@ public partial class BigModeViewModel
 
         await UiThreadHelper.YieldToDispatcherAsync(DispatcherPriority.Render);
         if (generation != Volatile.Read(ref _homeTransitionGeneration))
-            return;
+            return null;
 
         TriggerPreviewPlaybackWithDebounce();
         EnsureSecondaryBackgroundPlayingIfReady();
+        return activation;
     }
 
     private async Task PrepareForHomeTransitionAsync()
@@ -171,12 +185,17 @@ public partial class BigModeViewModel
         _libraryViewStateBeforeHome = _navigation.CaptureState();
     }
 
-    private void RestoreLibraryViewState()
+    private bool RestoreLibraryViewState(long? activation)
     {
         if (_libraryViewStateBeforeHome is { } state) _navigation.RestoreState(state);
+        // RestoreState raises Changed synchronously. A binding can select another
+        // Home card during that notification, before the library becomes active.
+        if (activation != null && !IsCurrentActivation(activation, BigModeInputContext.Home))
+            return false;
         _libraryViewStateBeforeHome = null;
         IsHomeActive = false;
         SynchronizeNavigation();
+        return true;
     }
 
     private void OnHomeSectionSelectionChanged(
@@ -186,7 +205,7 @@ public partial class BigModeViewModel
         if (_updatingHomeSelection || entry == null)
             return;
 
-        if (IsHomeActive) InvalidateSearchResultActivation();
+        if (IsHomeActive) InvalidatePendingActivation();
         _updatingHomeSelection = true;
         try
         {
@@ -389,10 +408,18 @@ public partial class BigModeViewModel
     private MediaNode? GetActiveItemSourceNode() =>
         IsHomeActive ? SelectedHomeEntry?.SourceNode : ThemeContextNode ?? CurrentNode;
 
-    private Task OpenHomeLibraryNodeAsync(MediaNode node)
+    private async Task OpenHomeLibraryNodeAsync(MediaNode node)
     {
+        var session = _navigation;
+        var key = new BigModeNavigationKey(BigModeNavigationEntryKind.Node, node.Id);
+        var activation = await TransitionHomeAsync(forActivation: true);
+        if (!CanOpen()) return;
+
+        // Refresh can synchronously publish a different cursor or input context.
         FlushNavigationChanges();
-        _navigation.TryOpenNode(new(BigModeNavigationEntryKind.Node, node.Id));
-        return Task.CompletedTask;
+        if (CanOpen()) session.TryOpenNode(key, node);
+
+        bool CanOpen() => ReferenceEquals(session, _navigation) &&
+            IsCurrentActivation(activation, BigModeInputContext.Library);
     }
 }
