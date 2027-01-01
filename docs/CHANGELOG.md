@@ -9,7 +9,17 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ---
 
-## [0.2.6-alpha] - unreleased
+## [0.2.7-alpha] - unreleased
+
+### Added
+
+### Changed
+
+### Fixed
+
+---
+
+## [0.2.6-alpha] - 2026-12-30
 
 ### Added
 
@@ -915,7 +925,8 @@ also a lot of small fixes and changes
 
 ---
 
-[Unreleased]: https://github.com/Dark574/Retromind/compare/v0.2.5-alpha...HEAD
+[Unreleased]: https://github.com/Dark574/Retromind/compare/v0.2.6-alpha...HEAD
+[0.2.5-alpha]: https://github.com/Dark574/Retromind/releases/tag/v0.2.6-alpha
 [0.2.5-alpha]: https://github.com/Dark574/Retromind/releases/tag/v0.2.5-alpha
 [0.2.4-alpha]: https://github.com/Dark574/Retromind/releases/tag/v0.2.4-alpha
 [0.2.3-alpha]: https://github.com/Dark574/Retromind/releases/tag/v0.2.3-alpha

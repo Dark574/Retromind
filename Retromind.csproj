@@ -11,10 +11,10 @@
         <DefaultItemExcludes>$(DefaultItemExcludes);benchmarks/**;.release-audit/**;tests/**;.build-work/**;.build-cache/**;dist/**;docs/*-analysis-*.md;docs/*-performance-phase*.md;docs/release-audit-summary-0.2.5.md;docs/performance-baseline-0.2.5.md;docs/COMPONENTS.md;AGENTS.md</DefaultItemExcludes>
 
         <!-- App / NuGet / Assembly version -->
-        <Version>0.2.6</Version>
-        <AssemblyVersion>0.2.0.6</AssemblyVersion>
-        <FileVersion>0.2.0.6</FileVersion>
-        <InformationalVersion>0.2.6-alpha</InformationalVersion>
+        <Version>0.2.7</Version>
+        <AssemblyVersion>0.2.0.7</AssemblyVersion>
+        <FileVersion>0.2.0.7</FileVersion>
+        <InformationalVersion>0.2.7-alpha</InformationalVersion>
 
         <ArtifactsPivots>$(Configuration.ToLowerInvariant())_$(TargetFramework)</ArtifactsPivots>
         <ArtifactsPivots Condition="'$(RuntimeIdentifier)' != ''">$(ArtifactsPivots)_$(RuntimeIdentifier)</ArtifactsPivots>
