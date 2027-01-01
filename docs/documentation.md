@@ -53,7 +53,7 @@
 - [Start the AppImage without FUSE](user/getting-started.md#if-the-appimage-cannot-mount)
 - [Choose X11 or experimental native Wayland](user/video-and-display.md#wayland-and-x11)
 - [Inspect game launch diagnostics](architecture.md#launch-pipeline)
-- [Use the browser fallback for GOG sign-in](integrations/gog.md#requirements)
+- [Sign in to GOG using your browser](integrations/gog.md#sign-in)
 - [Diagnose themes and missing video previews](themes.md#9-troubleshooting)
 - [Report an issue](https://github.com/Dark574/Retromind/issues) or [start a discussion](https://github.com/Dark574/Retromind/discussions)
 
@@ -62,7 +62,7 @@
 - [Build from source and run tests](development/build-and-test.md)
 - [Build the AppImage](development/appimage.md) and [check a release](release-checklist.md)
 - [Application architecture](architecture.md) and [Download Manager internals](download-manager.md#runtime-and-storage)
-- [GOG provider design](gog-provider.md), [WPE runtime compatibility](gog-wpe-runtime.md) and [Comet handoff](comet-fork.md)
+- [GOG provider design](gog-provider.md) and [Comet handoff](comet-fork.md)
 - [itch.io account, catalog and package architecture](architecture.md#itchio-account-and-catalog) and
   [deferred external filehost investigation](research/itch-external-filehosts/Entscheidungsbericht.txt)
   ([size data](research/itch-external-filehosts/AppImage-Groessen.tsv), [transfer data](research/itch-external-filehosts/Transfermessungen.tsv)).

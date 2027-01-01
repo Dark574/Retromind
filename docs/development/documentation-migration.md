@@ -27,11 +27,11 @@ the published release.
 | Steam Achievements (Experimental) | [Steam achievements](../integrations/achievements.md#steam-achievements-experimental) | Account requirements, privacy, keyring fallback, hidden achievements, cache periods and refresh and process-watch behavior. |
 | GOG Achievements (Experimental) | [GOG achievements](../integrations/achievements.md#gog-achievements-experimental) | Comet eligibility, linking, launch behavior, privacy, offline cache, refresh and log path. |
 | RetroAchievements (Experimental) | [RetroAchievements](../integrations/achievements.md#retroachievements-experimental) | Account setup, inherited system assignment, three identification workflows, hashes and CHD, BigMode controls, offline cache, limitations and credits. |
-| Wayland / X11 note (VLC video embedding) | [Wayland and X11](../user/video-and-display.md#wayland-and-x11) | Opt-in commands for AppImage and source, X11 fallback, `x11` and `auto` switches, video limitations and GOG WPE independence. |
+| Wayland / X11 note (VLC video embedding) | [Wayland and X11](../user/video-and-display.md#wayland-and-x11) | Opt-in commands for AppImage and source, X11 fallback, `x11` and `auto` switches, and video limitations. |
 | SortTitle | [SortTitle](../user/search-and-sorting.md#sorttitle) | Field priority, fallback and series ordering example. |
 | Search (Power Query) | [Power Query](../user/search-and-sorting.md#power-query) | Full grammar, operators, supported fields and aliases, play evidence, custom fields and all query examples. |
 | Epic Games (Experimental) | [Epic Games](../integrations/epic-games.md) | Legendary, account and browser flow, UMU, import/linking, install paths, prefixes, repair and DLCs, and authentication storage. |
-| GOG (Experimental) | [GOG](../integrations/gog.md) | WPE/Secret Service requirements, browser fallback flag and manual callback, import, install and uninstall safety, portable paths, update triggers, in-place update and DLC rules, clean reinstall warning and fingerprint baseline. |
+| GOG (Experimental) | [GOG](../integrations/gog.md) | Secret Service requirements, system browser and manual callback, import, install and uninstall safety, portable paths, update triggers, in-place update and DLC rules, clean reinstall warning and fingerprint baseline. |
 | Architecture | [Architecture](../architecture.md) and [GOG provider design](../gog-provider.md) | Existing technical references. |
 | Contributing | [README](https://github.com/Dark574/Retromind#contributing) | Contribution guidelines and code of conduct. |
 | Contact | [README](https://github.com/Dark574/Retromind#contact) | Issue tracker, discussions, private email and security reporting. |
@@ -73,7 +73,7 @@ research evidence retain their content.
 
 - `README.md`, `CONTRIBUTING.md`
 - `docs/index.md`, `docs/architecture.md`, `docs/download-manager.md`, `docs/themes.md`
-- `docs/gog-provider.md`, `docs/gog-wpe-runtime.md`, `docs/comet-fork.md`
+- `docs/gog-provider.md`, `docs/comet-fork.md`
 - `docs/CHANGELOG.md`, `docs/release-checklist.md`, `docs/RELEASE_TEMPLATE.md`
 
 ## Local verification

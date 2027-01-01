@@ -452,6 +452,136 @@ public sealed class GogAuthServiceStateTests
         Assert.Equal("new-access", gameplay.AccessToken);
     }
 
+    [Fact]
+    public async Task BrowserSignInBindsTheVerifierToTheChallengeAndUsesTheSameRedirect()
+    {
+        using var settings = new EnvironmentVariableScope(
+            ("RETROMIND_GOG_CLIENT_SECRET", "test-marker"),
+            ("RETROMIND_GOG_REDIRECT_URI", null));
+        string? challengeValue = null;
+        string? redirect = null;
+        var exchanges = 0;
+        using var http = new HttpClient(new Handler(async (request, ct) =>
+        {
+            if (request.Method != HttpMethod.Post)
+                return ProfileResponse("test");
+            exchanges++;
+            var form = HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(ct));
+            var verifier = form["code_verifier"];
+            Assert.False(string.IsNullOrEmpty(verifier));
+            var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(verifier));
+            Assert.Equal(challengeValue, Convert.ToBase64String(digest).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
+            Assert.Equal(redirect, form["redirect_uri"]);
+            return TokenResponse();
+        }));
+        var service = CreateService(new InMemorySecretStore(), http);
+
+        await service.SignInInteractiveAsync((challenge, _) =>
+        {
+            var query = HttpUtility.ParseQueryString(challenge.AuthorizationUri.Query);
+            Assert.Null(query["client_secret"]);
+            Assert.Null(query["code_verifier"]);
+            Assert.Equal("S256", query["code_challenge_method"]);
+            challengeValue = query["code_challenge"];
+            redirect = query["redirect_uri"];
+            Assert.Equal("https://embed.gog.com/on_login_success?origin=client", redirect);
+            var answer = new Uri($"{redirect}&code=sample&state={query["state"]}");
+            return Task.FromResult<StoreSignInResponse?>(StoreSignInResponse.FromCallbackUri(answer));
+        });
+
+        Assert.Equal(1, exchanges);
+        Assert.True((await service.GetAuthStateAsync()).IsAuthenticated);
+    }
+
+    [Theory]
+    [InlineData("missing-state")]
+    [InlineData("wrong-state")]
+    [InlineData("wrong-host")]
+    [InlineData("wrong-origin")]
+    [InlineData("missing-code")]
+    [InlineData("duplicate-code")]
+    [InlineData("duplicate-state")]
+    [InlineData("duplicate-origin")]
+    [InlineData("duplicate-fragment")]
+    [InlineData("error")]
+    public async Task InvalidResponseNeverReachesTokenEndpoint(string scenario)
+    {
+        using var redirect = UseDefaultRedirect();
+        var requests = 0;
+        using var http = new HttpClient(new Handler((_, _) =>
+        {
+            requests++;
+            return Task.FromResult(TokenResponse());
+        }));
+        var service = CreateService(new InMemorySecretStore(), http);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SignInInteractiveAsync((challenge, _) =>
+        {
+            var state = HttpUtility.ParseQueryString(challenge.AuthorizationUri.Query)["state"];
+            var reply = $"https://embed.gog.com/on_login_success?origin=client&code=sample&state={state}";
+            var invalid = scenario switch
+            {
+                "missing-state" => reply.Split("&state=")[0],
+                "wrong-state" => reply + "x",
+                "wrong-host" => reply.Replace("embed.gog.com", "example.invalid"),
+                "wrong-origin" => reply.Replace("origin=client", "origin=other"),
+                "missing-code" => reply.Replace("&code=sample", ""),
+                "duplicate-code" => reply + "&%63ode=sample",
+                "duplicate-state" => reply + "&state=" + state,
+                "duplicate-origin" => reply + "&origin=client",
+                "duplicate-fragment" => reply + "#code=sample",
+                "error" => reply + "&error=denied",
+                _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            };
+            return Task.FromResult<StoreSignInResponse?>(StoreSignInResponse.FromCallbackUri(new Uri(invalid)));
+        }));
+
+        Assert.Equal(0, requests);
+        Assert.False((await service.GetAuthStateAsync()).IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task OverlappingSignInDoesNotOpenAnotherBrowserAndCancelledResponseCannotBeReused()
+    {
+        using var redirect = UseDefaultRedirect();
+        var exchanges = 0;
+        using var http = new HttpClient(new Handler((request, _) =>
+        {
+            if (request.Method != HttpMethod.Post)
+                return Task.FromResult(ProfileResponse("test"));
+            exchanges++;
+            return Task.FromResult(TokenResponse());
+        }));
+        var service = CreateService(new InMemorySecretStore(), http);
+        var pending = new TaskCompletionSource<StoreSignInResponse?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        StoreSignInResponse? oldReply = null;
+        var attempts = 0;
+        var first = service.SignInInteractiveAsync((challenge, _) =>
+        {
+            attempts++;
+            var state = HttpUtility.ParseQueryString(challenge.AuthorizationUri.Query)["state"];
+            oldReply = StoreSignInResponse.FromCallbackUri(
+                new Uri($"https://embed.gog.com/on_login_success?origin=client&code=sample&state={state}"));
+            return pending.Task;
+        });
+        Assert.NotNull(oldReply);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SignInInteractiveAsync((_, _) =>
+        {
+            attempts++;
+            return Task.FromResult<StoreSignInResponse?>(oldReply);
+        }));
+        Assert.Equal(1, attempts);
+        pending.SetResult(null);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.SignInInteractiveAsync((_, _) => Task.FromResult<StoreSignInResponse?>(oldReply)));
+        Assert.Equal(0, exchanges);
+        await SignInAsync(service);
+        Assert.Equal(1, exchanges);
+        Assert.True((await service.GetAuthStateAsync()).IsAuthenticated);
+    }
+
     private static GogAuthService CreateService(ISecretStore store, HttpClient http, RecordingErrorService? errors = null)
         => new(store, new GogOAuthClient(http), new GogPkceService(), errors ?? new RecordingErrorService());
 

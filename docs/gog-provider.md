@@ -31,20 +31,19 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
 - Functional OAuth core:
   - callback handling:
     - loopback listener for loopback redirect URIs
-    - embedded OAuth dialog for non-loopback redirect URIs via WPE WebKit `NativeWebView` (automatic callback capture)
-    - system browser and manual callback input if WPE is missing, initialization or loading fails, or the web process terminates
+    - system browser and manual callback input for the default HTTPS redirect
   - `state` validation and PKCE challenge generation
   - token exchange + refresh against `https://auth.gog.com/token`
   - access tokens with 30 seconds or less remaining are refreshed before API use
   - refresh-token persistence via `ISecretStore`
   - account probe via `https://embed.gog.com/userData.json`
   - loopback login timeout handling (prevents hanging command state when callback never arrives)
-  - in-app OAuth hardening for non-loopback auth:
+  - OAuth checks for the HTTPS callback:
     - authorize URL host/path validation (`https://auth.gog.com/auth`)
     - redirect URI validation (absolute URI + allowlist policy for non-loopback)
     - callback URI must match expected redirect scheme/host/port/path (+ required static query params)
-    - isolated per-login WPE data/cache directories that are deleted after the dialog closes
-    - the first callback, cancellation or failure ends the attempt. Later web events cannot start a second sign-in.
+    - reject repeated response parameters and stale state before exchanging the code
+    - allow only one interactive sign-in at a time, without queuing a browser launch on cancellation
 - Read-only library fetch:
   - owned products from `https://embed.gog.com/account/getFilteredProducts` (paged)
 - Initial UI wiring:
@@ -58,13 +57,6 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
     reloaded after a successful action
 - Localization:
   - all newly introduced GOG UI texts/messages are backed by `Resources/Strings.resx` and `Resources/Strings.de.resx`
-- UI dependency:
-  - `Avalonia.Controls.WebView` is used for embedded OAuth authentication dialogs
-  - Linux runtime prerequisite for embedded OAuth: WPE WebKit with offscreen-renderer support
-  - the WPE renderer works independently of Retromind's Avalonia X11/Wayland backend
-  - [WebView 12.1.2](https://github.com/AvaloniaUI/Avalonia.Controls.WebView/releases/tag/12.1.2) supports modern and legacy host WPE APIs. The dialog uses shared memory (`Shm`) for rendering.
-  - the historical [WPE runtime compatibility analysis](gog-wpe-runtime.md) describes the 12.1.1 API mismatch and Bookworm constraints
-  - WebKitGTK is not used by the GOG authentication flow
 - Performance/UX:
   - owned-games fetch is cached in-memory for a short TTL to avoid repeated full pagination on consecutive imports
   - long-running GOG import/picker preparation shows wait cursor feedback
@@ -216,15 +208,11 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
 
 ### GOG UI / binding
 
-- `ViewModels/MainWindowViewModel.Import.cs`
-  - `ImportGogAsync` (picker flow for every target node)
-  - embedded in-app OAuth callback capture with WPE availability check and system-browser fallback
-- `Views/GogAuthenticationView.axaml`
-- `Views/GogAuthenticationView.axaml.cs`
-  - WPE `NativeWebView` login window with automatic callback capture and integrated cancellation
+- `Services/Stores/Gog/Auth/GogOAuthCallback.cs`
+  - callback endpoint checks shared by the dialog and auth service, and unambiguous response parsing
 - `Views/GogBrowserCallbackView.axaml`
 - `Views/GogBrowserCallbackView.axaml.cs`
-  - fixed-size system-browser fallback dialog with callback validation, browser reopen, and integrated cancellation
+  - system-browser dialog with callback validation, browser reopen, and integrated cancellation
 - `ViewModels/MainWindowViewModel.Command.cs`
   - localized menu label and command for `GOG-Spiele importieren`
 - `Views/MainWindow.axaml`
@@ -235,7 +223,7 @@ Implemented (OAuth V1 core + library/node linking + install workflow with resume
 - `Views/GogPickerDialogView.axaml.cs`
 - `Views/GogInstallDialogView.axaml`
 - `Views/GogInstallDialogView.axaml.cs`
-- `ViewModels/DesktopGogWorkflow.Import.cs` (desktop sign-in, picker, and import preparation)
+- `ViewModels/DesktopGogWorkflow.Import.cs` (shared browser sign-in resolver for import and installation, picker and import preparation)
 - `ViewModels/DesktopGogWorkflow.Install.cs`
 - `ViewModels/DesktopGogWorkflow.Updates.cs`
 - `ViewModels/DesktopGogWorkflow.Operations.cs` (desktop install, update, reinstall, and uninstall actions)
@@ -258,8 +246,8 @@ Required behavior for native GOG auth:
 
 - Use OAuth authorization flow only.
 - Do not implement username/password input fields for GOG credentials in Retromind forms.
-- For non-loopback redirect URIs, use embedded OAuth through a WPE `NativeWebView` with isolated per-login data/cache directories that are deleted when the dialog closes.
-- Fall back to the system browser with manual callback capture on embedded sign-in failure. Closing or cancelling the dialog ends sign-in without opening a browser.
+- Open the default browser once per interactive attempt. For the standard HTTPS redirect, accept the complete final URL in Retromind. Only an explicit retry may reopen the browser.
+- Never pass a client secret, code verifier, returned authorization code or tokens to the browser launcher. Keep callback URLs out of diagnostics.
 - Validate authorize endpoint before opening auth UI (`https://auth.gog.com/auth`).
 - Validate `state` on callback.
 - Use PKCE where supported.
@@ -275,8 +263,10 @@ Required behavior for native GOG auth:
 - OAuth runtime config is environment-variable overrideable:
   - `RETROMIND_GOG_CLIENT_ID`
   - `RETROMIND_GOG_CLIENT_SECRET`
-  - `RETROMIND_GOG_REDIRECT_URI` (accepted values are loopback HTTP, or `https://embed.gog.com/on_login_success...`; loopback uses local listener, non-loopback uses embedded OAuth callback capture)
-  - `RETROMIND_GOG_FORCE_BROWSER_LOGIN=1` (forces the system-browser callback flow for testing or WPE troubleshooting)
+  - `RETROMIND_GOG_REDIRECT_URI` accepts the standard `https://embed.gog.com/on_login_success?origin=client` endpoint or HTTP loopback.
+    HTTPS uses manual callback input. Loopback uses a local listener and requires a compatible client registration.
+
+Existing installations can leave `RETROMIND_GOG_FORCE_BROWSER_LOGIN` set. It has no effect.
 
 ## Planned phases
 

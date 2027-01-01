@@ -53,7 +53,6 @@ X11 explicitly. `--avalonia-platform=auto` intentionally keeps the stable X11 de
 requires an explicit opt-in.
 
 The Wayland backend is still classified as experimental by Avalonia. Retromind also depends on native
-integration for **LibVLC video embedding**, so this path needs additional real-world testing. The embedded
-GOG login uses WPE WebKit's offscreen renderer and is independent of the selected Avalonia X11/Wayland backend.
+integration for **LibVLC video embedding**, so this path needs additional real-world testing.
 
 Source: <https://docs.avaloniaui.net/docs/platform-specific-guides/linux#wayland>

@@ -3,7 +3,6 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web;
 
 namespace Retromind.Services.Stores.Gog.Auth;
 
@@ -73,42 +72,30 @@ public sealed class GogOAuthLoopbackListener : IDisposable
                     continue;
                 }
 
-                var query = HttpUtility.ParseQueryString(requestUrl.Query);
-                var error = query["error"];
-                if (!string.IsNullOrWhiteSpace(error))
+                OAuthCallbackResult callback;
+                try
+                {
+                    callback = GogOAuthCallback.Parse(requestUrl);
+                }
+                catch (InvalidOperationException)
                 {
                     await WriteHtmlResponseAsync(
                             context.Response,
                             HttpStatusCode.BadRequest,
                             "Authentication failed",
-                            "The login process returned an error.")
+                            "The login response was invalid.")
                         .ConfigureAwait(false);
-
-                    throw new InvalidOperationException($"GOG OAuth callback error: {error}");
+                    throw;
                 }
 
-                var code = query["code"];
-                if (string.IsNullOrWhiteSpace(code))
-                {
-                    await WriteHtmlResponseAsync(
-                            context.Response,
-                            HttpStatusCode.BadRequest,
-                            "Authentication failed",
-                            "The callback did not include an authorization code.")
-                        .ConfigureAwait(false);
-
-                    throw new InvalidOperationException("GOG OAuth callback did not include an authorization code.");
-                }
-
-                var state = query["state"];
                 await WriteHtmlResponseAsync(
                         context.Response,
                         HttpStatusCode.OK,
-                        "Login complete",
+                        "Login response received",
                         "You can close this window and return to Retromind.")
                     .ConfigureAwait(false);
 
-                return new OAuthCallbackResult(code, state);
+                return callback;
             }
         }
         finally

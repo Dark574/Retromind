@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Retromind.Helpers;
 using Retromind.Resources;
+using Retromind.Services.Stores.Gog.Auth;
 
 namespace Retromind.Views;
 
@@ -15,7 +16,10 @@ public partial class GogBrowserCallbackView : Window
 {
     private readonly Uri? _authorizeUri;
     private readonly Uri _expectedCallbackUri;
+    private readonly Func<Uri, CancellationToken, Task<bool>> _openBrowser = SystemBrowserLauncher.TryOpenQuietlyAsync;
     private CancellationToken _browserCancellation;
+    private bool _opening;
+    private bool _finished;
     private TextBox _callbackUrlBox = null!;
     private TextBlock _messageTextBlock = null!;
     private TextBlock _callbackUrlLabel = null!;
@@ -41,6 +45,13 @@ public partial class GogBrowserCallbackView : Window
         _copyAuthorizationUrlButton.IsEnabled = true;
     }
 
+    internal GogBrowserCallbackView(Uri authorizeUri, Uri expectedCallbackUri,
+        Func<Uri, CancellationToken, Task<bool>> openBrowser)
+        : this(authorizeUri, expectedCallbackUri)
+    {
+        _openBrowser = openBrowser;
+    }
+
     public Uri? CallbackUri { get; private set; }
 
     public async Task<Uri?> CaptureAsync(Window owner, CancellationToken ct)
@@ -63,6 +74,8 @@ public partial class GogBrowserCallbackView : Window
         }
         finally
         {
+            _finished = true;
+            _callbackUrlBox.Clear();
             await browserCancellation.CancelAsync();
         }
     }
@@ -74,8 +87,17 @@ public partial class GogBrowserCallbackView : Window
         await OpenBrowserAsync();
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        _finished = true;
+        base.OnClosed(e);
+    }
+
     private void OnOkClick(object? sender, RoutedEventArgs e)
     {
+        if (_finished || _browserCancellation.IsCancellationRequested)
+            return;
+
         var validation = ValidateCallbackInput(
             _callbackUrlBox.Text,
             _expectedCallbackUri,
@@ -89,6 +111,7 @@ public partial class GogBrowserCallbackView : Window
             return;
         }
 
+        _finished = true;
         CallbackUri = callbackUri;
         Close(true);
     }
@@ -105,13 +128,15 @@ public partial class GogBrowserCallbackView : Window
 
     private async Task OpenBrowserAsync()
     {
-        if (_authorizeUri == null)
+        if (_authorizeUri == null || _opening || _finished || _browserCancellation.IsCancellationRequested)
             return;
 
+        _opening = true;
+        _reopenBrowserButton.IsEnabled = false;
         try
         {
             _browserStatusTextBlock.IsVisible = false;
-            if (!await SystemBrowserLauncher.TryOpenQuietlyAsync(_authorizeUri, _browserCancellation) &&
+            if (!await _openBrowser(_authorizeUri, _browserCancellation) && !_finished &&
                 !_browserCancellation.IsCancellationRequested)
             {
                 _browserStatusTextBlock.Text = T("Gog.BrowserOpenFailed", "The system browser could not be opened.");
@@ -120,6 +145,12 @@ public partial class GogBrowserCallbackView : Window
         }
         catch (OperationCanceledException) when (_browserCancellation.IsCancellationRequested)
         {
+        }
+        finally
+        {
+            _opening = false;
+            if (!_finished && !_browserCancellation.IsCancellationRequested)
+                _reopenBrowserButton.IsEnabled = true;
         }
     }
 
@@ -154,11 +185,11 @@ public partial class GogBrowserCallbackView : Window
 
     private void ApplyLocalizedText()
     {
-        Title = T("Gog.EmbeddedLoginTitle", "GOG sign-in");
+        Title = T("Gog.LoginTitle", "GOG sign-in");
         _messageTextBlock.Text = T(
-            "Gog.BrowserFallbackHint",
-            "If the browser does not open, copy the sign-in URL and open it in your browser. After signing in, copy the final URL from the address bar and paste it here.");
-        _callbackUrlLabel.Text = T("Gog.CallbackUrlLabel", "Final callback URL");
+            "Gog.BrowserLoginHint",
+            "Sign in to GOG in your browser. Copy the full URL of the final page from the address bar and paste it here. Keep this URL private. If the browser does not open, copy the sign-in URL and open it manually.");
+        _callbackUrlLabel.Text = T("Gog.CallbackUrlLabel", "Full URL after sign-in");
         _reopenBrowserButton.Content = T("Gog.ReopenBrowser", "Reopen browser");
         _copyAuthorizationUrlButton.Content = T("Gog.CopyAuthorizationUrl", "Copy sign-in URL");
     }
@@ -207,7 +238,7 @@ public partial class GogBrowserCallbackView : Window
             return CallbackInputValidation.InvalidUri;
         }
 
-        if (!GogAuthenticationView.IsCallbackUri(parsedCallbackUri, expectedCallbackUri))
+        if (!GogOAuthCallback.MatchesEndpoint(parsedCallbackUri, expectedCallbackUri))
             return CallbackInputValidation.UnexpectedEndpoint;
 
         callbackUri = parsedCallbackUri;

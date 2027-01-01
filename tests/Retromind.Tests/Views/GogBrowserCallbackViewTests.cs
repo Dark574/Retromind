@@ -1,5 +1,10 @@
 using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using Retromind.Helpers;
 using Retromind.Resources;
+using Retromind.Tests.TestInfrastructure;
 using Retromind.Views;
 
 namespace Retromind.Tests.Views;
@@ -89,4 +94,86 @@ public sealed class GogBrowserCallbackViewTests
         Assert.Equal(GogBrowserCallbackView.CallbackInputValidation.UnexpectedEndpoint, result);
         Assert.Null(callbackUri);
     }
+
+    [Fact]
+    public Task CancelDuringDelayedLaunchAllowsFreshLoginAndIgnoresLateEvents()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        return UiThreadHelper.InvokeAsync(async () =>
+        {
+            using var windows = new ManagedTestWindows(_ => { });
+            var delayed = new TaskCompletionSource<bool>();
+            var starts = 0;
+            var first = CreateDialog((_, _) =>
+            {
+                starts++;
+                return delayed.Task;
+            });
+            var firstResult = first.CaptureAsync(windows.Owner, default);
+            var reopen = first.FindControl<Button>("ReopenBrowserButton")!;
+            Assert.False(reopen.IsEnabled);
+            Click(reopen);
+            Assert.Equal(1, starts);
+            Click(first.GetVisualDescendants().OfType<Button>().Single(button => button.IsCancel));
+            Assert.Null(await firstResult.WaitAsync(TimeSpan.FromSeconds(5)));
+
+            var second = CreateDialog((_, _) =>
+            {
+                starts++;
+                return Task.FromResult(true);
+            });
+            var secondResult = second.CaptureAsync(windows.Owner, default);
+            delayed.SetResult(false);
+            Click(reopen);
+            Assert.Equal(2, starts);
+            Assert.False(secondResult.IsCompleted);
+            Assert.False(first.FindControl<TextBlock>("BrowserStatusTextBlock")!.IsVisible);
+
+            var input = second.FindControl<TextBox>("CallbackUrlBox")!;
+            var ok = second.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+            input.Text = "https://example.invalid/";
+            Click(ok);
+            Assert.False(secondResult.IsCompleted);
+            input.Text = $"{ExpectedCallback}&code=first&state=sample";
+            Click(ok);
+            input.Text = $"{ExpectedCallback}&code=second&state=sample";
+            Click(ok);
+            var result = await secondResult.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(result);
+            Assert.Equal("first", System.Web.HttpUtility.ParseQueryString(result.Query)["code"]);
+            Assert.Same(result, second.CallbackUri);
+            Assert.Equal(2, starts);
+        });
+    }
+
+    [Fact]
+    public Task MissingBrowserAllowsCopyAndExplicitRetryOnly()
+    {
+        AvaloniaTestDispatcher.EnsureStarted();
+        return UiThreadHelper.InvokeAsync(async () =>
+        {
+            using var windows = new ManagedTestWindows(_ => { });
+            var starts = 0;
+            var dialog = CreateDialog((_, _) => Task.FromResult(++starts > 1));
+            using var cancellation = new CancellationTokenSource();
+            var result = dialog.CaptureAsync(windows.Owner, cancellation.Token);
+            var failure = dialog.FindControl<TextBlock>("BrowserStatusTextBlock")!;
+            Assert.True(failure.IsVisible);
+            Assert.True(dialog.FindControl<Button>("CopyAuthorizationUrlButton")!.IsEnabled);
+            Assert.Equal(1, starts);
+            var reopen = dialog.FindControl<Button>("ReopenBrowserButton")!;
+            Click(reopen);
+            Assert.False(failure.IsVisible);
+            Assert.Equal(2, starts);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => result.WaitAsync(TimeSpan.FromSeconds(5)));
+            Click(reopen);
+            Assert.Equal(2, starts);
+        });
+    }
+
+    private static GogBrowserCallbackView CreateDialog(Func<Uri, CancellationToken, Task<bool>> launch)
+        => new(new Uri("https://auth.gog.com/auth"), ExpectedCallback, launch);
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 }

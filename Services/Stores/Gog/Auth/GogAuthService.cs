@@ -5,7 +5,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Models.Stores;
@@ -23,8 +22,6 @@ public sealed class GogAuthService
     private const string DefaultGogClientId = "46899977096215655";
     private const string DefaultGogClientSecret = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9";
     private static readonly Uri DefaultGogRedirectUri = new("https://embed.gog.com/on_login_success?origin=client");
-    private const string AllowedWebRedirectHost = "embed.gog.com";
-    private const string AllowedWebRedirectPath = "/on_login_success";
     private static readonly TimeSpan LoopbackAuthTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan AccessTokenRefreshBuffer = TimeSpan.FromSeconds(30);
 
@@ -39,6 +36,7 @@ public sealed class GogAuthService
     private readonly string _clientId;
     private readonly string _clientSecret;
     private readonly Uri _redirectUri;
+    private int _interactiveSignInActive;
 
     private enum CatalogSessionChange { StoredSessionRestored, StoredSessionRestoredAfterSignOut, RefreshAccountChanged, InteractiveSignIn, SignOut }
 
@@ -246,11 +244,23 @@ public sealed class GogAuthService
         finally { _sessionGate.Release(); }
     }
 
-    public Task<StoreAccountInfo> SignInInteractiveAsync(
+    public async Task<StoreAccountInfo> SignInInteractiveAsync(
         Func<StoreSignInChallenge, CancellationToken, Task<StoreSignInResponse?>>? challengeResolver = null,
         CancellationToken ct = default)
     {
-        return SignInInteractiveInternalAsync(challengeResolver, ct);
+        ct.ThrowIfCancellationRequested();
+        // Never queue a second browser launch behind a completed or cancelled attempt.
+        if (Interlocked.Exchange(ref _interactiveSignInActive, 1) != 0)
+            throw new InvalidOperationException("GOG sign-in is already in progress.");
+
+        try
+        {
+            return await SignInInteractiveInternalAsync(challengeResolver, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Volatile.Write(ref _interactiveSignInActive, 0);
+        }
     }
 
     public Task<bool> TryRefreshSessionAsync(CancellationToken ct = default) =>
@@ -373,15 +383,10 @@ public sealed class GogAuthService
         }
         else
         {
-            if (challengeResolver == null)
-            {
-                throw new InvalidOperationException(
-                    "Configured OAuth flow requires in-app callback handling, but no callback resolver was provided.");
-            }
-
             var callbackUri = await ResolveCallbackUriAsync(challengeResolver, authorizeUri, ct).ConfigureAwait(false);
-            ValidateCallbackUri(callbackUri, _redirectUri);
-            callback = ParseCallbackFromUri(callbackUri);
+            if (!GogOAuthCallback.MatchesEndpoint(callbackUri, _redirectUri))
+                throw new InvalidOperationException("GOG OAuth callback redirect URI mismatch.");
+            callback = GogOAuthCallback.Parse(callbackUri);
         }
 
         if (!string.Equals(state, callback.State, StringComparison.Ordinal))
@@ -453,73 +458,6 @@ public sealed class GogAuthService
             throw new OperationCanceledException("GOG sign-in was canceled.");
 
         return callbackUri;
-    }
-
-    private static void ValidateCallbackUri(Uri callbackUri, Uri expectedRedirectUri)
-    {
-        ArgumentNullException.ThrowIfNull(callbackUri);
-        ArgumentNullException.ThrowIfNull(expectedRedirectUri);
-
-        if (!callbackUri.IsAbsoluteUri)
-            throw new InvalidOperationException("OAuth callback URI must be absolute.");
-
-        if (!string.Equals(callbackUri.Scheme, expectedRedirectUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(callbackUri.Host, expectedRedirectUri.Host, StringComparison.OrdinalIgnoreCase) ||
-            callbackUri.Port != expectedRedirectUri.Port ||
-            !string.Equals(callbackUri.AbsolutePath, expectedRedirectUri.AbsolutePath, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("GOG OAuth callback redirect URI mismatch.");
-        }
-
-        if (!ContainsExpectedQueryParameters(callbackUri, expectedRedirectUri))
-            throw new InvalidOperationException("GOG OAuth callback redirect URI mismatch.");
-    }
-
-    private static bool ContainsExpectedQueryParameters(Uri callbackUri, Uri expectedRedirectUri)
-    {
-        if (string.IsNullOrWhiteSpace(expectedRedirectUri.Query))
-            return true;
-
-        var expected = HttpUtility.ParseQueryString(expectedRedirectUri.Query);
-        var actual = HttpUtility.ParseQueryString(callbackUri.Query);
-
-        foreach (var key in expected.AllKeys)
-        {
-            if (string.IsNullOrWhiteSpace(key))
-                continue;
-
-            var expectedValue = expected[key];
-            var actualValue = actual[key];
-            if (!string.Equals(expectedValue, actualValue, StringComparison.Ordinal))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static OAuthCallbackResult ParseCallbackFromUri(Uri callbackUri)
-    {
-        var query = HttpUtility.ParseQueryString(callbackUri.Query);
-        var code = query["code"];
-        var state = query["state"];
-        var error = query["error"];
-
-        if (string.IsNullOrWhiteSpace(code) && !string.IsNullOrWhiteSpace(callbackUri.Fragment))
-        {
-            var fragment = callbackUri.Fragment.TrimStart('#');
-            var fragValues = HttpUtility.ParseQueryString(fragment);
-            code = fragValues["code"];
-            state = string.IsNullOrWhiteSpace(state) ? fragValues["state"] : state;
-            error = string.IsNullOrWhiteSpace(error) ? fragValues["error"] : error;
-        }
-
-        if (!string.IsNullOrWhiteSpace(error))
-            throw new InvalidOperationException($"GOG OAuth callback error: {error}");
-
-        if (string.IsNullOrWhiteSpace(code))
-            throw new InvalidOperationException("GOG OAuth callback did not include an authorization code.");
-
-        return new OAuthCallbackResult(code, state);
     }
 
     private static string CreateState()
@@ -627,19 +565,8 @@ public sealed class GogAuthService
 
     private static bool IsSupportedRedirectUri(Uri uri)
     {
-        if (!uri.IsAbsoluteUri)
-            return false;
-
-        if (!string.IsNullOrWhiteSpace(uri.UserInfo))
-            return false;
-
-        if (IsLoopbackUri(uri))
-            return true;
-
-        return string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
-               uri.IsDefaultPort &&
-               string.Equals(uri.Host, AllowedWebRedirectHost, StringComparison.OrdinalIgnoreCase) &&
-               string.Equals(uri.AbsolutePath, AllowedWebRedirectPath, StringComparison.Ordinal);
+        return GogOAuthCallback.IsWebRedirect(uri) ||
+               (uri.IsAbsoluteUri && uri.UserInfo.Length == 0 && IsLoopbackUri(uri));
     }
 
     private static bool IsLoopbackUri(Uri uri)

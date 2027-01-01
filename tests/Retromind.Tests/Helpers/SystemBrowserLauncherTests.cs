@@ -11,7 +11,8 @@ public sealed class SystemBrowserLauncherTests
     {
         using var environment = new EnvironmentVariableScope(
             ("LD_LIBRARY_PATH", "/tmp/retromind-appimage-libs"),
-            ("VLC_PLUGIN_PATH", "/tmp/retromind-vlc-plugins"));
+            ("VLC_PLUGIN_PATH", "/tmp/retromind-vlc-plugins"),
+            ("RETROMIND_GOG_CLIENT_SECRET", "test-marker"));
         var uri = new Uri("https://example.com/login?state=test");
 
         var startInfo = SystemBrowserLauncher.CreateStartInfo(uri);
@@ -22,6 +23,8 @@ public sealed class SystemBrowserLauncherTests
         Assert.Equal([uri.AbsoluteUri], startInfo.ArgumentList);
         Assert.False(startInfo.Environment.ContainsKey("LD_LIBRARY_PATH"));
         Assert.False(startInfo.Environment.ContainsKey("VLC_PLUGIN_PATH"));
+        Assert.False(startInfo.Environment.ContainsKey("RETROMIND_GOG_CLIENT_SECRET"));
+        Assert.Equal("test-marker", Environment.GetEnvironmentVariable("RETROMIND_GOG_CLIENT_SECRET"));
     }
 
     [Fact]
@@ -41,9 +44,11 @@ public sealed class SystemBrowserLauncherTests
         using var temp = new TemporaryDirectory();
         using var environment = new EnvironmentVariableScope(
             ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/retromind-private-bus-test"),
-            ("XDG_RUNTIME_DIR", temp.RootPath));
+            ("XDG_RUNTIME_DIR", temp.RootPath),
+            ("RETROMIND_GOG_CLIENT_SECRET", "test-marker"));
         var opener = temp.CreateFile("xdg-open", """
             #!/bin/sh
+            [ -z "${RETROMIND_GOG_CLIENT_SECRET+x}" ] || exit 98
             [ "$#" -eq 1 ] && [ "$1" = "$EXPECTED_TEST_URL" ] || exit 99
             printf '%s\n' "$1"
             printf '%s\n' "$1" >&2

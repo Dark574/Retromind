@@ -11,16 +11,16 @@ Please test it carefully and expect rough edges or breaking behavior between alp
 - Secret store support:
   - preferred: Secret Service (`secret-tool`, GNOME Keyring/KWallet/libsecret backend)
   - fallback: in-memory session storage (non-persistent)
-- Embedded sign-in requires WPE WebKit with offscreen rendering on the host. WebView 12.1.2 supports
-  both modern and legacy WPE APIs. Retromind uses the same WPE dialog on XWayland and native Wayland.
-  - Sign in directly in the dialog. Retromind captures the redirect automatically and closes the dialog.
-    Closing it yourself cancels sign-in. Retromind removes the temporary profile for that dialog
-    and checks for files that WPE writes shortly after it closes.
-  - If WPE is unavailable, the page fails to load or the web process exits unexpectedly, Retromind opens
-    the system browser. Once the final GOG page loads, copy the URL from the address bar and paste it
-    into Retromind. Keep this URL private. The AppImage can use this route even when WPE is installed
-    if the host libraries are incompatible with the packaged runtime.
-  - Set `RETROMIND_GOG_FORCE_BROWSER_LOGIN=1` to force this fallback for testing or troubleshooting.
+- A web browser for interactive sign-in. Retromind uses your default browser in the AppImage and when running from source.
+
+## Sign in
+
+1. Confirm the sign-in prompt in Retromind. If your browser does not open, select **Reopen browser** or **Copy sign-in URL** and open that URL yourself.
+2. Sign in on the GOG website. Once the final page loads, copy its full address from the address bar.
+3. Paste that address into the open Retromind dialog and confirm. Keep the address private. It contains a one-time code and may remain in your clipboard history.
+
+If you cancel, start again in Retromind and use the new browser tab. A previous attempt's address will not work.
+Retromind reuses an active session and tries to refresh it before requesting a new sign-in.
 
 ## Usage
 

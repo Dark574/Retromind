@@ -885,12 +885,6 @@ namespace Retromind.Resources {
             }
         }
         
-        public static string Gog_InAppAuthUnavailable {
-            get {
-                return ResourceManager.GetString("Gog.InAppAuthUnavailable", resourceCulture);
-            }
-        }
-        
         public static string Gog_InvalidAuthorizeUri {
             get {
                 return ResourceManager.GetString("Gog.InvalidAuthorizeUri", resourceCulture);

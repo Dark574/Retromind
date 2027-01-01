@@ -775,13 +775,11 @@ Legendary entfernt die zu diesem DLC gehörenden Dateien aus dem gemeinsamen Spi
     <data name="Gog.Install.DlcClearSelection" xml:space="preserve"><value>Auswahl aufheben</value></data>
     <data name="Gog.Media.AddMenu" xml:space="preserve"><value>GOG-Spiele importieren...</value></data>
     <data name="Gog.AuthCheckFailed" xml:space="preserve"><value>GOG-Anmeldestatus konnte nicht geprüft werden.</value></data>
-    <data name="Gog.SignInRequiredPrompt" xml:space="preserve"><value>Für GOG-Medien ist eine Anmeldung erforderlich. Jetzt sichere Anmeldung öffnen?</value></data>
+    <data name="Gog.SignInRequiredPrompt" xml:space="preserve"><value>Für GOG ist eine Anmeldung erforderlich. Jetzt den Systembrowser öffnen?</value></data>
     <data name="Gog.SignInRetryPrompt" xml:space="preserve"><value>Die GOG-Sitzung scheint ungültig oder abgelaufen zu sein. Jetzt erneut anmelden?</value></data>
     <data name="Gog.SignInFailed" xml:space="preserve"><value>GOG-Anmeldung fehlgeschlagen.</value></data>
     <data name="Gog.SignInTimeout" xml:space="preserve"><value>GOG-Anmeldung hat zu lange gedauert. Bitte erneut versuchen.</value></data>
-    <data name="Gog.InAppAuthUnavailable" xml:space="preserve"><value>Eingebettete Web-Authentifizierung ist auf dieser Plattform nicht verfügbar.</value></data>
-    <data name="Gog.EmbeddedLoginTitle" xml:space="preserve"><value>GOG-Anmeldung</value></data>
-    <data name="Gog.EmbeddedLoginHint" xml:space="preserve"><value>Melde dich im eingebetteten Browser bei GOG an.</value></data>
+    <data name="Gog.LoginTitle" xml:space="preserve"><value>GOG-Anmeldung</value></data>
     <data name="Gog.InvalidAuthorizeUri" xml:space="preserve"><value>Die empfangene GOG-Autorisierungs-URL ist ungültig.</value></data>
     <data name="Gog.InvalidRedirectUri" xml:space="preserve"><value>Die konfigurierte OAuth-Redirect-URI ist ungültig.</value></data>
     <data name="Gog.RedirectMismatch" xml:space="preserve"><value>GOG hat die OAuth-Redirect-URI abgelehnt. Bitte OAuth-Client-Einstellungen prüfen oder einen kompatiblen Client verwenden.</value></data>
@@ -789,8 +787,8 @@ Legendary entfernt die zu diesem DLC gehörenden Dateien aus dem gemeinsamen Spi
     <data name="Gog.LibraryLoadFailed" xml:space="preserve"><value>GOG-Bibliothek konnte nicht geladen werden.</value></data>
     <data name="Gog.LibraryEmpty" xml:space="preserve"><value>Keine GOG-Spiele gefunden.</value></data>
     <data name="Gog.CallbackInvalidUri" xml:space="preserve"><value>Der eingegebene Wert ist keine gültige URL.</value></data>
-    <data name="Gog.BrowserFallbackHint" xml:space="preserve"><value>Falls sich der Browser nicht öffnet, kopiere die Anmelde-URL und öffne sie in deinem Browser. Kopiere nach der Anmeldung die finale URL aus der Adresszeile und füge sie hier ein.</value></data>
-    <data name="Gog.CallbackUrlLabel" xml:space="preserve"><value>Finale Callback-URL</value></data>
+    <data name="Gog.BrowserLoginHint" xml:space="preserve"><value>Melde dich in deinem Browser bei GOG an. Kopiere anschließend die vollständige Adresse der letzten Seite und füge sie hier ein. Halte diese Adresse geheim. Falls sich der Browser nicht öffnet, kopiere die Anmelde-URL und öffne sie selbst.</value></data>
+    <data name="Gog.CallbackUrlLabel" xml:space="preserve"><value>Vollständige Adresse nach der Anmeldung</value></data>
     <data name="Gog.CallbackUnexpectedEndpoint" xml:space="preserve"><value>Die URL entspricht nicht der erwarteten GOG-Callback-Adresse.</value></data>
     <data name="Gog.ReopenBrowser" xml:space="preserve"><value>Browser erneut öffnen</value></data>
     <data name="Gog.CopyAuthorizationUrl" xml:space="preserve"><value>Anmelde-URL kopieren</value></data>

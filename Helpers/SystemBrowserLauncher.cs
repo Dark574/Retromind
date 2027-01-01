@@ -75,6 +75,7 @@ public static class SystemBrowserLauncher
             };
             startInfo.ArgumentList.Add(uri.AbsoluteUri);
             HostProcessEnvironmentSanitizer.Sanitize(startInfo);
+            startInfo.Environment.Remove("RETROMIND_GOG_CLIENT_SECRET");
             return startInfo;
         }
 

@@ -7,10 +7,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using Avalonia.Controls;
-using Avalonia.Platform;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Models.Stores;
+using Retromind.Services.Stores.Gog.Auth;
 using Retromind.Views;
 
 namespace Retromind.ViewModels;
@@ -19,8 +19,6 @@ internal sealed partial class DesktopGogWorkflow
 {
     private const string GogProviderId = StoreProviderIds.Gog;
     private const string GogDisplayName = "GOG";
-    private const string GogForceBrowserLoginEnvironmentVariable = "RETROMIND_GOG_FORCE_BROWSER_LOGIN";
-    private static readonly Uri GogDefaultWebAuthRedirectUri = new("https://embed.gog.com/on_login_success?origin=client");
 
     private static bool IsStoreCustomFieldKey(string? key)
     {
@@ -207,7 +205,7 @@ internal sealed partial class DesktopGogWorkflow
         if (!authState.IsAuthenticated)
         {
             var signIn = await ShowConfirmDialog(owner,
-                T("Gog.SignInRequiredPrompt", "GOG sign-in is required. Open secure sign-in now?"));
+                T("Gog.SignInRequiredPrompt", "GOG sign-in is required. Open your default browser now?"));
             if (!signIn)
                 return;
 
@@ -351,10 +349,6 @@ internal sealed partial class DesktopGogWorkflow
     private static string GetGogSignInErrorMessage(Exception exception)
     {
         var message = exception.Message;
-        var inAppUnavailable = exception is PlatformNotSupportedException;
-
-        if (inAppUnavailable)
-            return T("Gog.InAppAuthUnavailable", "Embedded web authentication is not available on this platform.");
 
         if (message.Contains("redirect_uri_mismatch", StringComparison.OrdinalIgnoreCase))
             return T("Gog.RedirectMismatch", "GOG rejected the OAuth redirect URI. Please update OAuth client settings or use a compatible client.");
@@ -371,141 +365,31 @@ internal sealed partial class DesktopGogWorkflow
         return T("Gog.SignInFailed", "GOG sign-in failed.");
     }
 
-    private async Task<Uri?> CaptureGogCallbackUriInAppAsync(Window owner, Uri authorizeUri, System.Threading.CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        if (!IsValidGogAuthorizeUri(authorizeUri))
-            throw new InvalidOperationException("Invalid GOG authorization URL.");
-
-        if (!OperatingSystem.IsLinux())
-            throw new PlatformNotSupportedException("Embedded GOG authentication is only supported on Linux.");
-
-        var redirectUri = ResolveRedirectUriFromAuthorizeUri(authorizeUri);
-        if (!redirectUri.IsAbsoluteUri || !string.Equals(redirectUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Invalid OAuth redirect URI.");
-        }
-
-        if (IsGogBrowserLoginForced() || !HasLinuxWpeRuntime())
-            return await CaptureGogCallbackUriViaSystemBrowserAsync(owner, authorizeUri, ct);
-
-        GogAuthenticationView dialog;
-        try
-        {
-            dialog = new GogAuthenticationView(
-                authorizeUri,
-                redirectUri,
-                T("Gog.EmbeddedLoginTitle", "GOG sign-in"),
-                T("Gog.EmbeddedLoginHint", "Sign in to GOG in the embedded browser."));
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[GOG] Could not prepare WPE OAuth dialog ({ex.GetType().Name}); falling back to system browser callback capture.");
-            return await CaptureGogCallbackUriViaSystemBrowserAsync(owner, authorizeUri, ct);
-        }
-
-        bool accepted;
-        try
-        {
-            accepted = await dialog.AuthenticateAsync(owner, ct);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[GOG] WPE OAuth dialog failed ({ex.GetType().Name}); falling back to system browser callback capture.");
-            return await CaptureGogCallbackUriViaSystemBrowserAsync(owner, authorizeUri, ct);
-        }
-
-        ct.ThrowIfCancellationRequested();
-        if (dialog.InitializationException is { } initializationException)
-        {
-            Debug.WriteLine($"[GOG] WPE OAuth initialization failed ({initializationException.GetType().Name}); falling back to system browser callback capture.");
-            return await CaptureGogCallbackUriViaSystemBrowserAsync(owner, authorizeUri, ct);
-        }
-
-        return accepted ? dialog.CallbackUri : null;
-    }
-
-    private static bool HasLinuxWpeRuntime()
-    {
-        try
-        {
-            var adapter = WebViewAdapterInfo.GetAdapterInfo(WebViewAdapterType.WpeWebKit);
-            if (adapter.IsInstalled &&
-                adapter.SupportedScenarios.HasFlag(WebViewEmbeddingScenario.OffscreenRenderer))
-            {
-                return true;
-            }
-
-            Debug.WriteLine($"[GOG] WPE OAuth unavailable: {adapter.UnavailableReason ?? "unsupported embedding scenario"}.");
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[GOG] WPE availability check failed: {ex.Message}");
-        }
-
-        return false;
-    }
-
-    internal static bool IsGogBrowserLoginForced()
-    {
-        var value = Environment.GetEnvironmentVariable(GogForceBrowserLoginEnvironmentVariable);
-        return string.Equals(value, "1", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private async Task<Uri?> CaptureGogCallbackUriViaSystemBrowserAsync(
-        Window owner,
-        Uri authorizeUri,
-        System.Threading.CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-
-        var redirectUri = ResolveRedirectUriFromAuthorizeUri(authorizeUri);
-        var dialog = new GogBrowserCallbackView(authorizeUri, redirectUri);
-        return await dialog.CaptureAsync(owner, ct);
-    }
-
-    private async Task<StoreSignInResponse?> ResolveGogSignInChallengeAsync(
+    private static async Task<StoreSignInResponse?> ResolveGogSignInChallengeAsync(
         Window owner,
         StoreSignInChallenge challenge,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (challenge.ResponseKind != StoreSignInResponseKind.CallbackUri)
             throw new InvalidOperationException("GOG sign-in requires an OAuth callback URI.");
 
-        var callbackUri = await CaptureGogCallbackUriInAppAsync(
-            owner,
-            challenge.AuthorizationUri,
-            ct);
-        return callbackUri == null
-            ? null
-            : StoreSignInResponse.FromCallbackUri(callbackUri);
-    }
+        var authorizeUri = challenge.AuthorizationUri;
+        if (!authorizeUri.IsAbsoluteUri || authorizeUri.Scheme != Uri.UriSchemeHttps ||
+            !authorizeUri.IsDefaultPort || authorizeUri.UserInfo.Length != 0 ||
+            !string.Equals(authorizeUri.Host, "auth.gog.com", StringComparison.OrdinalIgnoreCase) ||
+            authorizeUri.AbsolutePath != "/auth")
+            throw new InvalidOperationException("Invalid GOG authorization URL.");
 
-    private static Uri ResolveRedirectUriFromAuthorizeUri(Uri authorizeUri)
-    {
-        var queryValues = HttpUtility.ParseQueryString(authorizeUri.Query);
-        var redirectUriRaw = queryValues["redirect_uri"];
+        var query = HttpUtility.ParseQueryString(authorizeUri.Query);
+        if (query.GetValues("redirect_uri") is not [var redirect] ||
+            !Uri.TryCreate(redirect, UriKind.Absolute, out var redirectUri) ||
+            !GogOAuthCallback.IsWebRedirect(redirectUri))
+            throw new InvalidOperationException("Invalid OAuth redirect URI.");
 
-        if (!string.IsNullOrWhiteSpace(redirectUriRaw) &&
-            Uri.TryCreate(redirectUriRaw, UriKind.Absolute, out var parsedRedirectUri))
-        {
-            return parsedRedirectUri;
-        }
-
-        return GogDefaultWebAuthRedirectUri;
-    }
-
-    private static bool IsValidGogAuthorizeUri(Uri authorizeUri)
-    {
-        return authorizeUri.IsAbsoluteUri &&
-               string.Equals(authorizeUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
-               string.Equals(authorizeUri.Host, "auth.gog.com", StringComparison.OrdinalIgnoreCase) &&
-               string.Equals(authorizeUri.AbsolutePath, "/auth", StringComparison.OrdinalIgnoreCase);
+        var dialog = new GogBrowserCallbackView(authorizeUri, redirectUri);
+        var callback = await dialog.CaptureAsync(owner, ct);
+        return callback == null ? null : StoreSignInResponse.FromCallbackUri(callback);
     }
 
     private Dictionary<string, int> BuildGogUsageCountByGameId()

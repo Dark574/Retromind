@@ -15,6 +15,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Changed
 
+- GOG sign-in now opens in your default browser. After signing in, paste the full address of the final GOG page into Retromind.
+
 ### Fixed
 
 ---

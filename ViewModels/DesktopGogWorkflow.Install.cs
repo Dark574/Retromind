@@ -859,7 +859,7 @@ internal sealed partial class DesktopGogWorkflow
 
         var promptMessage = forceInteractiveSignIn
             ? T("Gog.SignInRetryPrompt", "GOG session appears to be invalid or expired. Sign in again now?")
-            : T("Gog.SignInRequiredPrompt", "GOG sign-in is required. Open secure sign-in now?");
+            : T("Gog.SignInRequiredPrompt", "GOG sign-in is required. Open your default browser now?");
 
         var signIn = await ShowConfirmDialog(owner, promptMessage);
         if (!signIn)
