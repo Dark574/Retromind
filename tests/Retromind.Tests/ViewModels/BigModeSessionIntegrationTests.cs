@@ -53,6 +53,8 @@ public sealed partial class BigModeSessionIntegrationTests(ITestOutputHelper out
     [InlineData("cycles")]
     [InlineData("disabled")]
     [InlineData("rollback")]
+    [InlineData("duplicate-restore")]
+    [InlineData("duplicate-no-restore")]
     public async Task DesktopRoundTrip(string scenario)
     {
         using var root = new TemporaryDirectory();
@@ -108,16 +110,20 @@ public sealed partial class BigModeSessionIntegrationTests(ITestOutputHelper out
             root.CreateFile(theme, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, theme)));
         }
         var library = new MediaDataService();
+        var duplicate = scenario.StartsWith("duplicate-", StringComparison.Ordinal);
+        var first = new MediaItem("Atlas");
+        var second = new MediaItem("Borealis");
+        if (duplicate) second.Id = first.Id;
         await library.SaveJsonAsync(library.Serialize([new MediaNode("Arcade")
         {
             VideoFallbackEnabled = true, ThemePath = themePath,
             Assets = [new MediaAsset { Type = AssetType.Video, RelativePath = Shared }],
-            Items = [new MediaItem("Atlas"), new MediaItem("Borealis"),
+            Items = [first, second,
                 new MediaItem("Comet") { Id = "12345678-0000-4000-8000-000000000003", Assets = [new MediaAsset { Type = AssetType.Video, RelativePath = Own }] }]
         }]));
         var settings = new AppSettings
         {
-            RestoreBigModeNavigationOnStartup = true, EnableBigModeHomeScreen = false,
+            RestoreBigModeNavigationOnStartup = scenario != "duplicate-no-restore", EnableBigModeHomeScreen = false,
             RootBigModeThemePath = themePath
         };
         var services = new ServiceCollection();
@@ -125,7 +131,8 @@ public sealed partial class BigModeSessionIntegrationTests(ITestOutputHelper out
         services.AddSingleton(new SettingsService());
         App.ConfigureServices(services);
         services.AddSingleton<ISecretStore>(new InMemorySecretStore());
-        services.AddSingleton<IErrorService>(new RecordingErrorService());
+        var errors = new RecordingErrorService();
+        services.AddSingleton<IErrorService>(errors);
         using var provider = services.BuildServiceProvider();
         AvaloniaTestDispatcher.EnsureStarted();
         await UiThreadHelper.InvokeAsync(async () =>
@@ -143,7 +150,29 @@ public sealed partial class BigModeSessionIntegrationTests(ITestOutputHelper out
             {
                 await desktop.LoadData();
                 desktop.SetGamepadUiInputEnabled(true);
-                await ExerciseAsync(desktop, settings, overlay, tool, scenario);
+                if (duplicate)
+                {
+                    Assert.Equal(settings.RestoreBigModeNavigationOnStartup, desktop.ShowLibraryLoadError);
+                    var enter = Assert.IsAssignableFrom<IAsyncRelayCommand>(desktop.EnterBigModeCommand);
+                    Assert.Equal(!desktop.ShowLibraryLoadError, enter.CanExecute(null));
+                    if (!desktop.ShowLibraryLoadError)
+                    {
+                        var playback = new Playback(1);
+                        desktop.CreatePreviewOutput = () => playback;
+                        await enter.ExecuteAsync(null);
+                        Assert.Equal([0, 1, 2], playback.Released.Order());
+                        Assert.IsType<ArgumentException>(Assert.Single(errors.Reports,
+                            report => report.Code == "Desktop.BigModeOpenFailed").Exception);
+                        Assert.True(enter.CanExecute(null));
+                    }
+                    else
+                        Assert.DoesNotContain(errors.Reports, report => report.Code == "Desktop.BigModeOpenFailed");
+                    Assert.True(tool.IsVisible);
+                    Assert.Null(desktop.FullScreenContent);
+                    Assert.True(windows.Owner.IsVisible && windows.Owner.IsEnabled);
+                }
+                else
+                    await ExerciseAsync(desktop, settings, overlay, tool, scenario, errors);
             }
             finally
             {
@@ -151,11 +180,16 @@ public sealed partial class BigModeSessionIntegrationTests(ITestOutputHelper out
                 await desktop.CleanupAsync();
             }
         });
+        if (duplicate)
+        {
+            var saved = Assert.Single(await library.LoadAsync());
+            Assert.Equal(2, saved.Items.Count(item => item.Id == first.Id));
+        }
         return 0;
     }
 
     private static async Task ExerciseAsync(MainWindowViewModel desktop, AppSettings settings, Border overlay,
-        Window tool, string scenario)
+        Window tool, string scenario, RecordingErrorService errors)
     {
         var node = Assert.Single(desktop.RootItems);
         var enter = Assert.IsAssignableFrom<IAsyncRelayCommand>(desktop.EnterBigModeCommand);
@@ -305,11 +339,15 @@ public sealed partial class BigModeSessionIntegrationTests(ITestOutputHelper out
         }
         var bookmark = JsonSerializer.Serialize(settings.BigModeNavigation);
         Area().SelectedMediaItem = node.Items[0];
+        BigModeViewModel? failedSession = null;
         if (fail)
         {
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => enter.ExecuteAsync(null));
-            Assert.Equal("Failed to publish host", error.Message);
+            await enter.ExecuteAsync(null);
+            var report = Assert.Single(errors.Reports, e => e.Code == "Desktop.BigModeOpenFailed");
+            Assert.Equal("Failed to publish host", Assert.IsType<InvalidOperationException>(report.Exception).Message);
+            Assert.True(enter.CanExecute(null));
             AssertRetired(vm, playback, desktop, tool);
+            failedSession = vm;
             Assert.Same(node.Items[0], Area().SelectedMediaItem);
             Console.WriteLine("Rollback completed");
         }
@@ -320,6 +358,16 @@ public sealed partial class BigModeSessionIntegrationTests(ITestOutputHelper out
             Assert.Same(node.Items[0], Area().SelectedMediaItem);
             await enter.ExecuteAsync(null);
             var host = Assert.IsType<BigModeHostView>(desktop.FullScreenContent);
+            if (failedSession != null)
+            {
+                Assert.NotSame(failedSession, vm);
+                await failedSession.DisposeAsync();
+                var notify = Assert.Single(errors.Notifications, notification => notification != null);
+                await notify!().WaitAsync(Timeout);
+                Assert.Same(host, desktop.FullScreenContent);
+                Assert.Same(vm, host.DataContext);
+                Assert.True(TopLevel.GetTopLevel(overlay)!.IsEnabled);
+            }
             Assert.True(host.IsAttachedToVisualTree());
             Assert.False(tool.IsVisible);
             Assert.Equal(9, Handlers(desktop.Gamepad, vm));

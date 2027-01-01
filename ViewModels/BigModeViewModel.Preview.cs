@@ -14,6 +14,7 @@ namespace Retromind.ViewModels;
 // frame buffers, callbacks, transitions and teardown.
 internal interface IBigModePreviewOutput
 {
+    LibVlcVideoSurface CreateSurface(int index, Action<ErrorReport> report) => new(report, index);
     bool Play(int index, string path, LibVlcVideoSurface surface);
     void SetVolume(int index, int volume);
     void Pause(int index);

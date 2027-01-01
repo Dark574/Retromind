@@ -28,6 +28,21 @@ public sealed class BigModeLibraryObserver : IDisposable
     {
         Dispose();
         IsDirty = false;
+        try
+        {
+            Bind();
+        }
+        catch
+        {
+            // This can fail during construction, before the caller can own the observer.
+            try { Dispose(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            throw;
+        }
+    }
+
+    private void Bind()
+    {
         WatchCollection(_roots);
         var pending = new Stack<MediaNode>(_roots);
         var visited = new HashSet<MediaNode>();
@@ -70,7 +85,14 @@ public sealed class BigModeLibraryObserver : IDisposable
 
     public void Dispose()
     {
-        foreach (var unsubscribe in _unsubscribe) unsubscribe();
+        Exception? firstFailure = null;
+        foreach (var unsubscribe in _unsubscribe)
+        {
+            try { unsubscribe(); }
+            catch (Exception ex) { firstFailure ??= ex; }
+        }
         _unsubscribe.Clear();
+        if (firstFailure != null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(firstFailure);
     }
 }

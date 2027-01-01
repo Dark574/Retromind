@@ -275,7 +275,7 @@ public partial class BigModeViewModel
     private void DisposeNavigation()
     {
         MediaSortHelper.TitleSortRuleChanged -= OnAlphabetSortRuleChanged;
-        _libraryObserver?.Dispose();
         if (_navigation != null) _navigation.Changed -= OnNavigationChanged;
+        _libraryObserver?.Dispose();
     }
 }

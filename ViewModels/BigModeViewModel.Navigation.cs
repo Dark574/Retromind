@@ -1,7 +1,9 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using LibVLCSharp.Shared;
 using Retromind.Helpers;
+using Retromind.Models;
 
 namespace Retromind.ViewModels;
 
@@ -43,28 +45,32 @@ public partial class BigModeViewModel
 
         try
         {
-            EndNavigationScroll(resumePreview: false);
-            CloseSearch(resumePreview: false);
-            CloseAlphabetNavigation(resumePreview: false);
-            DisposeNavigation();
-            ClearNodeFallbackOverrides(Items);
+            // Detach shared publishers before any cleanup that can raise property changes.
+            if (_gamepadService != null)
+            {
+                _gamepadService.OnDirectionStateChanged -= OnGamepadDirectionStateChanged;
+                _gamepadService.OnSelect -= OnGamepadSelect;
+                _gamepadService.OnBack -= OnGamepadBack;
+                _gamepadService.OnDetails -= OnGamepadDetails;
+                _gamepadService.OnHome -= OnGamepadHome;
+                _gamepadService.OnSystemMenu -= OnGamepadSystemMenu;
+                _gamepadService.OnPageStateChanged -= OnGamepadPageStateChanged;
+                _gamepadService.OnAlphabet -= OnGamepadAlphabet;
+                _gamepadService.OnSearch -= OnGamepadSearch;
+            }
 
-            _gamepadService.OnDirectionStateChanged -= OnGamepadDirectionStateChanged;
-            _gamepadService.OnSelect -= OnGamepadSelect;
-            _gamepadService.OnBack -= OnGamepadBack;
-            _gamepadService.OnDetails -= OnGamepadDetails;
-            _gamepadService.OnHome -= OnGamepadHome;
-            _gamepadService.OnSystemMenu -= OnGamepadSystemMenu;
-            _gamepadService.OnPageStateChanged -= OnGamepadPageStateChanged;
-            _gamepadService.OnAlphabet -= OnGamepadAlphabet;
-            _gamepadService.OnSearch -= OnGamepadSearch;
-
-            DisposeHome();
-            DisposeRetroAchievementsProgress();
-            DisposeGamepadRepeatTimer();
-            StopAttractModeTimer();
-            DisposePreviewDebounceTimer();
-            DisposeActiveBezelDebounceTimer();
+            Cleanup(DisposeNavigation);
+            if (_navigation != null)
+                Cleanup(() => EndNavigationScroll(resumePreview: false));
+            Cleanup(() => CloseSearch(resumePreview: false));
+            Cleanup(() => CloseAlphabetNavigation(resumePreview: false));
+            Cleanup(() => ClearNodeFallbackOverrides(Items));
+            Cleanup(DisposeHome);
+            Cleanup(DisposeRetroAchievementsProgress);
+            Cleanup(DisposeGamepadRepeatTimer);
+            Cleanup(StopAttractModeTimer);
+            Cleanup(DisposePreviewDebounceTimer);
+            Cleanup(DisposeActiveBezelDebounceTimer);
         }
         finally
         {
@@ -72,10 +78,24 @@ public partial class BigModeViewModel
         }
     }
 
+    private void Cleanup(Action release)
+    {
+        try { release(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            try
+            {
+                _errorService.Report(new ErrorReport("Desktop.CleanupFailed", ErrorSeverity.Warning,
+                    nameof(BigModeViewModel), "BigMode session cleanup failed.", ex));
+            }
+            catch (Exception) { /* A diagnostic failure cannot interrupt rollback. */ }
+        }
+    }
+
     private void StartVideoTeardown()
     {
-        _videoSurfaceA.FrameReady -= OnMainVideoFrameReadyA;
-        _videoSurfaceB.FrameReady -= OnMainVideoFrameReadyB;
+        if (_videoSurfaceA != null) _videoSurfaceA.FrameReady -= OnMainVideoFrameReadyA;
+        if (_videoSurfaceB != null) _videoSurfaceB.FrameReady -= OnMainVideoFrameReadyB;
 
         var mainPlayerA = _mediaPlayerA;
         var mainPlayerB = _mediaPlayerB;
@@ -92,24 +112,37 @@ public partial class BigModeViewModel
         {
             var succeeded = true;
             void RecordFailure() => succeeded = false;
-            var secondaryStopped = ReleaseVideoPlayer(2, secondaryPlayer, secondaryMedia, "SecondaryOnDispose",
-                disposePlayer: true, cleanupFailed: RecordFailure);
-            var mainAStopped = !_retirementFailed[0] && ReleaseVideoPlayer(0, mainPlayerA, mainMediaA, "PreviewOnDispose",
-                disposePlayer: true, cleanupFailed: RecordFailure);
-            var mainBStopped = !_retirementFailed[1] && ReleaseVideoPlayer(1, mainPlayerB, mainMediaB, "PreviewOnDispose",
-                disposePlayer: true, cleanupFailed: RecordFailure);
+            bool Release(int index, MediaPlayer? player, Media? media)
+            {
+                // In a partial construction there may not be a channel at this index yet.
+                if (GetDiagnosticSurface(index) == null)
+                    return true;
+                try
+                {
+                    return ReleaseVideoPlayer(index, player, media, index == 2 ? "SecondaryOnDispose" : "PreviewOnDispose",
+                        disposePlayer: true, cleanupFailed: RecordFailure);
+                }
+                catch (Exception ex)
+                {
+                    _ = ReportVideoIssueAsync("Video.ResourceCleanupFailed", "ReleasePlayer", index, ex);
+                    return false;
+                }
+            }
 
-            // If every native operation on a player failed, its callbacks may
-            // still use the frame buffer. Leave that buffer to VLC's cleanup.
-            succeeded &= mainAStopped && _videoSurfaceA.TryDispose();
-            succeeded &= mainBStopped && _videoSurfaceB.TryDispose();
+            var secondaryStopped = Release(2, secondaryPlayer, secondaryMedia);
+            var mainAStopped = !_retirementFailed[0] && Release(0, mainPlayerA, mainMediaA);
+            var mainBStopped = !_retirementFailed[1] && Release(1, mainPlayerB, mainMediaB);
+
+            // A player whose stop, detach and disposal all failed may still use the buffer.
+            succeeded &= mainAStopped && (_videoSurfaceA?.TryDispose() ?? true);
+            succeeded &= mainBStopped && (_videoSurfaceB?.TryDispose() ?? true);
             succeeded &= secondaryStopped && (_secondaryVideoSurface?.TryDispose() ?? true);
 
             succeeded &= DisposeVlcInstance(_libVlc, 0);
             succeeded &= DisposeVlcInstance(_secondaryLibVlc, 2);
             VideoTeardownSucceeded = succeeded;
         });
-        MediaPlayer = null;
+        Cleanup(() => MediaPlayer = null);
     }
 
     private bool DisposeVlcInstance(IDisposable? instance, int index)

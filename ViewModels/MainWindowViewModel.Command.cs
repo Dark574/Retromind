@@ -472,7 +472,7 @@ public partial class MainWindowViewModel
             return Task.CompletedTask;
 
         var startOnHome = false;
-        return _bigModeSession.OpenAsync(initialTheme => new BigModeViewModel(
+        return _bigModeSession.OpenAsync((initialTheme, takeOwnership) => new BigModeViewModel(
             CreatePreviewOutput?.Invoke(),
             RootItems,
             _currentSettings,
@@ -486,7 +486,8 @@ public partial class MainWindowViewModel
             IsParentalFilterActive,
             startOnHome,
             _gogAchievementsProgressService,
-            _storeAchievementImageCacheService)
+            _storeAchievementImageCacheService,
+            takeOwnership)
             {
                 RequestItchUninstall = _itchWorkflow.UninstallAsync
             },
@@ -499,7 +500,29 @@ public partial class MainWindowViewModel
                 startOnHome = _currentSettings.EnableBigModeHomeScreen &&
                               (App.Current?.IsBigModeOnly == true || GetCurrentSelectedItem() == null);
                 SelectedNode ??= FindFirstVisibleNode();
-            });
+            }, onFailure: ReportBigModeOpenFailure);
+    }
+
+    private void ReportBigModeOpenFailure(Exception exception, bool showDesktop)
+    {
+        var owner = showDesktop ? CurrentWindow : null;
+        if (owner is MainWindow { Opacity: 0 } main && App.Current?.IsBigModeOnly == true)
+            main.ShowDesktopAfterBigModeStartupFailure();
+
+        var message = T("BigMode.OpenFailed",
+            "BigMode could not start. You can continue using the desktop. See the error log for details.");
+        try
+        {
+            _errorService.Report(new ErrorReport("Desktop.BigModeOpenFailed", ErrorSeverity.Warning,
+                nameof(MainWindowViewModel), "BigMode could not start.", exception),
+                notifyUser: owner == null ? null : () =>
+                    !_closingDownloads && owner.IsVisible && !_bigModeSession.IsOpen
+                        ? ShowInfoDialog(owner, message) : Task.CompletedTask);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[CoreApp] BigMode error reporting failed: {ex.GetType().Name}");
+        }
     }
 
     private bool _synchronizingSelectionFromBigMode;

@@ -572,7 +572,8 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
         bool parentalFilterActive,
         bool startOnHome,
         IGogAchievementsProgressService? gogAchievementsProgressService,
-        IStoreAchievementImageCacheService? storeAchievementImageCacheService)
+        IStoreAchievementImageCacheService? storeAchievementImageCacheService,
+        Action<BigModeViewModel>? takeOwnership = null)
     {
         _previewOutput = previewOutput;
         _rootNodes = rootNodes ?? throw new ArgumentNullException(nameof(rootNodes));
@@ -590,110 +591,118 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
             steamAchievementsProgressService,
             gogAchievementsProgressService,
             storeAchievementImageCacheService);
-        InitializeRetroAchievementsOverlay();
-        InitializeSystemMenu();
-
-        // Root = no node context -> default/root theme selection logic
-        ThemeContextNode = null;
-
-        // Keep some theme metadata available for bindings/debug overlays
-
-        // Main preview capability based on the loaded theme (the host may further restrict this).
-        CanShowVideo = _theme.PrimaryVideoEnabled;
-
-        CategoryTitle = Strings.BigMode_MainMenu;
-
-        // Determine the effective hardware decode mode from settings
-        // Accepted values are implementation-defined; typical values are:
-        //  - "none"  : always use software decoding (safest default)
-        //  - "auto"  : let VLC/FFmpeg pick a suitable hardware backend
-        //  - "vaapi" : force VAAPI on compatible Linux systems
-        var hwMode = (_settings.VlcHardwareDecodeMode ?? "none").Trim().ToLowerInvariant();
-        if (hwMode is not ("none" or "auto" or "vaapi"))
-        {
-            // Fallback for unknown/typo values to keep startup stable
-            hwMode = "none";
-        }
-
-        // Linux-friendly VLC options:
-        // --no-osd         : disable VLC overlays (file name, volume, etc.)
-        // --avcodec-hw=...: hardware decode mode from settings (see above)
-        // --quiet          : reduce console noise for normal runtime
-        //
-        // For detailed troubleshooting you can temporarily replace "--quiet" with
-        // e.g. "--verbose=2" and/or set enableDebugLogs: true.
-        string[] vlcOptions =
-        [
-            "--no-osd",
-            $"--avcodec-hw={hwMode}",
-            "--quiet"
-        ];
-
-        // Secondary channel uses an isolated LibVLC instance to avoid cross-player interference.
-        string[] secondaryVlcOptions =
-        [
-            "--no-osd",
-            "--no-audio",
-            $"--avcodec-hw={hwMode}",
-            "--quiet"
-        ];
-
-        // Video surfaces for callback rendering – main channel (A/B crossfade)
-        _videoSurfaceA = new LibVlcVideoSurface(report => OnVideoSurfaceError(0, report), 0);
-        _videoSurfaceA.FrameReady += OnMainVideoFrameReadyA;
-
-        _videoSurfaceB = new LibVlcVideoSurface(report => OnVideoSurfaceError(1, report), 1);
-        _videoSurfaceB.FrameReady += OnMainVideoFrameReadyB;
-
-        // Second video channel
-        _secondaryVideoSurface = new LibVlcVideoSurface(report => OnVideoSurfaceError(2, report), 2);
-        
+        // A constructor that throws cannot return its VM to the caller. The desktop
+        // takes responsibility here, before the first event or native acquisition.
+        takeOwnership?.Invoke(this);
         try
         {
+            InitializeRetroAchievementsOverlay();
+            InitializeSystemMenu();
+
+            // Root = no node context -> default/root theme selection logic
+            ThemeContextNode = null;
+
+            // Keep some theme metadata available for bindings/debug overlays
+
+            // Main preview capability based on the loaded theme (the host may further restrict this).
+            CanShowVideo = _theme.PrimaryVideoEnabled;
+
+            CategoryTitle = Strings.BigMode_MainMenu;
+
+            // Determine the effective hardware decode mode from settings
+            // Accepted values are implementation-defined; typical values are:
+            //  - "none"  : always use software decoding (safest default)
+            //  - "auto"  : let VLC/FFmpeg pick a suitable hardware backend
+            //  - "vaapi" : force VAAPI on compatible Linux systems
+            var hwMode = (_settings.VlcHardwareDecodeMode ?? "none").Trim().ToLowerInvariant();
+            if (hwMode is not ("none" or "auto" or "vaapi"))
+            {
+                // Fallback for unknown/typo values to keep startup stable
+                hwMode = "none";
+            }
+
+            // Linux-friendly VLC options:
+            // --no-osd         : disable VLC overlays (file name, volume, etc.)
+            // --avcodec-hw=...: hardware decode mode from settings (see above)
+            // --quiet          : reduce console noise for normal runtime
+            //
+            // For detailed troubleshooting you can temporarily replace "--quiet" with
+            // e.g. "--verbose=2" and/or set enableDebugLogs: true.
+            string[] vlcOptions =
+            [
+                "--no-osd",
+                $"--avcodec-hw={hwMode}",
+                "--quiet"
+            ];
+
+            // Secondary channel uses an isolated LibVLC instance to avoid cross-player interference.
+            string[] secondaryVlcOptions =
+            [
+                "--no-osd",
+                "--no-audio",
+                $"--avcodec-hw={hwMode}",
+                "--quiet"
+            ];
+
+            // Video surfaces for callback rendering – main channel (A/B crossfade)
+            _videoSurfaceA = CreateSurface(0);
+            _videoSurfaceA.FrameReady += OnMainVideoFrameReadyA;
+
+            _videoSurfaceB = CreateSurface(1);
+            _videoSurfaceB.FrameReady += OnMainVideoFrameReadyB;
+
+            // Second video channel
+            _secondaryVideoSurface = CreateSurface(2);
+
             if (_previewOutput == null)
             {
                 _libVlc = new LibVLC(enableDebugLogs: false, vlcOptions);
                 _secondaryLibVlc = new LibVLC(enableDebugLogs: false, secondaryVlcOptions);
-                _mediaPlayerA = CreateMediaPlayerForSurface(_libVlc, _videoSurfaceA, index: 0);
-                _mediaPlayerB = CreateMediaPlayerForSurface(_libVlc, _videoSurfaceB, index: 1);
-                _secondaryPlayer = CreateMediaPlayerForSurface(_secondaryLibVlc, _secondaryVideoSurface, index: 2);
+                InitializePlayer(out _mediaPlayerA, _libVlc, _videoSurfaceA, index: 0);
+                InitializePlayer(out _mediaPlayerB, _libVlc, _videoSurfaceB, index: 1);
+                InitializePlayer(out _secondaryPlayer, _secondaryLibVlc, _secondaryVideoSurface, index: 2);
                 MediaPlayer = _mediaPlayerA;
             }
+
+            ForceExitCommand = new AsyncRelayCommand(HardExitBigMode);
+
+            // Subscribe to gamepad events (raised on SDL thread; handler methods must marshal if they touch UI state)
+            _gamepadService.OnDirectionStateChanged += OnGamepadDirectionStateChanged;
+            _gamepadService.OnSelect += OnGamepadSelect;
+            _gamepadService.OnBack += OnGamepadBack;
+            _gamepadService.OnDetails += OnGamepadDetails;
+            _gamepadService.OnHome += OnGamepadHome;
+            _gamepadService.OnSystemMenu += OnGamepadSystemMenu;
+            _gamepadService.OnPageStateChanged += OnGamepadPageStateChanged;
+            _gamepadService.OnAlphabet += OnGamepadAlphabet;
+            _gamepadService.OnSearch += OnGamepadSearch;
+
+            InitializeNavigation();
+
+            InitializeHome(startOnHome);
+
+            // Ensure counters are in a known state even if the restored state
+            // did not activate a game list yet
+            UpdateGameCounters();
+
+            // After construction: prepare a possible background channel based on the current theme
+            UpdateSecondaryBackgroundVideo();
+
+            // Start attract-mode timer (if configured by the theme)
+            InitializeAttractModeTimer();
         }
-        catch
+        catch when (takeOwnership == null)
         {
-            // No host is published yet. Release any players whose creation
-            // completed before setup failed.
-            StartVideoTeardown();
+            // Standalone callers have no presentation owner to roll back construction.
+            Dispose();
             throw;
         }
+    }
 
-        ForceExitCommand = new AsyncRelayCommand(HardExitBigMode);
-
-        // Subscribe to gamepad events (raised on SDL thread; handler methods must marshal if they touch UI state)
-        _gamepadService.OnDirectionStateChanged += OnGamepadDirectionStateChanged;
-        _gamepadService.OnSelect += OnGamepadSelect;
-        _gamepadService.OnBack += OnGamepadBack;
-        _gamepadService.OnDetails += OnGamepadDetails;
-        _gamepadService.OnHome += OnGamepadHome;
-        _gamepadService.OnSystemMenu += OnGamepadSystemMenu;
-        _gamepadService.OnPageStateChanged += OnGamepadPageStateChanged;
-        _gamepadService.OnAlphabet += OnGamepadAlphabet;
-        _gamepadService.OnSearch += OnGamepadSearch;
-
-        InitializeNavigation();
-
-        InitializeHome(startOnHome);
-        
-        // Ensure counters are in a known state even if the restored state
-        // did not activate a game list yet
-        UpdateGameCounters();
-        
-        // After construction: prepare a possible background channel based on the current theme
-        UpdateSecondaryBackgroundVideo();
-        
-        // Start attract-mode timer (if configured by the theme)
-        InitializeAttractModeTimer();
+    private LibVlcVideoSurface CreateSurface(int index)
+    {
+        void Report(ErrorReport report) => OnVideoSurfaceError(index, report);
+        return _previewOutput?.CreateSurface(index, Report) ?? new LibVlcVideoSurface(Report, index);
     }
 
     private void ApplyRandomizedMedia(
@@ -745,23 +754,33 @@ public partial class BigModeViewModel : ViewModelBase, IDisposable
             item.SetActiveAsset(type, selected.RelativePath);
     }
 
-    private MediaPlayer CreateMediaPlayerForSurface(LibVLC libVlc, LibVlcVideoSurface surface, int index)
+    // Assign the session slot before setup can fail. The normal worker teardown
+    // also owns a partially configured player and its registered callbacks.
+    private void InitializePlayer(out MediaPlayer slot, LibVLC libVlc, LibVlcVideoSurface surface, int index)
     {
         var player = new VlcPreviewPlayer(libVlc);
+        slot = player;
+        player.Volume = index == 2 ? 0 : 100;
+        player.Scale = 0f; // Scale to fill the control.
+        player.SetVideoFormatCallbacks(surface.VideoFormat, surface.VideoCleanup);
+        player.SetVideoCallbacks(surface.VideoLock, surface.VideoUnlock, surface.VideoDisplay);
+        player.AttachEvents(
+            index == 2 ? () => OnSecondaryBackgroundEndReached(player) : () => OnPreviewEndReached(index, player),
+            () => OnVideoEncounteredError(index, player));
+    }
+
+    private MediaPlayer CreateMediaPlayerForSurface(LibVLC libVlc, LibVlcVideoSurface surface, int index)
+    {
+        MediaPlayer? player = null;
         try
         {
-            player.Volume = index == 2 ? 0 : 100;
-            player.Scale = 0f; // Scale to fill the control.
-            player.SetVideoFormatCallbacks(surface.VideoFormat, surface.VideoCleanup);
-            player.SetVideoCallbacks(surface.VideoLock, surface.VideoUnlock, surface.VideoDisplay);
-            player.AttachEvents(
-                index == 2 ? () => OnSecondaryBackgroundEndReached(player) : () => OnPreviewEndReached(index, player),
-                () => OnVideoEncounteredError(index, player));
+            InitializePlayer(out player, libVlc, surface, index);
             return player;
         }
         catch
         {
-            ReleaseVideoPlayer(index, player, null, "OnSetupFailure", disposePlayer: true);
+            if (player != null)
+                ReleaseVideoPlayer(index, player, null, "OnSetupFailure", disposePlayer: true);
             throw;
         }
     }

@@ -25,7 +25,8 @@ internal sealed class DesktopBigModeSession
     private readonly Action<string, Exception>? _reportCleanupFailure;
     private Presentation? _presentation;
     private Task _closeTask = Task.CompletedTask;
-    private bool _opening;
+    private TaskCompletionSource? _opening;
+    private FailedOpening? _failedOpening;
     private bool _shutdownRequested;
 
     internal DesktopBigModeSession(
@@ -51,12 +52,18 @@ internal sealed class DesktopBigModeSession
     internal BigModeViewModel? ActiveViewModel => _presentation is { IsClosing: false } open ? open.ViewModel : null;
     internal event Action? ContentChanged;
 
-    internal async Task OpenAsync(Func<Theme, BigModeViewModel> createViewModel, Action? prepare = null)
+    internal Task OpenAsync(Func<Theme, BigModeViewModel> createViewModel, Action? prepare = null) =>
+        OpenAsync((theme, _) => createViewModel(theme), prepare);
+
+    internal async Task OpenAsync(Func<Theme, Action<BigModeViewModel>, BigModeViewModel> createViewModel,
+        Action? prepare = null, Action<Exception, bool>? onFailure = null)
     {
-        if (IsOpen || _opening || _shutdownRequested)
+        if (IsOpen || _opening != null || _shutdownRequested)
             return;
 
-        _opening = true;
+        // Shutdown joins the lifetime of the attempt, not its exception. Publish
+        // the gate before invoking any callback that could request shutdown.
+        var opening = _opening = new(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             var (generation, runningTrim) = _heapTrim.BeginSession();
@@ -66,13 +73,22 @@ internal sealed class DesktopBigModeSession
 
             await OpenCoreAsync(createViewModel, prepare, generation);
         }
+        catch (Exception ex) when (onFailure != null && ex is not OutOfMemoryException)
+        {
+            if (_failedOpening != null)
+                _failedOpening.Report = showDesktop => onFailure(ex, showDesktop);
+            else
+                onFailure(ex, true);
+        }
         finally
         {
-            _opening = false;
+            _opening = null;
+            opening.SetResult();
         }
     }
 
-    private async Task OpenCoreAsync(Func<Theme, BigModeViewModel> createViewModel, Action? prepare, long generation)
+    private async Task OpenCoreAsync(Func<Theme, Action<BigModeViewModel>, BigModeViewModel> createViewModel,
+        Action? prepare, long generation)
     {
         var window = _getWindow();
         var desktopWindows = new List<DesktopWindow>();
@@ -98,7 +114,7 @@ internal sealed class DesktopBigModeSession
             // BigMode opens at the virtual root, with its own theme setting.
             var initialThemePath = GetEffectiveThemePath(null);
             var initialTheme = ThemeLoader.LoadTheme(initialThemePath);
-            viewModel = createViewModel(initialTheme);
+            viewModel = createViewModel(initialTheme, partial => viewModel = partial);
             host = new BigModeHostView
             {
                 Focusable = true,
@@ -142,7 +158,8 @@ internal sealed class DesktopBigModeSession
                 }
                 else
                 {
-                    presentation?.ThemeSwitcher.Dispose();
+                    if (presentation != null)
+                        RunCleanupStep("BigMode theme switcher", presentation.ThemeSwitcher.Dispose);
                     try
                     {
                         if (viewModel != null)
@@ -150,17 +167,21 @@ internal sealed class DesktopBigModeSession
                     }
                     finally
                     {
-                        host?.RetireThemeContent();
+                        if (host != null)
+                            RunCleanupStep("BigMode theme host", host.RetireThemeContent);
                     }
                 }
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[CoreApp] BigMode rollback failed: {ex}");
+                ReportCleanupFailure("BigMode rollback", ex);
             }
             finally
             {
-                RestoreDesktopWindows(window, previousWindowState, desktopWindows);
+                if (_shutdownRequested)
+                    _failedOpening = new(window, previousWindowState, desktopWindows);
+                else
+                    RestoreDesktopWindows(window, previousWindowState, desktopWindows);
             }
 
             throw;
@@ -171,10 +192,17 @@ internal sealed class DesktopBigModeSession
     {
         _shutdownRequested = true;
         _ = _heapTrim.CancelAndGetRunning();
-        return _closeTask;
+        return _opening?.Task ?? _closeTask;
     }
 
-    internal void ResumeAfterCancelledShutdown() => _shutdownRequested = false;
+    internal void ResumeAfterCancelledShutdown()
+    {
+        _shutdownRequested = false;
+        if (_failedOpening is not { } failed) return;
+        _failedOpening = null;
+        RestoreDesktopWindows(failed.Window, failed.State, failed.Windows);
+        failed.Report?.Invoke(true);
+    }
 
     internal bool CaptureShutdownNavigation() => ActiveViewModel?.CaptureNavigationState() == true;
 
@@ -184,19 +212,25 @@ internal sealed class DesktopBigModeSession
         var runningTrim = _heapTrim.CancelAndGetRunning();
         try
         {
+            if (_opening != null)
+                await _opening.Task;
+            var hidden = _presentation?.DesktopWindows ?? _failedOpening?.Windows;
+            // Preserve the original diagnostic even on final shutdown, without opening a dialog.
+            _failedOpening?.Report?.Invoke(false);
+            _failedOpening = null;
             if (_presentation is { } presentation)
-            {
                 await CloseOnUiThread(presentation, restoreDesktop: false);
-                // Hidden windows no longer belong to the main window for shutdown.
-                for (var index = presentation.DesktopWindows.Count - 1; index >= 0; index--)
+            else
+                await _closeTask;
+
+            // Hiding a window detached it from its owner. Include failed openings.
+            if (hidden != null)
+                for (var index = hidden.Count - 1; index >= 0; index--)
                 {
-                    var child = presentation.DesktopWindows[index].Window;
+                    var child = hidden[index].Window;
                     if (child.PlatformImpl != null)
                         RunCleanupStep("BigMode hidden window close", child.Close);
                 }
-            }
-            else
-                await _closeTask;
         }
         finally
         {
@@ -351,10 +385,17 @@ internal sealed class DesktopBigModeSession
 
     private void ReportCleanupFailure(string step, Exception exception)
     {
-        if (_reportCleanupFailure != null)
-            _reportCleanupFailure(step, exception);
-        else
-            Debug.WriteLine($"[CoreApp] {step} failed: {exception}");
+        try
+        {
+            if (_reportCleanupFailure != null)
+                _reportCleanupFailure(step, exception);
+            else
+                Debug.WriteLine($"[CoreApp] {step} failed: {exception}");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[CoreApp] Cleanup reporting failed: {ex.GetType().Name}");
+        }
     }
 
     private async Task PlayAsync(Presentation presentation, MediaItem item)
@@ -437,6 +478,11 @@ internal sealed class DesktopBigModeSession
     }
 
     private sealed record DesktopWindow(Window Window, Window Owner, PixelPoint Position, Size Size, WindowState State);
+
+    private sealed record FailedOpening(Window? Window, WindowState State, IReadOnlyList<DesktopWindow> Windows)
+    {
+        internal Action<bool>? Report { get; set; }
+    }
 
     private sealed record Presentation(BigModeViewModel ViewModel, BigModeHostView Host,
         WindowState PreviousWindowState, BigModeThemeSwitcher ThemeSwitcher, long Generation,
