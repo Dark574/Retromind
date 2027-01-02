@@ -3,6 +3,7 @@ using System.Globalization;
 using Retromind.Helpers;
 using Retromind.Models;
 using Retromind.Services;
+using Retromind.Services.Downloads;
 using Retromind.Services.Stores.Gog.Comet;
 using Retromind.Services.Stores.Gog.Playtime;
 using Retromind.Tests.TestInfrastructure;
@@ -13,6 +14,102 @@ public sealed class LaunchObservationFailureTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(20);
     private const string FaultMessage = "synthetic direct observation failure";
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    public async Task GameplayAndCometLifetimesAreIndependentOfStatistics(bool recordStatistics, bool cancel, bool stop)
+    {
+        using var fixture = new GameFixture();
+        using var deadline = new CancellationTokenSource(Deadline);
+        using var tracking = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var item = fixture.Item;
+        item.PauseDownloadsWhilePlaying = true;
+        var errors = new RecordingErrorService();
+        var manager = new DownloadManagerService(Path.Combine(item.WorkingDirectory!, "queue.json"), errors, TimeProvider.System);
+        manager.UpdateSettings(new() { GameplayDownloads = GameplayDownloadMode.PauseForSelected });
+        var comet = new RecordingComet();
+        var playtime = new RecordingPlaytime();
+        var processes = new LaunchProcessService();
+        var registrations = new List<(string Id, bool Pause)>();
+        var ended = 0;
+        var launcher = fixture.CreateLauncher(processes, errors, playtime, comet, (id, pause) =>
+        {
+            registrations.Add((id, pause));
+            return new CountedSession(manager.BeginGameplaySession(id, pause), () => ended++);
+        });
+        var launch = launcher.LaunchAsync(item, recordStatistics: recordStatistics, cancellationToken: tracking.Token);
+        Process? game = null;
+        try
+        {
+            game = await fixture.GetLiveGameAsync(deadline.Token);
+            await fixture.ReadStartLogAsync(deadline.Token);
+            Assert.Equal(1, comet.StartCalls);
+            Assert.Equal((item.Id, true), Assert.Single(registrations));
+            Assert.True(manager.IsPlaying(item.Id));
+            Assert.True(manager.IsPausedForGameplay);
+            Assert.Null(manager.TryBeginExclusiveInstallAccess(item.Id));
+            Assert.Equal(0, ended);
+            Assert.Empty(playtime.Durations);
+
+            if (cancel)
+                await tracking.CancelAsync();
+            else if (stop)
+            {
+                var window = TimeSpan.FromSeconds(5);
+                Assert.Equal(LaunchSessionStopRequestResult.ForceStopArmed,
+                    await processes.RequestActiveSessionStopAsync(TimeSpan.Zero, window, deadline.Token));
+                Assert.False(game.HasExited);
+                Assert.Equal(LaunchSessionStopRequestResult.ForceStopRequested,
+                    await processes.RequestActiveSessionStopAsync(TimeSpan.Zero, window, deadline.Token));
+            }
+            else
+                fixture.ReleaseGame();
+
+            var result = await launch.WaitAsync(deadline.Token);
+            Assert.Equal(LaunchOutcome.Started, result.Outcome);
+            Assert.Equal(!cancel, result.WasSessionTracked);
+            Assert.Equal(stop, result.WasStoppedByUser);
+            Assert.Equal(cancel, !game.HasExited);
+            Assert.Equal(LaunchSessionStopRequestResult.NotAvailable, await launcher.RequestActiveSessionStopAsync());
+            Assert.Single(registrations);
+            Assert.Equal(1, ended);
+            Assert.False(manager.IsPlaying(item.Id));
+            Assert.False(manager.IsPausedForGameplay);
+            using var access = manager.TryBeginExclusiveInstallAccess(item.Id);
+            Assert.NotNull(access);
+            Assert.Equal(cancel ? 1 : 0, comet.ImmediateDisposals);
+            Assert.Equal(cancel ? 0 : 1, comet.CompleteCalls);
+            var reports = recordStatistics && !cancel ? 1 : 0;
+            Assert.Equal(reports, item.PlayCount);
+            Assert.Equal(reports, playtime.Durations.Count);
+            Assert.Equal(reports, playtime.SyncRequests);
+            Assert.Empty(errors.Reports);
+        }
+        finally
+        {
+            fixture.ReleaseGame();
+            using (game)
+            {
+                if (game != null) await game.WaitForExitAsync().WaitAsync(Deadline);
+            }
+            await launch.WaitAsync(Deadline);
+            manager.Release();
+        }
+    }
+
+    private sealed class CountedSession(IDisposable session, Action ended) : IDisposable
+    {
+        public void Dispose()
+        {
+            session.Dispose();
+            ended();
+        }
+    }
 
     [Theory]
     [InlineData(false, true)]
@@ -450,14 +547,14 @@ public sealed class LaunchObservationFailureTests
         internal LaunchLogService Logs { get; }
 
         internal LauncherService CreateLauncher(LaunchProcessService processes, RecordingErrorService errors,
-            RecordingPlaytime playtime, RecordingComet comet)
+            RecordingPlaytime playtime, RecordingComet comet, Func<string, bool, IDisposable>? beginSession = null)
         {
             var settings = new AppSettings { EnableGogGalaxyIntegration = true };
             return new LauncherService(_temp.RootPath, settings, Logs,
                 new LaunchPlaylistService(_temp.RootPath, errors), new LaunchEnvironmentService(),
                 new WinePrefixService(_temp.RootPath, settings), processes,
                 new ProtonPrefixRelocationService(_temp.RootPath, settings), new SteamProcessTrackingService(),
-                comet, playtime, errors);
+                comet, playtime, errors, beginItemGameplaySession: beginSession);
         }
 
         internal async Task<Process> GetLiveGameAsync(CancellationToken ct)
@@ -493,14 +590,20 @@ public sealed class LaunchObservationFailureTests
     private sealed class RecordingComet : IGogCometSessionService, IGogCometGameSession
     {
         internal TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int StartCalls { get; private set; }
+        internal int CompleteCalls { get; private set; }
         internal int ImmediateDisposals { get; private set; }
 
         public Task<IGogCometGameSession?> TryStartAsync(
-            MediaItem item, Action<CometProcessLifetime> startProcess, CancellationToken ct = default) =>
-            Task.FromResult<IGogCometGameSession?>(this);
+            MediaItem item, Action<CometProcessLifetime> startProcess, CancellationToken ct = default)
+        {
+            StartCalls++;
+            return Task.FromResult<IGogCometGameSession?>(this);
+        }
 
         public Task CompleteAsync(CancellationToken ct = default)
         {
+            CompleteCalls++;
             Completed.TrySetResult();
             return Task.CompletedTask;
         }

@@ -12,6 +12,39 @@ namespace Retromind.Tests.ViewModels;
 public sealed class EditMediaViewModelLaunchPreviewTests
 {
     [Fact]
+    public void PreviewFollowsMovedLibraryAndHonoursExplicitlyEmptyWrappersWithoutStartingTheGame()
+    {
+        using var temp = new TemporaryDirectory();
+        const string relative = "Library/Spiele/Grüner Hügel.sh";
+        var executable = temp.CreateFile("original/" + relative, "#!/bin/sh\ntouch started\n");
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var item = new MediaItem("Portable")
+        {
+            Files = [new() { Kind = MediaFileKind.LibraryRelative, Path = relative }],
+            LauncherArgs = "--name \"Äußerer Ring\"",
+            NativeWrappersOverride = []
+        };
+        var node = new MediaNode("Spiele")
+        {
+            Items = [item],
+            NativeWrappersOverride = [new() { Path = "/unused/inherited-wrapper" }]
+        };
+        using (new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("original", "Retromind.AppImage"))))
+            Assert.Equal(executable, item.GetPrimaryLaunchPath());
+
+        Directory.Move(temp.GetPath("original"), temp.GetPath("Neue Wurzel"));
+        using var environment = new EnvironmentVariableScope(("APPIMAGE", temp.GetPath("Neue Wurzel", "Retromind.AppImage")));
+        using var editor = CreateEditor(item, node, new AppSettings());
+        var preview = editor.PreviewText;
+
+        Assert.Contains(temp.GetPath("Neue Wurzel", relative), preview);
+        Assert.Contains("\"Äußerer Ring\"", preview);
+        Assert.DoesNotContain("inherited-wrapper", preview);
+        Assert.Equal(relative, Assert.Single(item.Files).Path);
+        Assert.False(File.Exists(temp.GetPath("Neue Wurzel", "Library", "Spiele", "started")));
+    }
+
+    [Fact]
     public void PreviewText_LeavesExistingPrefixAndExternalProfileLinkUnchanged()
     {
         using var temp = new TemporaryDirectory();

@@ -203,8 +203,7 @@ public sealed class LauncherService
         var isDelegatedCommand = watchedProcessName == null && IsDelegatedCommand(item);
         var ownership = !isDelegatedCommand && OperatingSystem.IsLinux() ? new LaunchProcessOwnership() : null;
         var watchedProcessWasAlreadyRunning = false;
-        var steamProcessTrackingSession = watchedProcessName == null &&
-                                          isDelegatedCommand &&
+        var steamProcessTrackingSession = isDelegatedCommand &&
                                           SteamAppIdResolver.TryGetAppId(item, out var steamAppId)
             ? _steamProcessTrackingService.Prepare(steamAppId, item.Title)
             : null;
@@ -288,11 +287,12 @@ public sealed class LauncherService
         // The OS call has returned. A shell handoff can succeed without returning a process handle.
         var processStartedAt = stopwatch.Elapsed;
         var sessionStartedAtUtc = DateTimeOffset.UtcNow;
-        var ownershipPrepared = true;
+        LaunchObservationMode observationMode;
         Task initialLogWriteTask;
         ProcessObservationResult observation = default;
         try
         {
+            var ownershipPrepared = true;
             if (process != null && ownership is { IsMarked: true })
             {
                 ownershipPrepared = TryAfterStart("AttachRoot", () =>
@@ -302,7 +302,9 @@ public sealed class LauncherService
                 }, fallback: false);
             }
 
-            if (ownershipPrepared && watchedProcessName == null && !isDelegatedCommand && process != null)
+            observationMode = LaunchObservationDecision.Select(watchedProcessName != null, isDelegatedCommand,
+                ownershipPrepared, hasProcess: process != null);
+            if (observationMode == LaunchObservationMode.Direct && process != null)
             {
                 activeSession = TryAfterStart<ActiveLaunchSessionRegistration?>("RegisterStopSession", () =>
                     ownership is { IsMarked: true } || !process.HasExited
@@ -363,7 +365,7 @@ public sealed class LauncherService
             elapsed,
             processStartedAt,
             isDelegatedCommand,
-            tracksByName: watchedProcessName != null && ownershipPrepared,
+            tracksByName: observationMode == LaunchObservationMode.ProcessName,
             wasStoppedByUser,
             recordStatistics,
             consoleOutput);
@@ -428,19 +430,19 @@ public sealed class LauncherService
             ObservedProcessExit? observedExit = null;
             try
             {
-                if (ownershipPrepared && watchedProcessName != null)
+                if (observationMode == LaunchObservationMode.ProcessName && watchedProcessName is { } name)
                 {
                     trackingMode = "ProcessName";
                     trackingPhase = "WatchProcessByName";
                     var watchOutcome = await _launchProcessService.WatchProcessByNameAsync(
-                            watchedProcessName,
+                            name,
                             watchedProcessWasAlreadyRunning,
                             cancellationToken,
                             onProcessesDetected: _ =>
                             {
                                 ConfirmGameplaySession();
                                 if (ownership != null)
-                                    activeSession ??= _launchProcessService.BeginOwnedWatchedSession(watchedProcessName, ownership);
+                                    activeSession ??= _launchProcessService.BeginOwnedWatchedSession(name, ownership);
                             },
                             ownership: ownership is { IsMarked: true } ? ownership : null)
                         .ConfigureAwait(false);
@@ -448,15 +450,16 @@ public sealed class LauncherService
                     {
                         ProcessWatchOutcome.Tracked => new(ProcessObservationOutcome.ObservedEnd),
                         ProcessWatchOutcome.NotFound => new(ProcessObservationOutcome.ExpectedProcessNotFound,
-                            MissingWatchedProcessName: watchedProcessName),
+                            MissingWatchedProcessName: name),
                         _ => new(ProcessObservationOutcome.Unattributed)
                     };
                 }
 
                 if (process is not { } startedProcess)
-                    return new(isDelegatedCommand ? ProcessObservationOutcome.Handoff : ProcessObservationOutcome.Unattributed);
+                    return new(observationMode == LaunchObservationMode.Handoff
+                        ? ProcessObservationOutcome.Handoff : ProcessObservationOutcome.Unattributed);
 
-                if (isDelegatedCommand)
+                if (observationMode == LaunchObservationMode.Handoff)
                 {
                     trackingMode = steamProcessTrackingSession != null ? "SteamAppId" : "DelegatedCommand";
                     trackingPhase = "ObserveHandoff";
@@ -465,7 +468,7 @@ public sealed class LauncherService
                             .ConfigureAwait(false))
                         observedExit = new(startedProcess.ExitCode, ObservedExitSource.Handoff);
 
-                    if (steamProcessTrackingSession == null || observedExit is { Code: not 0 })
+                    if (!LaunchObservationDecision.ShouldTrackSteam(steamProcessTrackingSession, observedExit))
                         return new(ProcessObservationOutcome.Handoff, Exit: observedExit);
 
                     trackingPhase = "TrackSteamAppId";
@@ -489,11 +492,11 @@ public sealed class LauncherService
 
                 trackingMode = "DirectProcess";
                 trackingPhase = "WaitForExit";
-                if (_beginGameplaySession != null && ownershipPrepared && !startedProcess.HasExited)
+                if (_beginGameplaySession != null && observationMode == LaunchObservationMode.Direct && !startedProcess.HasExited)
                     ConfirmGameplaySession();
                 await _launchProcessService.WaitForProcessExitAsync(startedProcess, cancellationToken).ConfigureAwait(false);
                 observedExit = new(startedProcess.ExitCode, ObservedExitSource.DirectRoot);
-                if (!ownershipPrepared)
+                if (observationMode == LaunchObservationMode.RootOnly)
                 {
                     // The root handle is still usable, but attribution, stop targets and a game end are unproven.
                     return new(ProcessObservationOutcome.Failed, Exit: observedExit);

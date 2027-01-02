@@ -78,9 +78,11 @@ public sealed class LauncherServiceTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GameplaySession_SteamStartsOnlyWhenConfirmedAndRegistersOnce(bool confirmed)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task GameplaySession_SteamStartsOnlyWhenConfirmedAndRegistersOnce(bool confirmed, bool recordStatistics)
     {
         using var temp = new TemporaryDirectory();
         var item = CreateSteamCommandItem(temp, "Steam gameplay");
@@ -102,11 +104,44 @@ public sealed class LauncherServiceTests
             return new GameplayProbe(() => disposed++);
         });
 
-        var result = await launcher.LaunchAsync(item, recordStatistics: false);
+        var result = await launcher.LaunchAsync(item, recordStatistics: recordStatistics);
 
+        Assert.Equal(1, tracker.PrepareCalls);
+        Assert.Equal(1, tracker.TrackCalls);
         Assert.Equal(confirmed, result.WasSessionTracked);
         Assert.Equal(confirmed ? 1 : 0, entered);
         Assert.Equal(entered, disposed);
+        Assert.Equal(recordStatistics ? 1 : 0, item.PlayCount);
+        Assert.Equal(recordStatistics && confirmed ? TimeSpan.FromSeconds(20) : TimeSpan.Zero, item.TotalPlayTime);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SteamWithoutAppIdIsOnlyAHandoff(bool recordStatistics)
+    {
+        using var temp = new TemporaryDirectory();
+        var item = CreateSteamCommandItem(temp, "Steam client");
+        item.CustomFields.Clear();
+        item.LauncherArgs = "-silent";
+        item.OverrideWatchProcess = " ";
+        var tracker = new StubSteamProcessTrackingService(TimeSpan.FromSeconds(20));
+        var entered = 0;
+        var launcher = CreateGameplayLauncher(temp, new LaunchProcessService(), tracker, _ =>
+        {
+            entered++;
+            return new GameplayProbe(() => { });
+        });
+
+        var result = await launcher.LaunchAsync(item, recordStatistics: recordStatistics);
+
+        Assert.Equal(LaunchResult.Started, result);
+        Assert.Equal(0, tracker.PrepareCalls);
+        Assert.Equal(0, tracker.TrackCalls);
+        Assert.Equal(0, entered);
+        Assert.Equal(LaunchSessionStopRequestResult.NotAvailable, await launcher.RequestActiveSessionStopAsync());
+        Assert.Equal(recordStatistics ? 1 : 0, item.PlayCount);
+        Assert.Equal(TimeSpan.Zero, item.TotalPlayTime);
     }
 
     [Fact]
