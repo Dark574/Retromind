@@ -242,12 +242,26 @@ public partial class MainWindowViewModel
         if (targetNode == null) targetNode = SelectedNode;
         if (targetNode == null || CurrentWindow is not { } owner) return;
 
+        var target = CaptureImportTarget(targetNode);
+        bool IsCurrent() => target != null && IsImportTargetCurrent(target);
+
+        async Task<bool> CheckTargetAsync()
+        {
+            if (IsCurrent()) return true;
+            await ShowImportTargetChangedAsync(owner);
+            return false;
+        }
+
+        if (!await CheckTargetAsync()) return;
+
         var discoveredSteamApps = new List<string>();
         var items = await _storeService.ImportSteamGamesAsync(discoveredSteamAppsPaths: discoveredSteamApps);
+        if (!await CheckTargetAsync()) return;
+
         if (items.Count == 0)
         {
             var tryManual = await ShowConfirmDialog(owner, Strings.Dialog_NoSteamGamesFound_SelectPath);
-            if (!tryManual) return;
+            if (!tryManual || !await CheckTargetAsync()) return;
 
             var storageProvider = StorageProvider ?? owner.StorageProvider;
             var folders = await storageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -256,10 +270,11 @@ public partial class MainWindowViewModel
                 AllowMultiple = false
             });
 
-            if (folders.Count == 0) return;
+            if (folders.Count == 0 || !await CheckTargetAsync()) return;
             var manualPath = folders[0].Path.LocalPath;
             discoveredSteamApps.Clear();
             items = await _storeService.ImportSteamGamesAsync(manualPath, discoveredSteamApps);
+            if (!await CheckTargetAsync()) return;
 
             if (items.Count == 0)
             {
@@ -272,24 +287,28 @@ public partial class MainWindowViewModel
         if (!await ShowConfirmDialog(owner, message))
             return;
 
-        StoreSteamLibraryPaths(discoveredSteamApps);
-
-        var itemsToAdd = GetNewSteamImportItems(items, targetNode.Items);
-
-        if (itemsToAdd.Count == 0) return;
-
-        ApplyEffectiveDefaultEmulator(targetNode, itemsToAdd);
-        ApplyEffectiveParentalProtection(targetNode, itemsToAdd);
-
-        await UiThreadHelper.InvokeAsync(() =>
+        await UiThreadHelper.InvokeAsync(async () =>
         {
+            // Validate and publish in one dispatcher turn, including paths for duplicate-only imports.
+            if (!IsCurrent())
+            {
+                await ShowImportTargetChangedAsync(owner);
+                return;
+            }
+
+            StoreSteamLibraryPaths(discoveredSteamApps);
+            var itemsToAdd = GetNewSteamImportItems(items, targetNode.Items);
+            if (itemsToAdd.Count == 0) return;
+
+            ApplyEffectiveDefaultEmulator(targetNode, itemsToAdd);
+            ApplyEffectiveParentalProtection(targetNode, itemsToAdd);
             InsertMediaItemsOptimized(targetNode.Items, itemsToAdd);
 
             if (IsNodeInCurrentView(targetNode))
                 UpdateContent();
-        });
 
-        await SaveData();
+            await SaveData();
+        });
     }
 
     internal static List<MediaItem> GetNewSteamImportItems(
