@@ -188,19 +188,83 @@ internal static partial class LinuxFileSystemHelper
                (status.Mode & ~FileTypeMask) == (int)mode;
     }
 
-    internal static bool IsRegularFile(string path)
+    internal static bool IsRegularFile(string path) => TryRegularFile(CurrentDirectory, path, 0) == true;
+
+    // EPERM (filtered syscall), EINVAL, ENOSYS or EOPNOTSUPP.
+    private static bool TypeQueryUnavailable(int errno) => errno is 1 or 22 or 38 or 95;
+
+    // A missing type query is distinct from an absent or non-regular file.
+    private static bool? TryRegularFile(int directory, string path, int flags)
     {
         try
         {
-            // Follow symlinks as the importer does, while excluding special files and broken links.
-            return Statx(CurrentDirectory, path, 0, FileType, out var status) == 0 &&
-                   (status.Mask & FileType) != 0 && (status.Mode & FileTypeMask) == RegularFile;
+            if (Statx(directory, path, flags, FileType, out var status) != 0)
+                return TypeQueryUnavailable(Marshal.GetLastPInvokeError()) ? null : false;
+            return (status.Mask & FileType) == 0 ? null : (status.Mode & FileTypeMask) == RegularFile;
         }
         catch (EntryPointNotFoundException)
         {
-            return false;
+            return null;
         }
     }
+
+    internal static bool IsRegularImportFile(string path) => IsRegularImportFile(CurrentDirectory, path, 0);
+
+    private static bool IsRegularImportFile(int directory, string path, int flags)
+    {
+        if (!OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("Folder import requires Linux file type checks.");
+        if (TryRegularFile(directory, path, flags) is { } regular)
+            return regular;
+
+        // Only the folder import permits a legacy type check. Unlike statx, struct stat
+        // is ABI-specific. Never guess its layout or turn a missing API into an empty scan.
+        if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            throw new PlatformNotSupportedException("Folder import requires statx on this platform.");
+        try
+        {
+            if (FileStatusAt(directory, path, out var status, flags) == 0)
+                return (status.Mode & FileTypeMask) == RegularFile;
+            if (TypeQueryUnavailable(Marshal.GetLastPInvokeError()))
+                throw new PlatformNotSupportedException("Folder import requires statx or fstatat.");
+            return false;
+        }
+        catch (EntryPointNotFoundException ex)
+        {
+            throw new PlatformNotSupportedException("Folder import requires statx or fstatat.", ex);
+        }
+    }
+
+    // Follow selected links, but never block on a FIFO swapped in after enumeration.
+    // Validate the open descriptor, so a second path lookup cannot redirect the read.
+    internal static FileStream OpenImportCue(string path)
+    {
+        const int flags = 0x80000 | 0x800 | 0x100; // O_CLOEXEC | O_NONBLOCK | O_NOCTTY
+        var fd = Open(path, flags, 0);
+        if (fd < 0)
+            throw FileError("Could not open CUE file", Marshal.GetLastPInvokeError());
+        var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
+        try
+        {
+            if (!IsRegularImportFile(fd, "", EmptyPath))
+                throw new IOException("The opened CUE file is not regular.");
+            return new FileStream(handle, FileAccess.Read);
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct LinuxX64Stat
+    {
+        [FieldOffset(24)] public uint Mode;
+    }
+
+    [LibraryImport("libc", EntryPoint = "fstatat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int FileStatusAt(int directory, string path, out LinuxX64Stat status, int flags);
 
     // The Linux UAPI fixes the size and offsets of struct statx across architectures.
     [StructLayout(LayoutKind.Explicit, Size = 256)]

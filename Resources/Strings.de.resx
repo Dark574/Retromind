@@ -482,6 +482,7 @@ Diese Aktion kann nicht rückgängig gemacht werden.</value></data>
     <data name="FolderImport.SelectionRequired" xml:space="preserve"><value>Gib mindestens eine Dateiendung an oder aktiviere den Import von Dateien ohne Dateiendung.</value></data>
     <data name="FolderImport.Description" xml:space="preserve"><value>Retromind sucht nach passenden Dateien und vorhandenen Medien. Bis zum Abschluss dieses Schritts wird nichts hinzugefügt.</value></data>
     <data name="FolderImport.Scanning" xml:space="preserve"><value>Der ausgewählte Ordner wird durchsucht...</value></data>
+    <data name="FolderImport.FileTypeCheckUnavailable" xml:space="preserve"><value>Retromind konnte die Dateitypen auf diesem System nicht prüfen. Es wurden keine Dateien importiert.</value></data>
     <data name="FolderImport.ScanningFormat" xml:space="preserve"><value>{0:N0} Dateien geprüft, {1:N0} passende Dateien gefunden.</value></data>
     <data name="FolderImport.ReadingCue" xml:space="preserve"><value>CUE-Dateien werden gelesen...</value></data>
     <data name="FolderImport.ReadingCueFormat" xml:space="preserve"><value>{0:N0} von {1:N0} CUE-Dateien gelesen.</value></data>

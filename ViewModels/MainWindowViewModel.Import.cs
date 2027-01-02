@@ -79,6 +79,7 @@ public partial class MainWindowViewModel
         List<MediaItem> itemsToAdd = [];
         List<MediaItem> importedItems = [];
         ImportAssetScan? scan = null;
+        var fileTypeCheckUnavailable = false;
         using (var progressViewModel = new FolderImportProgressViewModel())
         {
             var progressDialog = new FolderImportProgressView
@@ -117,12 +118,23 @@ public partial class MainWindowViewModel
             {
                 return;
             }
+            catch (PlatformNotSupportedException) when (importedItems.Count == 0)
+            {
+                fileTypeCheckUnavailable = true;
+            }
             finally
             {
                 progressViewModel.MarkFinished();
                 progressDialog.CompleteAndClose();
                 await dialogTask;
             }
+        }
+
+        if (fileTypeCheckUnavailable)
+        {
+            await ShowInfoDialog(owner, T("FolderImport.FileTypeCheckUnavailable",
+                "Retromind could not check file types on this system. No files were imported."));
+            return;
         }
 
         // A configured game system makes imported ROMs immediately eligible for

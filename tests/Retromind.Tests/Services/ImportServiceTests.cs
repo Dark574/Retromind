@@ -1,10 +1,13 @@
+using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Retromind.Services;
+using Xunit.Abstractions;
 
 namespace Retromind.Tests.Services;
 
-public sealed class ImportServiceTests : IDisposable
+public sealed class ImportServiceTests(ITestOutputHelper output) : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
     private readonly ImportService _service = new();
@@ -88,12 +91,11 @@ public sealed class ImportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ImportFromFolderAsync_OptInSkipsSpecialFilesBeforeReadingCueDescriptors()
+    public async Task ImportFromFolderAsync_OptInSkipsExtensionlessSpecialFiles()
     {
         Directory.CreateDirectory(_root);
         WriteFile("Ordinary");
         Assert.Equal(0, MakeFifo(Path.Combine(_root, "Pipe"), 0x180)); // 0600
-        Assert.Equal(0, MakeFifo(Path.Combine(_root, "Pipe.cue"), 0x180));
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(_root, "Socket")));
 
@@ -101,6 +103,169 @@ public sealed class ImportServiceTests : IDisposable
             .WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(Path.Combine(_root, "Ordinary"), Assert.Single(Assert.Single(result).Files).Path);
+    }
+
+    public static IEnumerable<object[]> PipeCases()
+    {
+        foreach (var includeBare in new[] { false, true })
+        foreach (var link in new[] { false, true })
+        {
+            foreach (var name in new[] { "a.cue", "a.CUE" })
+            {
+                yield return [includeBare, link, name, "alone"];
+                yield return [includeBare, link, name, "writer"];
+            }
+            yield return [includeBare, link, "a.cue", "replace"];
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PipeCases))]
+    public async Task CuePipe_NeverNeedsAWriterOrBecomesMedia(bool includeBare, bool link, string name, string scenario)
+    {
+        // A regression can block in open(2) before the cancellation token is checked.
+        // Own the entire reader/writer process and reap it even on a failed assertion.
+        Directory.CreateDirectory(_root);
+        using var child = Process.Start(new ProcessStartInfo("dotnet")
+        {
+            ArgumentList = { typeof(ImportServiceTests).Assembly.Location, "--folder-import-pipe",
+                _root, name, includeBare.ToString(), link.ToString(), scenario },
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+        })!;
+        var log = child.StandardOutput.ReadToEndAsync();
+        var errors = child.StandardError.ReadToEndAsync();
+        try
+        {
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync();
+            output.WriteLine(await log);
+            output.WriteLine(await errors);
+            output.WriteLine($"probe exit={child.ExitCode}");
+        }
+        Assert.Equal(0, child.ExitCode);
+    }
+
+    internal static async Task<int> RunPipeProbeAsync(string[] args)
+    {
+        var path = Path.Combine(args[1], args[2]);
+        var target = bool.Parse(args[4]) ? Path.Combine(args[1], ".pipe") : path;
+        if (target != path) File.CreateSymbolicLink(path, ".pipe");
+        var replace = args[5] == "replace";
+        if (replace) File.WriteAllText(target, "");
+        else Assert.Equal(0, MakeFifo(target, 0x180));
+
+        var swapped = false;
+        var progress = new RecordingProgress(value =>
+        {
+            if (!replace || swapped || value.Stage != FolderImportStage.ScanningFiles || value.MatchingFileCount != 1)
+                return;
+            File.Delete(target);
+            swapped = MakeFifo(target, 0x180) == 0;
+        });
+        using var cancellation = new CancellationTokenSource();
+        var scan = new ImportService().ImportFromFolderAsync(args[1], ["cue"], progress, cancellation.Token,
+            bool.Parse(args[3]));
+        var writer = args[5] == "writer";
+        var timeout = Stopwatch.StartNew();
+        var connected = false;
+        var pending = false;
+        if (writer)
+        {
+            do
+            {
+                using var handle = OpenWriter(target, 0x80000 | 0x800 | 1); // CLOEXEC | NONBLOCK | WRONLY
+                if (!handle.IsInvalid)
+                {
+                    connected = true;
+                    await Task.Delay(100);
+                    cancellation.Cancel();
+                    await Task.Delay(250);
+                    pending = !scan.IsCompleted;
+                    break; // EOF releases a reader stuck in ReadLine.
+                }
+                Assert.Equal(6, Marshal.GetLastPInvokeError()); // ENXIO: no reader
+                if (scan.IsCompleted) break;
+                await Task.Delay(10);
+            } while (timeout.Elapsed < TimeSpan.FromSeconds(2));
+        }
+
+        await Task.WhenAny(scan, Task.Delay(TimeSpan.FromSeconds(2)));
+        var hits = scan.IsCompletedSuccessfully ? (await scan).Count : -1;
+        Console.WriteLine($"pipe connected={connected} pending250={pending} status={scan.Status} hits={hits} swapped={swapped}");
+        if (connected || hits != 0 || replace != swapped) return 1;
+        Assert.Equal(0, progress.Values.Last().MatchingFileCount);
+        if (!replace)
+        {
+            Assert.All(progress.Values, value => Assert.Equal(0, value.MatchingFileCount));
+            Assert.DoesNotContain(progress.Values, value => value.Stage == FolderImportStage.ReadingCueFiles);
+        }
+        return 0;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MixedFolder_CountsOnlyRegularMatchesAndPreservesSelectedPaths(bool includeBare)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, ".targets"));
+        WriteFile(".targets/Inside.rom");
+        Directory.CreateSymbolicLink(Path.Combine(_root, "Alias"), ".targets");
+        WriteFile("Game.ROM");
+        WriteFile("Bare");
+        WriteFile("Other.txt");
+        File.CreateSymbolicLink(Path.Combine(_root, "Broken.cue"), "missing");
+        File.CreateSymbolicLink(Path.Combine(_root, "Link.rom"), "Game.ROM");
+        Assert.Equal(0, MakeFifo(Path.Combine(_root, "Pipe.rom"), 0x180));
+        File.CreateSymbolicLink(Path.Combine(_root, "Follow.rom"), "Pipe.rom");
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(_root, "Socket.rom")));
+        var progress = new RecordingProgress();
+
+        var items = await _service.ImportFromFolderAsync(_root, ["rom", ".cue"], progress,
+            includeFilesWithoutExtension: includeBare);
+
+        var expected = new List<string> { "Game.ROM", "Alias/Inside.rom", "Link.rom" };
+        if (includeBare) expected.Insert(0, "Bare");
+        var scan = progress.Values.Last(p => p.Stage == FolderImportStage.ScanningFiles);
+        Assert.Equal(includeBare ? 9 : 8, scan.FilesScanned);
+        Assert.Equal(expected.Count, scan.MatchingFileCount);
+        Assert.DoesNotContain(progress.Values, p => p.Stage == FolderImportStage.ReadingCueFiles);
+        Assert.Equal(expected.Select(name => Path.Combine(_root, name)), items.Select(i => Assert.Single(i.Files).Path));
+        Assert.Equal(expected.Count, progress.Values.Last().CompletedCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SelectedCues_ResolveRelativeToTheLinkAndGroupInDiscOrder(bool includeBare)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, ".targets"));
+        WriteFile(".targets/descriptor", "file \"Data.BIN\" BINARY\n");
+        File.CreateSymbolicLink(Path.Combine(_root, "Game (Disc 2).CUE"), ".targets/descriptor");
+        WriteFile("Game (Disc 1).cue", "FILE First.img BINARY\n");
+        WriteFile("First.img");
+        WriteFile("Data.BIN");
+        WriteFile("data.bin");
+        WriteFile("Spare.IMG");
+        var progress = new RecordingProgress();
+
+        var items = await _service.ImportFromFolderAsync(_root, ["CUE", "bin", "img"], progress,
+            includeFilesWithoutExtension: includeBare);
+
+        Assert.Equal(["data", "Game", "Spare"], items.Select(i => i.Title));
+        Assert.Equal([1, 2], items[1].Files.Select(f => f.Index));
+        Assert.Equal(["Game (Disc 1).cue", "Game (Disc 2).CUE"], items[1].Files.Select(f => Path.GetFileName(f.Path)));
+        Assert.Equal(6, progress.Values.Last(p => p.Stage == FolderImportStage.ScanningFiles).MatchingFileCount);
+        Assert.Equal([1, 2], progress.Values.Where(p => p.Stage == FolderImportStage.ReadingCueFiles)
+            .Select(p => p.CompletedCount));
+
+        var tracks = await _service.ImportFromFolderAsync(_root, ["bin", "img"], includeFilesWithoutExtension: includeBare);
+        Assert.Equal(["Data.BIN", "data.bin", "First.img", "Spare.IMG"],
+            tracks.Select(i => Path.GetFileName(Assert.Single(i.Files).Path)));
     }
 
     [Fact]
@@ -263,11 +428,22 @@ public sealed class ImportServiceTests : IDisposable
         WriteFile("Game.rom");
         WriteFile("Other.rom");
         using var cancellation = new CancellationTokenSource();
-        var progress = new CancelOnFirstProgress(cancellation);
+        var progress = new RecordingProgress(value =>
+        {
+            if (value.Stage == FolderImportStage.ScanningFiles && value.FilesScanned == 1)
+                cancellation.Cancel();
+        });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            _service.ImportFromFolderAsync(_root, ["rom"], progress, cancellation.Token, includeWithoutExtension));
+        var scan = _service.ImportFromFolderAsync(_root, ["rom"], progress, cancellation.Token, includeWithoutExtension);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scan);
+        Assert.True(scan.IsCanceled);
+        Assert.Equal(1, Assert.Single(progress.Values).MatchingFileCount);
+        var retry = await _service.ImportFromFolderAsync(_root, ["rom"], includeFilesWithoutExtension: includeWithoutExtension);
+        Assert.Equal(["Game", "Other"], retry.Select(i => i.Title));
     }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern SafeFileHandle OpenWriter([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
 
     [DllImport("libc", EntryPoint = "mkfifo")]
     private static extern int MakeFifo([MarshalAs(UnmanagedType.LPUTF8Str)] string path, uint mode);
@@ -286,20 +462,14 @@ public sealed class ImportServiceTests : IDisposable
             Directory.Delete(_root, recursive: true);
     }
 
-    private sealed class RecordingProgress : IProgress<FolderImportProgress>
+    private sealed class RecordingProgress(Action<FolderImportProgress>? callback = null) : IProgress<FolderImportProgress>
     {
         public List<FolderImportProgress> Values { get; } = new();
 
-        public void Report(FolderImportProgress value) => Values.Add(value);
-    }
-
-    private sealed class CancelOnFirstProgress(CancellationTokenSource cancellation)
-        : IProgress<FolderImportProgress>
-    {
         public void Report(FolderImportProgress value)
         {
-            if (value.Stage == FolderImportStage.ScanningFiles)
-                cancellation.Cancel();
+            Values.Add(value);
+            callback?.Invoke(value);
         }
     }
 }

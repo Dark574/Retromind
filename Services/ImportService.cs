@@ -66,7 +66,7 @@ public class ImportService
 
                     var extension = Path.GetExtension(file);
                     var matches = validExtensions.Contains(extension) || (includeFilesWithoutExtension && extension.Length == 0);
-                    if (matches && (!includeFilesWithoutExtension || LinuxFileSystemHelper.IsRegularFile(file)))
+                    if (matches && LinuxFileSystemHelper.IsRegularImportFile(file))
                         selectedFiles.Add(file);
 
                     if (filesScanned == 1 || filesScanned % 256 == 0)
@@ -181,7 +181,7 @@ public class ImportService
             {
                 throw;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not PlatformNotSupportedException)
             {
                 Debug.WriteLine($"[ImportService] Error importing from '{sourceFolder}': {ex.Message}");
             }
@@ -232,12 +232,13 @@ public class ImportService
     }
 
     private static HashSet<string> FindReferencedCuePayloads(
-        IReadOnlyCollection<string> selectedFiles,
+        List<string> selectedFiles,
         IProgress<FolderImportProgress>? progress,
         CancellationToken cancellationToken)
     {
         var selectedPaths = selectedFiles.ToHashSet(FileSystemPathIdentity.Comparer);
         var referencedPaths = new HashSet<string>(FileSystemPathIdentity.Comparer);
+        HashSet<string>? invalidatedCues = null;
         var cueCount = selectedFiles.Count(path =>
             path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase));
         var processedCueCount = 0;
@@ -249,7 +250,9 @@ public class ImportService
             try
             {
                 var cueDirectory = Path.GetDirectoryName(cuePath) ?? string.Empty;
-                foreach (var line in File.ReadLines(cuePath))
+                using var stream = LinuxFileSystemHelper.OpenImportCue(cuePath);
+                using var reader = new StreamReader(stream);
+                while (reader.ReadLine() is { } line)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var match = CueFileReferenceRegex.Match(line);
@@ -272,19 +275,23 @@ public class ImportService
             {
                 throw;
             }
-            catch
+            catch (Exception ex) when (ex is not PlatformNotSupportedException)
             {
-                // A malformed or unreadable CUE must not abort the remaining bulk import.
+                // Keep malformed or unreadable regular descriptors, but not a replaced FIFO or broken link.
+                if (!LinuxFileSystemHelper.IsRegularImportFile(cuePath))
+                    (invalidatedCues ??= new(FileSystemPathIdentity.Comparer)).Add(cuePath);
             }
 
             processedCueCount++;
             progress?.Report(new FolderImportProgress(
                 FolderImportStage.ReadingCueFiles,
-                MatchingFileCount: selectedFiles.Count,
+                MatchingFileCount: selectedFiles.Count - (invalidatedCues?.Count ?? 0),
                 CompletedCount: processedCueCount,
                 TotalCount: cueCount));
         }
 
+        if (invalidatedCues != null)
+            selectedFiles.RemoveAll(invalidatedCues.Contains);
         return referencedPaths;
     }
 }

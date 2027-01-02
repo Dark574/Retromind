@@ -24,6 +24,8 @@ internal static class CometProbeProgram
         {
             switch (args[0])
             {
+                case "--folder-import-pipe":
+                    return await Services.ImportServiceTests.RunPipeProbeAsync(args);
                 case "--bigmode-session-probe":
                     return await ViewModels.BigModeSessionIntegrationTests.RunProbeAsync(args[1], args[2]);
                 case Supervisor:

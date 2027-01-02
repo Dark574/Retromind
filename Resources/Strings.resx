@@ -485,6 +485,7 @@ This action cannot be undone.</value></data>
     <data name="FolderImport.SelectionRequired" xml:space="preserve"><value>Enter at least one file extension or enable importing files without an extension.</value></data>
     <data name="FolderImport.Description" xml:space="preserve"><value>Retromind is finding matching files and existing media. Nothing is added until this step finishes.</value></data>
     <data name="FolderImport.Scanning" xml:space="preserve"><value>Scanning the selected folder...</value></data>
+    <data name="FolderImport.FileTypeCheckUnavailable" xml:space="preserve"><value>Retromind could not check file types on this system. No files were imported.</value></data>
     <data name="FolderImport.ScanningFormat" xml:space="preserve"><value>{0:N0} files checked, {1:N0} matching files found.</value></data>
     <data name="FolderImport.ReadingCue" xml:space="preserve"><value>Reading CUE files...</value></data>
     <data name="FolderImport.ReadingCueFormat" xml:space="preserve"><value>{0:N0} of {1:N0} CUE files read.</value></data>

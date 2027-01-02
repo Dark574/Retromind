@@ -19,6 +19,8 @@ and this project (aims to) adhere to [Semantic Versioning](https://semver.org/sp
 
 ### Fixed
 
+- Folder imports now skip special files such as named pipes, so a pipe with a CUE extension can no longer leave the import waiting indefinitely.
+
 ---
 
 ## [0.2.6-alpha] - 2026-12-30
